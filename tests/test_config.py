@@ -276,6 +276,83 @@ def test_from_env_holds_back_a_hosts_extra_secret_name(tmp_path, monkeypatch):
     assert os.environ["IBKR_GATEWAY_URL"] == "https://example.invalid/v1/api"
 
 
+# ── One setting, read without exporting the file (feedback A9, 2026-11-27) ──────────────────
+#
+# `gateway_api_url` and `crawl4ai_profiles_dir_from_env` each need one setting, from a file that
+# is often a host's own `.env` with the host's secrets in it. `from_env` and `load_env_file` keep
+# their behaviour; these two read their one line.
+
+_A_HOSTS_ENV = (
+    "ANTHROPIC_API_KEY=invented-model-key\n"
+    "IBKR_GATEWAY_URL=https://127.0.0.1:5056/v1/api\n"
+    "CRAWL4AI_PROFILES_DIR=/invented/profiles\n"
+)
+_ITS_NAMES = ("ANTHROPIC_API_KEY", "IBKR_GATEWAY_URL", "CRAWL4AI_PROFILES_DIR")
+
+
+def test_crawl4ai_profiles_dir_from_env_reads_its_one_line_and_exports_nothing(tmp_path, monkeypatch):
+    """The second place of feedback A9: `create-profile` reads its root here and then starts a
+    browser, which inherits whatever this process exported — a host's model key, read through
+    `load_env_file`. Break: the read going through `load_env_file` again — red."""
+    from ibkr_core_mcp.config import crawl4ai_profiles_dir_from_env
+
+    for name in _ITS_NAMES:
+        monkeypatch.delenv(name, raising=False)
+    path = _write_env(tmp_path / ".env", _A_HOSTS_ENV)
+
+    assert crawl4ai_profiles_dir_from_env(str(path)) == Path("/invented/profiles")
+    assert [name for name in _ITS_NAMES if name in os.environ] == []
+
+
+def test_a_config_built_by_hand_exports_nothing_from_the_file_its_search_finds(tmp_path, monkeypatch):
+    """The third way in (the core's review, 2026-11-27, run in a scratch layout): the default of
+    `Config.crawl4ai_profiles_dir` is `crawl4ai_profiles_dir_from_env()`, and with no path its
+    search finds a host's own `.env` when the package sits in a venv inside the host's repository.
+    Break: that default exporting through `load_env_file` — red."""
+    from ibkr_core_mcp.config import Config
+
+    for name in _ITS_NAMES:
+        monkeypatch.delenv(name, raising=False)
+    path = _write_env(tmp_path / ".env", _A_HOSTS_ENV)
+    # The search finding the host's file; the conftest cuts it to "" for every test, by this name.
+    monkeypatch.setattr("ibkr_core_mcp.config.find_dotenv", lambda *args, **kwargs: str(path))
+
+    cfg = Config(
+        gateway_url="https://localhost:5055/v1/api",
+        gdrive_folder_id="",
+        sqlite_path=tmp_path / "store.db",
+        gdrive_token_file=tmp_path / "token.json",
+        gdrive_credentials_file=tmp_path / "credentials.json",
+    )
+
+    assert cfg.crawl4ai_profiles_dir == Path("/invented/profiles")
+    assert [name for name in _ITS_NAMES if name in os.environ] == []
+
+
+def test_a_setting_in_the_environment_still_wins_over_its_line_in_the_file(tmp_path, monkeypatch):
+    """The order these two reads had through `load_env_file`, which exports a setting only where the
+    environment does not hold it — held there by
+    `test_load_env_file_does_not_override_a_setting_the_user_set` — and which they no longer call.
+    The file over the default is held by the two tests above and by `gateway_api_url`'s own. Breaks:
+    the file read before the environment, or an empty value read as unset — red."""
+    from ibkr_core_mcp.config import crawl4ai_profiles_dir_from_env
+    from ibkr_core_mcp.exceptions import ConfigError
+    from ibkr_core_mcp.gateway.preflight import gateway_api_url
+
+    path = _write_env(tmp_path / ".env", _A_HOSTS_ENV)
+    monkeypatch.setenv("IBKR_GATEWAY_URL", "https://localhost:5057/v1/api")
+    monkeypatch.setenv("CRAWL4AI_PROFILES_DIR", "/invented/from-the-environment")
+
+    assert gateway_api_url(path) == "https://localhost:5057/v1/api"
+    assert crawl4ai_profiles_dir_from_env(str(path)) == Path("/invented/from-the-environment")
+
+    # Set, though empty: still the environment's, as `not in os.environ` had it — so the pin
+    # refuses it rather than the file's URL standing in.
+    monkeypatch.setenv("IBKR_GATEWAY_URL", "")
+    with pytest.raises(ConfigError):
+        gateway_api_url(path)
+
+
 # ── One loopback pin for every certificate-exempt call (register F45, condition C) ──────────
 
 

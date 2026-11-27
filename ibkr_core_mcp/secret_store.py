@@ -16,7 +16,8 @@ variables, logs or plain-text in code."
 
 **Precedence in `Config.from_env`:** the environment the user set (the documented contract for
 the MCP server) → the keychain → the `.env` file. `config.py` stays the one reader of the
-environment and `load_env_file` the one reader of files (invariant 12); the keychain is a second
+environment and of files: `load_env_file`, and beside it `_setting`, which reads one setting's
+line and exports nothing (invariant 12; feedback A9, 2026-11-27); the keychain is a second
 *store*, and like the file it is never a sink to the environment. A workstation without a usable keychain runs from the file as before: every keychain
 error reads as "absent", with one DEBUG line.
 

@@ -23,15 +23,17 @@ def _env_example_value(key: str) -> str:
     raise AssertionError(f"{key} not found in .env.example")
 
 
-def test_env_example_gateway_url_matches_the_code_default():
-    import inspect
+def test_env_example_gateway_url_matches_the_code_default(tmp_path, monkeypatch):
+    """The default as the code resolves it, through both of its readers. Until 2026-11-27 this
+    took the literal out of `from_env`'s source with a regex; the literal is now one constant,
+    shared with `gateway_api_url` (feedback A9), and a read of the source would see a name."""
+    from ibkr_core_mcp.config import Config
+    from ibkr_core_mcp.gateway.preflight import gateway_api_url
 
-    from ibkr_core_mcp import config as config_mod
-
-    src = inspect.getsource(config_mod.Config.from_env)
-    m = re.search(r'os\.environ\.get\(\s*"IBKR_GATEWAY_URL",\s*"([^"]+)"', src)
-    assert m, "could not locate the IBKR_GATEWAY_URL default in Config.from_env"
-    assert _env_example_value("IBKR_GATEWAY_URL") == m.group(1)
+    monkeypatch.delenv("IBKR_GATEWAY_URL", raising=False)
+    absent = tmp_path / "absent.env"
+    assert Config.from_env(str(absent)).gateway_url == _env_example_value("IBKR_GATEWAY_URL")
+    assert gateway_api_url(absent) == _env_example_value("IBKR_GATEWAY_URL")
 
 
 def test_gateway_url_default_carries_the_api_prefix():

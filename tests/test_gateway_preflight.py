@@ -545,7 +545,7 @@ def test_a_non_loopback_url_is_refused_before_any_request(reader):
     assert not get.called
 
 
-# ── gateway_api_url: the one URL read, through the one loader ─────────────────────────────────
+# ── gateway_api_url: the one URL read, its one line of the file ───────────────────────────────
 #
 # Replaces the consumer's `gateway_url()`, which called `load_dotenv` (refused here by invariant
 # 12's test, probe M5) and the keepalive script's own `.env` grammar in bash.
@@ -579,9 +579,10 @@ def test_gateway_api_url_refuses_a_non_loopback_gateway_before_any_request(tmp_p
 
 
 def test_gateway_api_url_reads_no_secret_into_the_environment(tmp_path, monkeypatch):
-    """Invariant 12 carried into the gateway URL read: the file is read through `load_env_file`,
-    so a secret beside the URL stays out of `os.environ` — the property the consumer's bash
-    keepalive held with its own one-line grammar."""
+    """Invariant 12 carried into the gateway URL read: only the URL's own line of the file is read
+    (`config._setting`; through `load_env_file` until 2026-11-27), so a secret beside the URL
+    stays out of `os.environ` — the property the consumer's bash keepalive held with its own
+    one-line grammar."""
     monkeypatch.delenv("IBKR_GATEWAY_URL", raising=False)
     monkeypatch.delenv("IBKR_FLEX_TOKEN", raising=False)
     env = tmp_path / ".env"

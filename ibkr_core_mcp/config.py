@@ -48,6 +48,7 @@ from ibkr_core_mcp.redaction import collapse_home
 log = logging.getLogger(__name__)
 
 _DEFAULT_CRAWL4AI_PROFILES_DIR = "~/.ibkr_core/crawl4ai_profiles"
+_DEFAULT_GATEWAY_URL = "https://localhost:5055/v1/api"
 
 SECRET_NAMES: tuple[str, ...] = ("IBKR_FLEX_TOKEN", "FIRECRAWL_API_KEY")
 """The variables this package reads as secrets.
@@ -208,6 +209,29 @@ def load_env_file(
     return EnvFile(path=path, secrets=secrets)
 
 
+def _setting(name: str, dotenv_path: str | os.PathLike[str] | None, default: str) -> str:
+    """One setting as `from_env` resolves it, with nothing written to the environment.
+
+    The environment first, wherever the name is set — an empty value included, as
+    `load_env_file` leaves a set name alone; then that one line of the `.env` (`dotenv_path`, or
+    the search `load_env_file` makes), a line with no `=` counting as absent; then `default`.
+    The two reads of one setting, `crawl4ai_profiles_dir_from_env` and
+    `gateway.preflight.gateway_api_url`, went through `load_env_file`, which exports every line
+    but this package's own secret names — and a host's `.env` holds the host's secrets, its
+    model key among them, which every child of the process then inherited (feedback A9,
+    2026-11-27).
+    """
+    from_environment = os.environ.get(name)
+    if from_environment is not None:
+        return from_environment
+    found = os.fspath(dotenv_path) if dotenv_path is not None else find_dotenv()
+    if found and Path(found).is_file():
+        value = dotenv_values(found).get(name)
+        if value is not None:
+            return value
+    return default
+
+
 def crawl4ai_profiles_dir_from_env(dotenv_path: str | None = None) -> Path:
     """Resolve the saved-browser-profile root **without** building a full `Config`.
 
@@ -221,17 +245,18 @@ def crawl4ai_profiles_dir_from_env(dotenv_path: str | None = None) -> Path:
 
     Reads the same `.env` and the same `CRAWL4AI_PROFILES_DIR` variable as
     `Config.crawl4ai_profiles_dir`, and shares its default, so the two can never
-    disagree about where profiles live — through `load_env_file`, so a secret in that
-    file is never exported here either.
+    disagree about where profiles live — but only that one line, and exports nothing
+    (`_setting`, feedback A9, 2026-11-27). Through `load_env_file` the file's other lines
+    were exported, a host's own secrets among them; and as this is also the default of
+    `Config.crawl4ai_profiles_dir`, a `Config` built by hand exported them too.
 
     Args:
-        dotenv_path: Optional explicit `.env` to load, matching `Config.from_env()`.
+        dotenv_path: Optional explicit `.env` to read, matching `Config.from_env()`.
 
     Returns:
         The profiles root, with `~` expanded. The directory is not created here.
     """
-    load_env_file(dotenv_path)
-    return Path(os.environ.get("CRAWL4AI_PROFILES_DIR", _DEFAULT_CRAWL4AI_PROFILES_DIR)).expanduser()
+    return Path(_setting("CRAWL4AI_PROFILES_DIR", dotenv_path, _DEFAULT_CRAWL4AI_PROFILES_DIR)).expanduser()
 
 
 @dataclass
@@ -325,7 +350,7 @@ class Config:
         env = load_env_file(dotenv_path, secret_names=secret_names)
 
         return cls(
-            gateway_url=os.environ.get("IBKR_GATEWAY_URL", "https://localhost:5055/v1/api"),
+            gateway_url=os.environ.get("IBKR_GATEWAY_URL", _DEFAULT_GATEWAY_URL),
             gdrive_folder_id=os.environ.get("GOOGLE_DRIVE_FOLDER_ID", ""),
             sqlite_path=Path(os.environ.get("IBKR_SQLITE_PATH", "~/.ibkr_core/store.db")).expanduser(),
             gdrive_token_file=Path(os.environ.get("GDRIVE_TOKEN_FILE", "~/.ibkr_core/token.json")).expanduser(),

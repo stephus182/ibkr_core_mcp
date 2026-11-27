@@ -174,8 +174,8 @@ def test_diagnose_reads_a_free_gateway_through_its_log():
 def test_env_file_is_the_one_url_read_and_a_non_loopback_url_exits_1_before_any_request(
     command, tmp_path, monkeypatch, capsys
 ):
-    """`--env-file` is what `Config.from_env` reads; a URL that is not loopback is printed and exits 1
-    with nothing sent (condition C, at the command line)."""
+    """`--env-file` is the `.env` the gateway URL is read from; a URL that is not loopback is printed
+    and exits 1 with nothing sent (condition C, at the command line)."""
     monkeypatch.delenv("IBKR_GATEWAY_URL", raising=False)
     env = tmp_path / ".env"
     env.write_text("IBKR_GATEWAY_URL=https://gateway.example.invalid/v1/api\n")
@@ -382,8 +382,8 @@ def test_no_command_but_release_posts_a_logout(command):
 
 
 def test_keepalive_print_url_names_the_tickle_url_and_contacts_nothing(tmp_path, monkeypatch, capsys):
-    """The consumer's test seam and the operator's one-line diagnostic; the URL through the one
-    loader, with its grammar — the bash script's own grep-and-sed reader is gone."""
+    """The consumer's test seam and the operator's one-line diagnostic; the URL from its one line
+    of the file, in python-dotenv's grammar — the bash script's own grep-and-sed reader is gone."""
     monkeypatch.delenv("IBKR_GATEWAY_URL", raising=False)
     env = tmp_path / ".env"
     env.write_text('export IBKR_GATEWAY_URL = "https://127.0.0.1:5056/v1/api/"  # the port\n')
@@ -391,6 +391,26 @@ def test_keepalive_print_url_names_the_tickle_url_and_contacts_nothing(tmp_path,
     with patch(f"{_MOD}.keepalive_loop") as loop, patch(f"{_MOD}.read_state") as read:
         assert main(["keepalive", "--print-url", "--env-file", str(env)]) == 0
     assert capsys.readouterr().out.strip() == "https://127.0.0.1:5056/v1/api/tickle"
+    loop.assert_not_called()
+    read.assert_not_called()
+
+
+def test_keepalive_print_url_exports_nothing_from_a_hosts_env_file(tmp_path, monkeypatch, capsys):
+    """Feedback A9: `--env-file` names a host's own `.env`, which holds the host's secrets —
+    ClaudIA keeps its model key there — and the command line needs one line of it. Read through
+    `Config.from_env`, every other line was exported, and `docker info` and `docker inspect`
+    inherited the key (run 2026-11-25, a stand-in `docker`). Break: the URL read through
+    `Config.from_env` again — red."""
+    names = ("ANTHROPIC_API_KEY", "IBKR_GATEWAY_URL")
+    for name in names:
+        monkeypatch.delenv(name, raising=False)
+    env = tmp_path / ".env"
+    env.write_text("ANTHROPIC_API_KEY=invented-model-key\nIBKR_GATEWAY_URL=https://127.0.0.1:5056/v1/api\n")
+    env.chmod(0o600)
+    with patch(f"{_MOD}.keepalive_loop") as loop, patch(f"{_MOD}.read_state") as read:
+        assert main(["keepalive", "--print-url", "--env-file", str(env)]) == 0
+    assert capsys.readouterr().out.strip() == "https://127.0.0.1:5056/v1/api/tickle"
+    assert [name for name in names if name in os.environ] == []
     loop.assert_not_called()
     read.assert_not_called()
 

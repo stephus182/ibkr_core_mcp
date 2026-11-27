@@ -98,7 +98,7 @@ from typing import Any, Literal, NamedTuple
 import requests
 import urllib3
 
-from ibkr_core_mcp.config import Config, require_loopback_url
+from ibkr_core_mcp.config import _DEFAULT_GATEWAY_URL, _setting, require_loopback_url
 from ibkr_core_mcp.redaction import redact_error
 
 log = logging.getLogger(__name__)
@@ -560,10 +560,13 @@ def refine_with_log(
 def gateway_api_url(env_file: str | os.PathLike[str] | None = None) -> str:
     """The gateway's API base URL — `Config.gateway_url`, without a trailing slash, pinned.
 
-    Read through `Config.from_env`, the package's one loader (register F48): a secret beside
-    the URL in the file stays out of the environment, and a host whose `.env` lies elsewhere
-    passes its path. The consumer's version of this read called `load_dotenv`, which
-    invariant 12's test refuses here (F45 probe M5).
+    One setting, `IBKR_GATEWAY_URL`, read as `Config.from_env` reads it — the environment, then
+    its line of the `.env`, then `Config`'s default — and nothing in the file is exported
+    (feedback A9, 2026-11-27): through `from_env`'s loader every other line of a host's `.env`
+    reached this process's environment, the host's model key with them, and every child of the
+    command line inherited it. A host whose `.env` lies elsewhere passes its path. The
+    consumer's version of this read called `load_dotenv`, which invariant 12's test refuses
+    here (F45 probe M5).
 
     Args:
         env_file: The `.env` to read, or None for the loader's own search.
@@ -574,5 +577,4 @@ def gateway_api_url(env_file: str | os.PathLike[str] | None = None) -> str:
     Raises:
         ConfigError: The URL is not a loopback host — before any request is made with it.
     """
-    config = Config.from_env(os.fspath(env_file) if env_file is not None else None)
-    return require_loopback_url(config.gateway_url.rstrip("/"))
+    return require_loopback_url(_setting("IBKR_GATEWAY_URL", env_file, _DEFAULT_GATEWAY_URL).rstrip("/"))

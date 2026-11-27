@@ -1096,7 +1096,8 @@ keychain — macOS Keychain, Windows Credential Locker, the Secret Service on Li
 `keyring` library, one entry per secret name under the service `ibkr_core_mcp`
 (`ibkr_core_mcp.secret_store`). `Config.from_env` resolves a secret in one order: the
 environment the user set, then the keychain, then the `.env` file. `config.py` stays the one
-reader of the environment, `load_env_file` the one reader of files, and the keychain, like the
+reader of the environment and of files: `load_env_file`, and beside it `_setting`, which reads
+one setting's line and exports nothing (feedback A9, 2026-11-27). The keychain, like the
 file, is never written back to the environment. A workstation without a usable keychain runs
 from the file as before: every keychain error reads as "absent", with one DEBUG line. The
 operator's command line never prints a value — `python -m ibkr_core_mcp.secret_store set NAME`

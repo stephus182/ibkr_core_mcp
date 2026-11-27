@@ -43,8 +43,10 @@ answers. A launchd or systemd unit runs it with the venv's Python; `--print-url`
 would tickle and contacts nothing. SIGTERM (`launchctl bootout`) is turned into `SystemExit` so
 the assertion is released on the way out.
 
-`--env-file` is the path `Config.from_env` reads (a host's `.env`); the default is the loader's
-own search. A gateway URL that is not loopback is printed and exits 1 **before any request**.
+`--env-file` is the `.env` the gateway URL is read from (a host's), and only that line of it:
+nothing in the file is exported, so a host's own secrets stay out of this process and its
+children (feedback A9). The default is the loader's own search. A gateway URL that is not
+loopback is printed and exits 1 **before any request**.
 Nothing here prints the IBKR user id; the username appears only in a BORROWED verdict, where
 it says whose session the gateway is holding. A session write made from here — `--release`'s
 logout, a restart or its refusal — is recorded in the audit log with `client`
@@ -263,7 +265,7 @@ def build_parser() -> argparse.ArgumentParser:
             "--env-file",
             metavar="PATH",
             default=None,
-            help="the .env Config.from_env reads (default: the loader's own search)",
+            help="the .env the gateway URL is read from, exporting nothing (default: the loader's own search)",
         )
         command.set_defaults(run=run)
         return command
@@ -323,7 +325,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Parse, read the URL through the one loader, run the subcommand; its exit code."""
+    """Parse, read the URL (its one line of the `.env`, nothing exported), run the subcommand; its exit code."""
     args = build_parser().parse_args(argv)
     try:
         url = gateway_api_url(args.env_file)

@@ -1222,6 +1222,44 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   delete.
 
 ### Security
+- **A host's `.env` is no longer exported by the two reads that need one line of it (feedback
+  A9 from the ClaudIA side, 2026-11-25; built 2026-11-27).** `gateway.preflight.gateway_api_url`
+  — every `python -m ibkr_core_mcp.gateway` command through `--env-file`, and the session owner
+  when it is given no `url` — read `IBKR_GATEWAY_URL` through `Config.from_env`; and
+  `crawl4ai_profiles_dir_from_env` — the `local_browser` profile commands, and the default of
+  `Config.crawl4ai_profiles_dir`, so any `Config` built by hand without that field — read
+  `CRAWL4AI_PROFILES_DIR` through `load_env_file`. That loader exports every line of the file
+  but this package's two secret names, and a host's `.env` holds the host's own secrets: ClaudIA
+  keeps its model key there, and after `keepalive --print-url --env-file` on an invented file,
+  `docker info` and `docker inspect` inherited it (ClaudIA's probe, with a stand-in `docker`).
+  Each now reads its one line through `config._setting` — the environment where the name is set,
+  an empty value included, then that line of the file, then the default: the order
+  `load_env_file` gave them — and writes nothing to the environment. The gateway URL's default is
+  one constant beside the profiles one. `Config.from_env` and `load_env_file` are unchanged.
+  **What a host can notice:** after these calls the file's other settings are not in
+  `os.environ`; printing the URL resolves no secret, so it no longer reads the OS keychain; a
+  `.env` open to others is no longer warned about on these paths, since no secret is taken from
+  it; and the session owner, given no `url`, reads the file again at each call, where the first
+  call's export used to stand for the life of the process. **Breaking, narrowly:** after
+  `crawl4ai_profiles_dir_from_env()`, or a `Config` built without `crawl4ai_profiles_dir`, no
+  setting of the `.env` is in `os.environ`; 2.1.0 exported the whole file. The gateway half
+  breaks nothing released: `gateway.preflight` and the command line are new in this release.
+  Nine sentences that said these reads go through the loader are reworded with the change: the
+  `--env-file` help text and `main`'s docstring, `secret_store`'s module docstring, `SECURITY.md`
+  § API Keys and Tokens in Config, invariant 12's row in `docs/security-architecture.md`, and
+  four comments and docstrings in `tests/test_gateway_preflight.py` and
+  `tests/test_gateway_cli.py`. For these two functions this
+  supersedes "the URL through `Config.from_env`" and "read through `Config.from_env`" (the
+  `gateway.preflight` and command-line entries under *Added*), "the URL comes through the one
+  loader" (the `keepalive` entry), and "`load_env_file` the one reader of files" (the
+  `secret_store` entry): `config.py` now holds two readers of a `.env`, and the second exports
+  nothing. Tests: three that were red with the key in `os.environ` (`tests/test_gateway_cli.py`,
+  `tests/test_config.py`), and one holding the order, which
+  `test_load_env_file_does_not_override_a_setting_the_user_set` held while both reads went
+  through the loader; under the mutation battery seven mutants were caught and a no-op survived.
+  `test_env_example_gateway_url_matches_the_code_default` now reads the default as the two
+  readers resolve it, not out of `from_env`'s source, which holds a name now (four drifts caught,
+  a no-op survived). Not in this change: an `env=` on the docker starts and on `open`.
 - **The security documents said the sandbox caps every error in the child, and the decision log
   still held two CI decisions that `3e3a09c` had reversed (2026-11-19; documentation and one code
   comment, no behaviour changes).**
