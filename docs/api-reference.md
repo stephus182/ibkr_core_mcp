@@ -1236,7 +1236,8 @@ Source: https://www.interactivebrokers.com/docs/web-api/v1/endpoints/session/log
 
 ## Error Handling
 
-Every call takes the same path, and the table below is the set of places it can leave it.
+Every call takes the same path, an order write's own request with no retries, and the table
+below is the set of places it can leave it.
 
 ```mermaid
 flowchart TB
@@ -1248,16 +1249,17 @@ flowchart TB
     V -->|"malformed"| CE["ConfigError — raised before the id<br/>ever reaches an f-string URL"]
     V -->|"ok"| G{"An order write?"}
     G -->|"yes"| GATES["Gate 1 Touch ID, then Gate 2 dialog<br/>see Order Management below"]
-    G -->|"no"| RT["with_retry — up to 3 attempts"]
-    GATES --> RT
+    G -->|"no"| RT["with_retry — the first attempt<br/>and up to 3 retries"]
+    GATES -->|"sent once: max_retries=0<br/>(not the chain's decline)"| RT
     RT --> REQ["self._session request, 30 s timeout.<br/>The session already carries the localhost<br/>cookie the auth strategy applied"]
     REQ --> S{"HTTP status"}
     S -->|"2xx"| OK["dict or list"]
     S -->|"401"| AE["IBKRAuthError — never retried;<br/>the session must be re-established"]
-    S -->|"429 or 503"| B{"attempts left?"}
+    S -->|"429, or 503 with no<br/>message of IBKR's"| B{"retries left?"}
     B -->|"yes"| SLEEP["sleep 1s, then 2s, then 4s"]
     SLEEP --> RT
     B -->|"no"| RE["IBKRRateLimitError"]
+    S -->|"503 with IBKR's message"| RE
     S -->|"other 4xx / 5xx"| AP["IBKRAPIError<br/>.status_code + 400 chars of body"]
 
     PT["ping() and tickle() bypass all of this:<br/>a direct session call, 5 s, catch<br/>everything, return a bool"] -.-> REQ
@@ -1270,7 +1272,7 @@ flowchart TB
 | Exception | When raised |
 |-----------|-------------|
 | `IBKRAuthError` | HTTP 401 — session expired or not authenticated |
-| `IBKRRateLimitError` | HTTP 429 or 503 after 3 retries with exponential backoff; `.status_code` says which (0 when unknown). On a 429 the IP is in IBKR's fifteen-minute penalty box for every endpoint; the pacer budgets per process while IBKR counts per IP, so another process on this machine talking to the gateway is the usual cause, or this process sent a call the pacer warned was over its 65 s cap — the message says so. A 503 is the gateway being unavailable |
+| `IBKRRateLimitError` | HTTP 429, or a 503 with no message of IBKR's, after 3 retries with exponential backoff; at once on a 503 that carries IBKR's message (kept as `.detail`), and at once on a gated order write's own request, which is sent once — its message says the outcome is not known and to read the live orders before sending anything again (`docs/consumers.md`); `.status_code` says which (0 when unknown). On a 429 the IP is in IBKR's fifteen-minute penalty box for every endpoint; the pacer budgets per process while IBKR counts per IP, so another process on this machine talking to the gateway is the usual cause, or this process sent a call the pacer warned was over its 65 s cap — the message says so. A 503 with no message may be the gateway unavailable; one with IBKR's message is IBKR's answer, such as an order it holds no information about |
 | `IBKRAPIError` | Other HTTP 4xx/5xx errors (has `.status_code` attribute) |
 | `ConfigError` | Invalid `gateway_url` (not localhost), or invalid `account_id`/`order_id`/`alert_id`/`reply_id` format caught by input validation before any request is sent |
 | `HumanAuthError` | Touch ID denied, timed out, or unavailable; or the user declined/cancelled the Gate 2 confirmation dialog |
@@ -1280,8 +1282,14 @@ flowchart TB
 into a URL, preventing path traversal via f-string-built request paths.
 
 All methods except `ping()` and `tickle()` use `with_retry()` internally (3 retries, 1s base
-backoff, handles 429 and 503), and every attempt — the first and each retry — is paced against
+backoff, on a 429 and on a 503 with no message of IBKR's), and every attempt — the first and each retry — is paced against
 the endpoint's published limit before it is sent (until 2026-09-17 only the first was, API-R8).
+**A gated order write's own request is sent once** (since 2026-11-28, feedback A8): the
+placement, the modify, the cancel, `reply_order`, the reply chain's confirm, the bracket and the
+attach pass `max_retries=0`, so a 429 or a bodyless 503 is raised on the first answer. An empty
+503 does not say whether IBKR took the order, and a second request after one Touch ID and one
+dialog could be a second order. The chain's decline, `{"confirmed": false}`, keeps its retries:
+a "no" can place, change or cancel nothing.
 401 responses are not retried — they raise `IBKRAuthError`
 immediately. `ping()` and `tickle()` bypass `with_retry()` entirely — they call the session
 directly with a 5s timeout, catch any exception, and return a `bool`; see their own docstrings.

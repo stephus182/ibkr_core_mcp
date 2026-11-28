@@ -1,7 +1,8 @@
 """Proactive per-endpoint pacing and exponential backoff for IBKR Client Portal requests.
 
 Two halves, and until 2026-09-16 only the second existed: `EndpointPacer` spaces requests
-so a published limit is not broken, and `with_retry` survives the 429 when one is anyway.
+so a published limit is not broken, and `with_retry` survives the 429 when one is anyway —
+on every request but a gated order write's own, which is sent once (`max_retries=0`).
 Described as a "token bucket" in three documents for months; it is a sliding window, which
 is what IBKR's limits are actually written as (N requests per fixed period).
 """
@@ -302,18 +303,44 @@ def _rate_limit_message(status: int, max_retries: int, detail: str = "") -> str:
     the same day: that status read took 28 s to fail — three paced retries of an answer that
     cannot change, blocking whoever asked. The sentence is IBKR's answer, so `with_retry` raises
     on the first attempt and the message names no attempt count. A bodyless 503 keeps its
-    retries: it may be the gateway down for a moment. What is established: one 503 body with a
-    sentence has been read (the order-status one). The watchlist and alert 503s of 2026-09-21
-    were recorded by status only, their bodies unread.
+    retries — it may be the gateway down for a moment — except on an order write's own request
+    (below). What is established: one 503 body with a sentence has been read (the order-status
+    one). The watchlist and alert 503s of 2026-09-21 were recorded by status only, their bodies
+    unread.
+
+    **A request sent once says so, and claims no outcome** (feedback A8 from the ClaudIA side;
+    operator 2026-11-28). Every gated order write's own request but the reply chain's decline
+    passes `max_retries=0` (`client.IBKRClient._post`), so a 429 or a bodyless 503 is raised on
+    the first answer, where the counts would read "on all 1 attempts" and "after 0 retries". An
+    order's outcome is what a reader takes from this text, and neither answer tells it. IBKR
+    documents a 503 on the place, modify, cancel and reply endpoints as "service is unavailable.
+    For example if request takes more than 10s due to some internal service unavailability,
+    request aborted and this status returned", and says nowhere whether an order so answered was
+    taken (https://www.interactivebrokers.com/docs/web-api/api-reference/trading/trading-orders/submit-new-order,
+    the same sentence on `modify-open-order`, `cancel-open-order` and `confirm-order-reply`). It
+    documents a 429 on its pacing page, as the answer to a request over the limit, and not what
+    such a request leaves (`ENDPOINT_LIMITS`' source); none of those four order pages names a 429
+    (read 2026-11-28). So the message says the request was
+    sent once and not sent again, says neither "placed" nor "not placed", and sends the reader
+    to the live orders.
     """
     if status == 503 and detail:
         return f'IBKR answered HTTP 503 — not a pacing violation, not retried. IBKR\'s message: "{detail}".'
-    if status == 503:
+    if max_retries == 0:
+        sent_once = (
+            " The request was sent once and was not sent again. Its outcome is not known:"
+            " read the live orders before sending anything again."
+        )
+        if status == 503:
+            return "IBKR answered HTTP 503 with no message — not a pacing violation." + sent_once
+        message = f"Rate limit exceeded (HTTP {status})." + sent_once
+    elif status == 503:
         return (
             f"IBKR answered HTTP 503 on all {max_retries + 1} attempts — not a pacing violation."
             " No message came with it: the gateway may be unavailable."
         )
-    message = f"Rate limit exceeded after {max_retries} retries (HTTP {status})."
+    else:
+        message = f"Rate limit exceeded after {max_retries} retries (HTTP {status})."
     if status == 429:
         message += (
             " IBKR has put this IP in its fifteen-minute penalty box, for every endpoint. Two causes to"
@@ -333,7 +360,9 @@ def with_retry(
 
     Args:
         fn: Thunk performing the HTTP call.
-        max_retries: Attempts after the first before raising.
+        max_retries: Attempts after the first before raising. 0 sends the request once: every
+            gated order write's own request passes it but the reply chain's decline
+            (`client.IBKRClient._post`).
         path: Request path, e.g. `/iserver/marketdata/history`. When given, every attempt
             — the first and each retry — is paced against IBKR's published limit for that
             endpoint before it is sent. Optional only so that a caller with no path still

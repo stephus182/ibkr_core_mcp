@@ -139,6 +139,97 @@ def test_every_gated_write_records_an_audit_entry():
         )
 
 
+# ── An order-write request is sent once ────────────────────────────────────────
+
+# Feedback A8 from the ClaudIA side; the operator, 2026-11-28: "yes agree to the fix, it is safer
+# as well". `with_retry` sends a request again on a 429 and on a 503 with no text of IBKR's. An
+# empty 503 does not say whether IBKR took the order, so after one Touch ID and one dialog the
+# second request could be a second order nobody authorised. Every request primitive a gated
+# method calls is an order-write request — it may build an order-write URL nowhere else (the
+# first test of this file) — and each passes `max_retries=0`. `_get` is left out: a GET writes
+# nothing. Every other primitive is in, so one the client grows later is held here unasked.
+_WRITE_PRIMITIVES = tuple(name for name in NETWORK_CALLS if name != "_get")
+
+# The one exemption, keyed by its owner and the body it sends, unparsed.
+SENT_AGAIN_EXEMPT = {
+    ("_resolve_one_reply", "{'confirmed': False}"): (
+        "The chain's decline. A no can place, change or cancel nothing, and sent once, a declined "
+        "question that meets an empty 503 stays unanswered at IBKR with nobody left to answer it: "
+        "the chain raises next. `reply_order` is sent once whatever its flag says: its caller holds "
+        "the reply id and can answer again. Held by "
+        "tests/test_client.py::test_the_chains_decline_answered_an_empty_503_is_still_sent_again."
+    ),
+}
+
+
+def _order_write_requests(source: str, owners: set[str]) -> list[tuple[str, int, str, bool]]:
+    """(owner, line, body sent, sent once) for each request-primitive call in each owner.
+
+    Sent once means `max_retries=0` written as a literal int: `False == 0` in Python, and a
+    bool there is not what the line means to say.
+    """
+    found = []
+    for name in sorted(owners):
+        for node in ast.walk(function_named(source, name)):
+            if not (isinstance(node, ast.Call) and callee_name(node) in _WRITE_PRIMITIVES):
+                continue
+            body = ast.unparse(node.args[1]) if len(node.args) > 1 else ""
+            once = any(
+                kw.arg == "max_retries"
+                and isinstance(kw.value, ast.Constant)
+                and type(kw.value.value) is int
+                and kw.value.value == 0
+                for kw in node.keywords
+            )
+            found.append((name, node.lineno, body, once))
+    return found
+
+
+def test_every_order_write_request_is_sent_once():
+    """Seven requests pass `max_retries=0`; the decline, named above, keeps its retries.
+
+    Its limit, stated rather than implied: it reads the calls written in each gated method's own
+    body. A request moved into a helper the method calls is not seen. A method left with no
+    request of its own fails the `seen` check; one that keeps another request does not, which is
+    the review's point of 2026-11-28 and not made transitive here.
+    """
+    found = _order_write_requests(CLIENT, GATED_OWNERS)
+    seen = {owner for owner, *_ in found}
+    assert seen == GATED_OWNERS, f"no request seen in {sorted(GATED_OWNERS - seen)}: the guard is blind there"
+    exempt = {(owner, body) for owner, _line, body, _once in found} & set(SENT_AGAIN_EXEMPT)
+    assert exempt == set(SENT_AGAIN_EXEMPT), "an exemption outlives its call site"
+    again = [
+        f"{owner}:{line}" for owner, line, body, once in found if not once and (owner, body) not in SENT_AGAIN_EXEMPT
+    ]
+    assert again == [], f"order-write requests that may be sent again after one Touch ID: {again}"
+
+
+def test_the_sent_once_probe_sees_a_request_that_may_be_sent_again():
+    """The control: without it, the test above could pass because the probe sees nothing."""
+    snippet = (
+        "class C:\n"
+        "    def no_keyword(self, account_id, body):\n"
+        '        return self._post(f"/iserver/account/{account_id}/orders", body)\n'
+        "    def through_with_retry(self, url):\n"
+        "        return with_retry(lambda: self._session.delete(url), path=url)\n"
+        "    def three(self, reply_id):\n"
+        '        return self._post(f"/iserver/reply/{reply_id}", {"confirmed": True}, max_retries=3)\n'
+        "    def false_is_not_zero(self, reply_id):\n"
+        '        return self._post(f"/iserver/reply/{reply_id}", {"confirmed": True}, max_retries=False)\n'
+        "    def once(self, account_id, body):\n"
+        '        return self._post(f"/iserver/account/{account_id}/orders", body, max_retries=0)\n'
+    )
+    owners = {"no_keyword", "through_with_retry", "three", "false_is_not_zero", "once"}
+    found = {owner: once for owner, _line, _body, once in _order_write_requests(snippet, owners)}
+    assert found == {
+        "no_keyword": False,
+        "through_with_retry": False,
+        "three": False,
+        "false_is_not_zero": False,
+        "once": True,
+    }
+
+
 # ── Guards on the guards ───────────────────────────────────────────────────────
 
 

@@ -1331,7 +1331,7 @@ checklist 5.1, `docs/audits/mcp-security-checklist-2026-11-09.md`.)
 The `with_retry` wrapper adds:
 
 1. **401 is never retried** — an unauthenticated response raises `IBKRAuthError` immediately. This prevents credential stuffing or accidental brute-force against the gateway.
-2. **429/503 use exponential backoff** — bounded at `max_retries` (default 3) with `backoff = 1.0 × 2^attempt` seconds. This protects IBKR from accidental DoS.
+2. **429/503 use exponential backoff** — bounded at `max_retries` (default 3) with `backoff = 1.0 × 2^attempt` seconds, on a 429 and on a 503 with no message of IBKR's (one carrying IBKR's message is its answer and is raised at once). This protects IBKR from accidental DoS. **A gated order write's own request is not retried** (2026-11-28, feedback A8): it passes `max_retries=0` and is sent once. An empty 503 does not say whether IBKR took the order, so a second request after one Touch ID and one dialog could be an order nobody authorised. The one exemption is the reply chain's decline, `{"confirmed": false}`, which can place, change or cancel nothing. `tests/security/test_order_write_boundary.py` holds the seven call sites and names the exemption; a control in `tests/test_client.py` holds the decline's retries.
 3. **All 2xx are accepted as success** — `200 ≤ status < 300` avoids treating HTTP 201 (Created) or 204 (No Content) as errors, which could cause write endpoints to be retried unnecessarily.
 
 ---

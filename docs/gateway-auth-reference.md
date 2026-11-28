@@ -403,8 +403,10 @@ limit. Repeat violators can be blocked permanently.
   changes: the history endpoint's still read "5 concurrent requests" in both files and in
   `client.py`'s docstring until 2026-09-17, a day after the table itself was corrected.
   Ordinary spaced-out usage never waits.
-- **`with_retry` reacts**, retrying 429/503 with exponential backoff (1s, 2s, 4s over 3
-  attempts) and raising `IBKRRateLimitError` if still failing. Each retry goes back through
+- **`with_retry` reacts**, retrying 429/503 with exponential backoff (1s, 2s, 4s: three
+  retries after the first attempt) and raising `IBKRRateLimitError` if still failing — except a gated order write's
+  own request, which is sent once and raises at once (`docs/api-reference.md` § Error
+  Handling). Each retry goes back through
   the pacer before it is sent — a retry is a request too; until 2026-09-17 only the first
   attempt was paced and the window never saw the others (API-R8).
 - **One budget per path.** The table is keyed by (path, method) as IBKR's is; a path

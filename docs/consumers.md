@@ -10,6 +10,48 @@
 
 ## Changes consumers should know about
 
+### Unreleased — a gated write is sent once; after which answers a host must not say "not placed"
+
+**What a host sees.** After one Touch ID and one dialog, a gated write's own request — the
+placement, the modify, the cancel, `reply_order`, the reply chain's confirm, the bracket and
+the attach — is sent once. Answered with a 429, or a 503 with no message of IBKR's, it raises
+`IBKRRateLimitError` at once, `status_code` saying which. 2.1.0 waited and sent the same request
+again, up to four times in all, and could return the accepted answer of a later one. The
+message now says the request was sent once and not sent again, and that its outcome is not
+known. The reply chain's decline keeps its retries; reads and the preview keep theirs. The
+exception types are unchanged.
+
+**After these, a host must not say "not placed".** None of them says whether IBKR took the
+order:
+
+- `IBKRRateLimitError` from an empty 503 or a 429. IBKR documents a 503 on the place, modify,
+  cancel and reply endpoints as "service is unavailable. For example if request takes more than
+  10s due to some internal service unavailability, request aborted and this status returned",
+  and not whether the order was taken before the abort
+  ([submit-new-order](https://www.interactivebrokers.com/docs/web-api/api-reference/trading/trading-orders/submit-new-order),
+  the same sentence on `modify-open-order`, `cancel-open-order` and `confirm-order-reply`). It
+  documents a 429 on its [pacing page](https://www.interactivebrokers.com/docs/web-api/v1/pacing-limitations)
+  as the answer to a request over the limit; what such a request leaves is not documented, and
+  none of those order pages names a 429. Neither is measured on an order.
+- `IBKRRateLimitError` from a 503 that carries IBKR's message, kept as `.detail`. It is raised
+  at once on any request (register F36), and its text gives IBKR's sentence. On those four
+  pages the 503's `error` is optional, an "error reason", and they still do not say whether
+  the order was taken. So unless IBKR's sentence itself says what became of the order, the
+  rule is the same.
+- `IBKRAPIError` from a 500 or an HTML page. IBKR documents the 500 as "internal server error,
+  returned when incoming request cannot be processed. It can sometimes include subset of bad
+  requests. For example, wrong accountId passed and it can only be detected later in handling
+  request" (the same four pages): whether an order was taken first is not documented. The HTML
+  page is what the gateway serves once its session lapses (`client._decode`); what happened to
+  the order is not documented.
+- A `requests` exception from the write's own request — a read time-out, or a dropped
+  connection. It has no type of its own in this release.
+
+**What a host does.** After any of them, it reads the live orders — by `cOID` where it sent
+one — before anything else, and only then tells its user anything or sends again. After a 429
+the IP is in IBKR's fifteen-minute penalty box for every endpoint (the pacing page), so that
+read waits for the box too.
+
 ### Unreleased — backtests: strategies that call numpy array methods now run
 
 **What a host sees.** `run_backtest` (and the `run_backtest` tool) used to fail with

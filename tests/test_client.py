@@ -1,4 +1,5 @@
 import itertools
+import json
 import pathlib
 from contextlib import contextmanager
 from typing import Any
@@ -6,6 +7,7 @@ from unittest.mock import MagicMock, call, patch
 from unittest.mock import patch as _patch
 
 import pytest
+import requests
 
 from ibkr_core_mcp.exceptions import (
     ConfigError,
@@ -13,6 +15,7 @@ from ibkr_core_mcp.exceptions import (
     ConfirmationTimeoutError,
     HumanAuthError,
     IBKRAPIError,
+    IBKRRateLimitError,
     OrderValidationError,
     ReplyNotConfirmedError,
 )
@@ -5110,3 +5113,186 @@ def test_logout_and_reauthenticate_warn_of_their_deprecation_and_still_post(clie
     mock_post.assert_called_once()
     assert mock_post.call_args.args[0].endswith(endpoint)
     assert len(warned) == 1 and "3.0" in str(warned[0].message)
+
+
+# ---------------------------------------------------------------------------
+# A gated write is sent once (feedback A8 from the ClaudIA side; operator 2026-11-28)
+# ---------------------------------------------------------------------------
+#
+# One Touch ID and one dialog authorise one request. `with_retry` sends a request again on a
+# 429 and on a 503 with no text of IBKR's, and an empty 503 does not say whether IBKR took the
+# order, so a second request can be a second order nobody authorised. Stand-ins only: the
+# gateway below is a dict of queues, the gates are patched, `time.sleep` is replaced, and every
+# id is invented.
+
+_A8_ACCOUNT = "U1234567"
+_A8_ORDER = {
+    "conid": 265598,
+    "side": "BUY",
+    "quantity": 1,
+    "orderType": "LMT",
+    "price": 150.0,
+    "tif": "DAY",
+    "ticker": "AAPL",
+    "cOID": "A8-INVENTED-1",
+}
+_A8_DONE = [{"order_id": "999", "order_status": "Submitted"}]
+_A8_ASKED = [{"id": _RID_1, "message": ["An invented precaution."]}]
+_A8_PLACE = f"/iserver/account/{_A8_ACCOUNT}/orders"
+_A8_ONE_ORDER = f"/iserver/account/{_A8_ACCOUNT}/order/123"
+_A8_REPLY = f"/iserver/reply/{_RID_1}"
+
+
+def _wire(status: int, payload: Any = None) -> requests.Response:
+    """A real `requests.Response`. `None` is an empty body, which does not decode as JSON."""
+    resp = requests.Response()
+    resp.status_code = status
+    resp._content = b"" if payload is None else json.dumps(payload).encode()
+    return resp
+
+
+class _Gateway:
+    """Answers each (method, path) from its own queue, in order, and records every request.
+
+    A request nothing was queued for fails the test at once, so a write sent a third time
+    cannot pass by meeting a default answer.
+    """
+
+    def __init__(self, base: str, answers: dict[tuple[str, str], list[requests.Response]]) -> None:
+        self.base = base
+        self.answers = answers
+        self.sent: list[tuple[str, str, Any]] = []
+
+    def __call__(self, method: str) -> Any:
+        def send(url: str, *args: Any, **kwargs: Any) -> requests.Response:
+            path = url.removeprefix(self.base)
+            self.sent.append((method, path, kwargs.get("json")))
+            queue = self.answers.get((method, path))
+            if not queue:
+                raise AssertionError(f"nothing queued for {method} {path}")
+            return queue.pop(0)
+
+        return send
+
+    def count(self, method: str, path: str) -> int:
+        return sum(1 for m, p, _ in self.sent if (m, p) == (method, path))
+
+
+@contextmanager
+def _a8_gateway(client: Any, answers: dict[tuple[str, str], list[requests.Response]], *, reply_dialog: Any = None):
+    """The client's session answered by `_Gateway`, both gates passing, no real sleep."""
+    gateway = _Gateway(client._base, answers)
+    with (
+        _patch.object(client._session, "get", side_effect=gateway("GET")),
+        _patch.object(client._session, "post", side_effect=gateway("POST")),
+        _patch.object(client._session, "delete", side_effect=gateway("DELETE")),
+        _patch("ibkr_core_mcp.client.require_touch_id"),
+        _patch("ibkr_core_mcp.client.confirm_order_dialog"),
+        _patch("ibkr_core_mcp.client.confirm_modify_dialog"),
+        _patch("ibkr_core_mcp.client.confirm_cancel_dialog"),
+        _patch("ibkr_core_mcp.client.confirm_bracket_dialog"),
+        _patch("ibkr_core_mcp.client.confirm_reply_dialog", side_effect=reply_dialog),
+        _patch("time.sleep"),
+    ):
+        yield gateway
+
+
+# The seven sent-once requests: the write's own request, what IBKR answers it when it is taken,
+# the answers that come before it, and the call that sends it. The eighth order-write request,
+# the chain's decline, keeps its retries (the controls below).
+_SENT_ONCE: dict[str, tuple[tuple[str, str], Any, dict[tuple[str, str], list[Any]], Any]] = {
+    "place": (("POST", _A8_PLACE), _A8_DONE, {}, lambda c: c.place_order_and_confirm(_A8_ACCOUNT, dict(_A8_ORDER))),
+    "modify": (
+        ("POST", _A8_ONE_ORDER),
+        _A8_DONE,
+        {},
+        # No quantity: H1's status read before the dialog has nothing to compare.
+        lambda c: c.modify_order_and_confirm(
+            _A8_ACCOUNT, "123", {"conid": 265598, "side": "BUY", "orderType": "LMT", "price": 151.0, "tif": "DAY"}
+        ),
+    ),
+    "cancel": (
+        ("DELETE", _A8_ONE_ORDER),
+        {"msg": "Request was submitted"},
+        {},
+        lambda c: c.cancel_order(_A8_ACCOUNT, "123", order_details={"ticker": "AAPL"}),
+    ),
+    "reply": (("POST", _A8_REPLY), _A8_DONE, {}, lambda c: c.reply_order(_RID_1)),
+    "chain-confirm": (
+        ("POST", _A8_REPLY),
+        _A8_DONE,
+        {("POST", _A8_PLACE): [_A8_ASKED]},
+        lambda c: c.place_order_and_confirm(_A8_ACCOUNT, dict(_A8_ORDER)),
+    ),
+    "bracket": (
+        ("POST", _A8_PLACE),
+        [{"order_id": "1"}, {"order_id": "2"}],
+        {},
+        lambda c: c.place_bracket_and_confirm(_A8_ACCOUNT, *_bracket_pair()),
+    ),
+    "attach": (
+        ("POST", _A8_PLACE),
+        [{"order_id": "124", "parent_order_id": "123"}],
+        {("GET", "/iserver/account/order/status/123"): [_working_parent_status()]},
+        lambda c: c.attach_order_and_confirm(_A8_ACCOUNT, "123", {"orderType": "STP", "price": 140.0}),
+    ),
+}
+
+
+@pytest.mark.parametrize("status", [503, 429])
+@pytest.mark.parametrize("site", sorted(_SENT_ONCE))
+def test_a_gated_write_answered_an_empty_503_or_a_429_is_sent_once_and_raises(client, site, status):
+    """After one Touch ID and one dialog the write's own request goes out once.
+
+    The feedback's probe, on both cores: a placement answered an empty 503 and then accepted was
+    sent twice and returned the accepted answer, with one Touch ID and one dialog. Now the first
+    answer is raised, as `IBKRRateLimitError` with its status, and the request is not sent again.
+    """
+    write, accepted, before, send = _SENT_ONCE[site]
+    answers = {key: [_wire(200, payload) for payload in queue] for key, queue in before.items()}
+    answers[write] = [_wire(status), _wire(200, accepted)]
+    outcome = None
+    with _a8_gateway(client, answers) as gateway:
+        try:
+            send(client)
+        except IBKRRateLimitError as exc:
+            outcome = exc
+    sent = gateway.count(*write)
+    assert sent == 1, f"{site}: the write's own request was sent {sent} times after one Touch ID and one dialog"
+    assert outcome is not None, f"{site}: the accepted answer of a second request was returned"
+    assert outcome.status_code == status
+
+
+def test_a_read_answered_an_empty_503_is_still_sent_again(client):
+    """Control: a read keeps its retries — the 503 may be the gateway down for a moment."""
+    answers = {("GET", "/portfolio/accounts"): [_wire(503), _wire(200, [])]}
+    with _a8_gateway(client, answers) as gateway:
+        assert client.get_accounts() == []
+    assert gateway.count("GET", "/portfolio/accounts") == 2
+
+
+def test_a_preview_answered_an_empty_503_is_still_sent_again(client):
+    """Control: `whatif` simulates and never executes, so it keeps its retries."""
+    whatif = f"/iserver/account/{_A8_ACCOUNT}/orders/whatif"
+    answers = {("POST", whatif): [_wire(503), _wire(200, {"amount": {"total": "1.00"}})]}
+    with _a8_gateway(client, answers) as gateway:
+        client.get_order_preview(_A8_ACCOUNT, dict(_A8_ORDER))
+    assert gateway.count("POST", whatif) == 2
+
+
+def test_the_chains_decline_answered_an_empty_503_is_still_sent_again(client):
+    """Control: the one order-write request that keeps its retries. A "no" can place, change
+    or cancel nothing, and sent once, a declined question that meets an empty 503 stays
+    unanswered at IBKR with nobody left to answer it: the chain raises next. The guard in
+    `tests/security/test_order_write_boundary.py` names it as its one exemption."""
+    answers = {
+        ("POST", _A8_PLACE): [_wire(200, _A8_ASKED)],
+        ("POST", _A8_REPLY): [_wire(503), _wire(200, {})],
+    }
+    with (
+        _a8_gateway(client, answers, reply_dialog=HumanAuthError("declined")) as gateway,
+        pytest.raises(ReplyNotConfirmedError),
+    ):
+        client.place_order_and_confirm(_A8_ACCOUNT, dict(_A8_ORDER))
+    declines = [body for method, path, body in gateway.sent if (method, path) == ("POST", _A8_REPLY)]
+    assert declines == [{"confirmed": False}, {"confirmed": False}]

@@ -1222,6 +1222,69 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   delete.
 
 ### Security
+- **A gated write's own request is sent once (feedback A8 from the ClaudIA side, 2026-11-25;
+  the operator, 2026-11-28: "yes agree to the fix, it is safer as well").** After one Touch ID
+  and one dialog, every gated write's POST and the cancel's DELETE went through `with_retry`,
+  which sends a request again on a 429 and on a 503 with no message of IBKR's: up to four
+  identical requests, 1, 2 and 4 s apart, and the accepted answer of a later one returned. An
+  empty 503 does not say whether IBKR took the order, so the second request could be a second
+  order nobody authorised. Measured by the feedback with a stand-in on 2.1.0 and 2.2.0; never
+  seen live. IBKR documents a 503 on its place, modify, cancel and reply endpoints as "service
+  is unavailable. For example if request takes more than 10s due to some internal service
+  unavailability, request aborted and this status returned", and not whether the order was
+  taken (https://www.interactivebrokers.com/docs/web-api/api-reference/trading/trading-orders/submit-new-order,
+  and the same sentence on `modify-open-order`, `cancel-open-order` and `confirm-order-reply`);
+  a 429 is documented on its pacing page, and what it leaves is not
+  (https://www.interactivebrokers.com/docs/web-api/v1/pacing-limitations). For the six POSTs,
+  RFC 9110 § 9.2.2: "A client SHOULD NOT automatically retry a request with a non-idempotent
+  method unless it has some means to know that the request semantics are actually idempotent,
+  regardless of the method, or some means to detect that the original request was never
+  applied." The cancel's DELETE is idempotent by the same section's definition; it is sent once
+  by the rule that one Touch ID and one dialog authorise one request (the operator, 2026-11-28,
+  on the review's question: "Keep sent once").
+  `IBKRClient._post` gains a keyword-only `max_retries`, its default unchanged, and seven
+  order-write requests pass 0: `place_order`, `modify_order`, `cancel_order`'s DELETE (to
+  `with_retry` itself), `reply_order` whatever `ibkr_confirmed` is, the chain's confirm in
+  `_resolve_one_reply`, `place_bracket_and_confirm` and `attach_order_and_confirm`. **The
+  chain's decline, `{"confirmed": false}`, keeps its retries:** a "no" can place, change or
+  cancel nothing, and sent once, a declined question that met an empty 503 would stay
+  unanswered at IBKR, with nobody left to answer it. Reads, the preview and every other request
+  are unchanged. At one attempt `IBKRRateLimitError`'s message no longer reads "on all 1
+  attempts" or "after 0 retries": it says the request was sent once and was not sent again,
+  that its outcome is not known, and to read the live orders before sending anything again; it
+  says neither placed nor not placed. The messages a read gets are unchanged (compared byte for
+  byte). **What a host can notice:** a gated write answered with a 429 or an empty 503 now
+  raises `IBKRRateLimitError` at once, where it used to be sent again and could return the
+  accepted answer. The type is the same; `status_code` says which. `docs/consumers.md` says
+  after which answers a host must not say "not placed" — these, a 503 that carries IBKR's
+  message unless that message says what became of the order, an `IBKRAPIError` from a 500 or
+  an HTML page, and a `requests` exception from the write's own request — and that it reads the
+  live orders first. **Breaking, narrowly:** a gated write answered with a 429 or a 503 with no
+  message of IBKR's raises `IBKRRateLimitError` on that first answer; 2.1.0 sent the same
+  request again, up to three more times, and could return the accepted answer of a later one.
+  The type is unchanged, so an `except IBKRRateLimitError` or `except IBKRCoreError` still
+  catches it. For a gated write's own request this supersedes "A bodyless 503 keeps the
+  three retries, since it may be the gateway down for a moment" (the F36 entry under *Fixed*).
+  Reworded with the change, because it makes them untrue: `docs/api-reference.md` § Error
+  Handling (its opening sentence, the diagram, the `IBKRRateLimitError` row and the paragraph
+  under the table, which were also behind F36 and said "up to 3 attempts" where four are made),
+  `SECURITY.md` § Rate Limiting and Retry Safety, item 2, `docs/gateway-auth-reference.md`
+  § Rate limits (where "over 3 attempts" was also three retries over four),
+  `docs/ibkr-api-behaviors-reference.md`'s order-status 503 entry, the module docstrings of
+  `client.py` and `rate_limiter.py`, `_rate_limit_message`'s and `IBKRRateLimitError`'s
+  docstrings, `with_retry`'s `max_retries`,
+  and one test docstring in `tests/test_rate_limiter.py`. Tests: fourteen in
+  `tests/test_client.py`, each of the seven requests answered an empty 503 and a 429, all red
+  before the change with the request sent twice; three controls there, a read, the preview and
+  the decline, still sent twice; the two messages at one attempt in `tests/test_rate_limiter.py`;
+  and in `tests/security/test_order_write_boundary.py`, a guard that every request primitive a
+  gated method calls passes `max_retries=0`, the decline its one exemption, named and reasoned,
+  beside the probe test showing the guard sees a call site without it. Under the mutation
+  battery 15 mutants were caught and two no-ops survived: `max_retries=0` removed at each of the
+  seven call sites, each caught by its two tests and by the guard; `with_retry` ignoring
+  `max_retries`; `_post` dropping it; the decline sent once, caught by its control alone; the
+  message at one attempt reverting to a read's; a mutant of its own for each of the read's and
+  the preview's controls; and two on the guard's own probe.
 - **A host's `.env` is no longer exported by the two reads that need one line of it (feedback
   A9 from the ClaudIA side, 2026-11-25; built 2026-11-27).** `gateway.preflight.gateway_api_url`
   — every `python -m ibkr_core_mcp.gateway` command through `--env-file`, and the session owner

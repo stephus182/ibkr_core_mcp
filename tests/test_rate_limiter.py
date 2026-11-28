@@ -121,7 +121,8 @@ def test_a_503_that_carries_ibkrs_own_message_is_not_retried():
     """Measured live 2026-10-02: the status read of an order IBKR does not hold took 28 s to
     fail — three paced retries of an answer that cannot change. A sentence in the body is
     IBKR's answer, not an outage, so it is raised on the first attempt; the message names no
-    attempt count (operator decision, register F36). A bodyless 503 keeps its retries."""
+    attempt count (operator decision, register F36). A bodyless 503 keeps its retries, except
+    on a gated order write's own request, which is sent once (feedback A8, 2026-11-28)."""
     from ibkr_core_mcp.exceptions import IBKRRateLimitError
     from ibkr_core_mcp.rate_limiter import with_retry
 
@@ -130,6 +131,34 @@ def test_a_503_that_carries_ibkrs_own_message_is_not_retried():
         with_retry(fn, max_retries=3)
     assert fn.call_count == 1 and not sleep.called
     assert "not retried" in str(info.value) and "attempts" not in str(info.value)
+
+
+@pytest.mark.parametrize("status", [503, 429])
+def test_a_request_sent_once_says_so_and_claims_no_outcome(status):
+    """Feedback A8 (2026-11-28): every gated order write's own request passes `max_retries=0`,
+    and the message was built for attempts that never happen — "on all 1 attempts", "after 0
+    retries". At one attempt it says the request was sent once and not sent again. It says
+    neither that an order was placed nor that it was not: an empty 503 does not say whether IBKR
+    took it, and IBKR does not document what a 429 leaves. So it sends the reader to the live
+    orders before anything is sent again."""
+    from ibkr_core_mcp.exceptions import IBKRRateLimitError
+    from ibkr_core_mcp.rate_limiter import with_retry
+
+    fn = MagicMock(return_value=_make_response(status))
+    with patch("time.sleep") as sleep, pytest.raises(IBKRRateLimitError) as info:
+        with_retry(fn, max_retries=0)
+    message = str(info.value)
+    assert fn.call_count == 1 and not sleep.called
+    assert info.value.status_code == status and f"HTTP {status}" in message
+    assert "sent once" in message and "not sent again" in message
+    assert "read the live orders before sending anything again" in message
+    assert "placed" not in message.lower(), "the message claims an outcome nobody knows"
+    assert "attempts" not in message and "retries" not in message
+    if status == 503:
+        assert "outcome is not known" in message
+        assert "penalty box" not in message and "rate limit" not in message.lower()
+    else:
+        assert "fifteen-minute penalty box" in message and "per process" in message
 
 
 @pytest.mark.parametrize(

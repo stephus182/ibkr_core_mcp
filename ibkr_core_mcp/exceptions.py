@@ -29,7 +29,9 @@ class IBKRAuthError(IBKRCoreError):
 
 class IBKRRateLimitError(IBKRCoreError):
     """Gateway returned 429 or 503 — after the retries, or at once on a 503 carrying IBKR's own
-    sentence (not retried since 2026-10-02); `.status_code` says which.
+    sentence (not retried since 2026-10-02) and on a gated order write's own request, which is
+    sent once (since 2026-11-28; its message says the outcome is not known); `.status_code` says
+    which.
 
     On a 429 the IP is in IBKR's fifteen-minute penalty box, for every endpoint. The pacer that
     should have prevented it (`rate_limiter.EndpointPacer`) budgets per process while IBKR

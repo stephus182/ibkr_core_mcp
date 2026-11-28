@@ -2,7 +2,8 @@
 
 Wraps market data, contracts, portfolio, orders, alerts, watchlists, and session
 management. Rate limiting and 429/503 backoff are handled transparently by
-`rate_limiter.py`.
+`rate_limiter.py`, except on a gated order write's own request, which is sent once and raises
+on a 429 or a bodyless 503 (`_post`).
 
 **Return types.** 29 endpoints return models from `models.py` — `search_contract` and
 `get_secdef` (`Contract`), `get_positions` and `get_all_positions` (`Position`),
@@ -129,7 +130,7 @@ from ibkr_core_mcp.order_confirm import (
     confirm_reply_dialog,
     reply_message_text,
 )
-from ibkr_core_mcp.rate_limiter import with_retry
+from ibkr_core_mcp.rate_limiter import _DEFAULT_MAX_RETRIES, with_retry
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
@@ -1056,9 +1057,15 @@ class IBKRClient:
         resp = with_retry(lambda: self._session.get(url, params=params, timeout=30), path=path)
         return _decode(resp, path)
 
-    def _post(self, path: str, body: dict[str, Any] | None = None) -> Any:
+    def _post(self, path: str, body: dict[str, Any] | None = None, *, max_retries: int = _DEFAULT_MAX_RETRIES) -> Any:
+        """POST a JSON body. `max_retries=0` sends it once, and every gated order write passes it
+        but the reply chain's decline (feedback A8, operator 2026-11-28): an empty 503 does not
+        say whether IBKR took the order, so a second request could be a second order that one
+        Touch ID and one dialog never authorised. `tests/security/test_order_write_boundary.py`
+        holds it at each call site.
+        """
         url = f"{self._base}{path}"
-        resp = with_retry(lambda: self._session.post(url, json=body or {}, timeout=30), path=path)
+        resp = with_retry(lambda: self._session.post(url, json=body or {}, timeout=30), max_retries, path=path)
         return _decode(resp, path)
 
     def _put(self, path: str, params: dict[str, Any] | None = None) -> Any:
@@ -2710,7 +2717,7 @@ class IBKRClient:
         # all: IBKR rejects any non-empty value as field 8089 (see place_order's docstring).
         # Source: https://www.interactivebrokers.com/docs/web-api/v1/endpoints/orders/place-order
         api_order = {k: v for k, v in order.items() if not k.startswith("_")}
-        data = self._post(f"/iserver/account/{account_id}/orders", {"orders": [api_order]})
+        data = self._post(f"/iserver/account/{account_id}/orders", {"orders": [api_order]}, max_retries=0)
         # IBKR's documented rejection is a bare OBJECT — `{"error": "We cannot accept an
         # order at the limit price you selected..."}` (place-order.md, under Alternate
         # Response Object, alongside the two array shapes). Reading the body as a list
@@ -2801,7 +2808,7 @@ class IBKRClient:
         # `_changes`, `_current_description`) never reach IBKR — the same convention as
         # place_order, applied here since 2026-09-10.
         api_order = {k: v for k, v in order.items() if not k.startswith("_")}
-        return self._post(f"/iserver/account/{account_id}/order/{order_id}", api_order)
+        return self._post(f"/iserver/account/{account_id}/order/{order_id}", api_order, max_retries=0)
 
     @_audited_write("cancel_order")
     def cancel_order(
@@ -2900,7 +2907,8 @@ class IBKRClient:
             order_id,
             "manualIndicator not sent" if params is None else f"manualIndicator={params['manualIndicator']}",
         )
-        resp = with_retry(lambda: self._session.delete(url, params=params, timeout=30), path=path)
+        # Sent once, like every gated write's own request (see `_post`).
+        resp = with_retry(lambda: self._session.delete(url, params=params, timeout=30), path=path, max_retries=0)
         return _decode(resp, path)
 
     def _refuse_child_larger_than_parent_fill(self, order_id: str, order: dict[str, Any]) -> str | None:
@@ -3126,7 +3134,7 @@ class IBKRClient:
         self._ensure_accounts_initialized()
         require_touch_id(f"confirm an IBKR order reply {reply_id}")
         confirm_reply_dialog(reply_id)
-        data = self._post(f"/iserver/reply/{reply_id}", {"confirmed": ibkr_confirmed})
+        data = self._post(f"/iserver/reply/{reply_id}", {"confirmed": ibkr_confirmed}, max_retries=0)
         # `_as_reply_list`, like the other two callers of this endpoint. This read
         # `data if isinstance(data, list) else []` until 2026-09-21, which threw away
         # whatever IBKR said in any non-list body — the same discard `place_order` was
@@ -3217,10 +3225,13 @@ class IBKRClient:
                     modifies=authorization.kind == "modify",
                 )
         except HumanAuthError as refusal:
+            # The one order-write request that keeps its retries: a "no" can place, change or
+            # cancel nothing, and sent once, a declined question that meets an empty 503 would
+            # stay unanswered at IBKR, with nobody left to answer it (see `_post`).
             self._post(f"/iserver/reply/{reply_id}", {"confirmed": False})
             raise ReplyNotConfirmedError(_reply_not_confirmed_message(message, refusal)) from refusal
         record["confirmed"] = True
-        return self._post(f"/iserver/reply/{reply_id}", {"confirmed": True})
+        return self._post(f"/iserver/reply/{reply_id}", {"confirmed": True}, max_retries=0)
 
     def _resolve_reply_chain(
         self,
@@ -3418,7 +3429,9 @@ class IBKRClient:
         log.info("Gate 1: granted for %s (%s)", scope, label)
         # Gate 2, once, both legs.
         confirm_bracket_dialog(parent, children, account_id)
-        response = _as_reply_list(self._post(f"/iserver/account/{account_id}/orders", {"orders": tickets}))
+        response = _as_reply_list(
+            self._post(f"/iserver/account/{account_id}/orders", {"orders": tickets}, max_retries=0)
+        )
         terminal = self._resolve_reply_chain(response, reply_log, authorization, scope)
         # Verify before returning, so a caller that never calls pair_bracket_response still
         # leaves a record. NOT raised: the orders are already placed by now, and swallowing
@@ -3507,7 +3520,9 @@ class IBKRClient:
         log.info("Gate 1: granted for %s (%s)", scope, label)
         # Gate 2: the bracket dialog, the parent shown as IBKR's.
         confirm_bracket_dialog(parent, [kid], account_id)
-        response = _as_reply_list(self._post(f"/iserver/account/{account_id}/orders", {"orders": [ticket]}))
+        response = _as_reply_list(
+            self._post(f"/iserver/account/{account_id}/orders", {"orders": [ticket]}, max_retries=0)
+        )
         terminal = self._resolve_reply_chain(response, reply_log, authorization, scope)
         if attached_entry(parent_order_id, terminal) is None:
             log.error("IBKR's response does not report the order attached to %s: %s", parent_order_id, terminal)
