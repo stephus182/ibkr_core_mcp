@@ -1232,6 +1232,53 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   delete.
 
 ### Security
+- **The gateway image scan's findings are decided one by one, and the scan stops for anything new
+  (2026-11-29; CI, documents and one test file — nothing installed changes).** The
+  `gateway-image-scan` job had been red on every run since its first: 85 findings (15 critical,
+  70 high, under 83 advisory ids), every one in a library jar IBKR ships inside its Client Portal
+  Gateway zip. IBKR has published no build since 24 April 2023 and this package cannot patch
+  IBKR's jars, so a job that was always red could report nothing new.
+  - **Each finding was read and placed.** Against its advisory's own words (NVD's record for each
+    id) and against the gateway as shipped: the names every class file refers to, IBKR's launch
+    script and logging configuration, Vert.x 3.5.0's source for its defaults. 56 name a condition
+    this image does not meet (44 of them need Jackson's "Default Typing", which nothing in the zip
+    switches on; two critical ones apply on Windows only). 24 are in code nothing in the zip refers
+    to, or in a feature left off (HTTP/2, SNI, decompression, the DNS resolver). 5 are in code the
+    gateway uses and are an accepted risk: CVE-2019-20444 and CVE-2026-33870 in netty's HTTP/1.1
+    decoder, CVE-2025-52999, CVE-2020-36518 and CVE-2026-89425 in Jackson's JSON parsing. None was
+    tried against a running gateway, and the reading does not see a class loaded by name at run
+    time.
+  - **`security/trivy-ignores.txt`** lists every accepted id on a line of its own, under its
+    reason, and the job reads it. A finding that is not listed stops the job.
+  - **`security/gateway-zip.sha256`** records the build the list was made for, and the same job
+    checks IBKR's zip against it. A new build stops the job, and every entry is then placed again.
+  - **No entry expires by date.** A new advisory and a new build are what change an answer, and
+    each stops the job on the weekly run or at the next push; 25 of the 83 advisories were
+    published after IBKR's build date. The operator, 2026-11-29: "This blocking type seems much
+    better imo that using an arbitrary number of days".
+  - **Blocking comes in two stages.** The job stays informational until its first green run and
+    one deliberate red run have been seen; then `continue-on-error` goes, in a commit of its own,
+    and a CRITICAL or HIGH finding that has a fix blocks.
+  - **Leaving the jars' folder out of the scan was considered and rejected.** The operator,
+    after the standards were read: "avoiding the folder was not a good call". NIST SP 800-218
+    (RV.2.1, RV.2.2) asks that each vulnerability be analysed and its risk response recorded;
+    OWASP's Vulnerable Dependency Management Cheat Sheet that an ignore "must only cover the CVE";
+    this package's baseline, the OWASP MCP guide, to "monitor for new CVEs" and to "Break any build
+    which exceeds your risk tolerance".
+  - **Held by** `tests/security/test_image_scan_accepted_findings.py`, 21 tests: an id without a
+    reason, listed twice or carrying a date; a job that no longer reads the list or checks the
+    build; a listener that is no longer TLS, or a gateway no longer started by IBKR's own script,
+    which six and three accepted findings rest on. Each rule has a planted case that must be
+    reported. Seen red before the two files existed.
+  - **Documents:** `SECURITY.md` gains § "Supply Chain — the libraries inside IBKR's zip" and its
+    sentence on the scan is corrected; `docs/security-architecture.md` § 7's row, a decision-log
+    row and a recipe; `CLAUDE.md`; `docs/gateway-auth-reference.md`; `docs/test-coverage.md`
+    (2,909 unit tests).
+  - Sources: https://cheatsheetseries.owasp.org/cheatsheets/Vulnerable_Dependency_Management_Cheat_Sheet.html ,
+    https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-218.pdf ,
+    https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-40r4.pdf ,
+    https://www.fedramp.gov/legacy/playbook/csp/authorization/poam/ ,
+    https://trivy.dev/docs/v0.70/guide/configuration/filtering/
 - **A gated write's own request is sent once (feedback A8 from the ClaudIA side, 2026-11-25;
   the operator, 2026-11-28: "yes agree to the fix, it is safer as well").** After one Touch ID
   and one dialog, every gated write's POST and the cancel's DELETE went through `with_retry`,
@@ -1500,7 +1547,8 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   included), an artifact per push and per week — and `gateway-image-scan` — the gateway image
   built from `ibkr_core_mcp/gateway/` as `GatewayManager` builds it, scanned by `trivy` for
   CRITICAL and HIGH findings in its OS packages and Java libraries, unfixed ignored;
-  **informational until its first run has been seen**, then blocking on CRITICAL. PEP 740:
+  **informational until its first run has been seen**, then blocking on CRITICAL (changed
+  2026-11-29: the entry "The gateway image scan's findings are decided one by one", above). PEP 740:
   `pypi-attestations verify pypi --repository https://github.com/stephus182/ibkr_core_mcp` answered
   `OK` for the 2.1.0 wheel and sdist, and `docs/consumers.md` gives a consumer the recipe to
   verify the release it pins. Dependencies stay floors, not hashes (the 2026-09-13 decision; the

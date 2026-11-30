@@ -773,6 +773,7 @@ the rest from the 2026-09-13 audit:
 | `test_run_changing_environment.py` | No test of the suite is collected while the environment would change what the run checks (register F59, 2026-11-18): with `PYTEST_ADDOPTS`, `PYTEST_PLUGINS` or `PYTEST_DISABLE_PLUGIN_AUTOLOAD` set, every import of `tests/__init__.py` is refused, with the conftest switched off, in the prepend and importlib modes, a session that continues after the first error included; a second session in a process that imported the package is refused by `pytest_configure`, a usage error; the pre-push hook refuses each in shell before any gate, a value made only of newlines included, in a scratch repository whose gates are stubs, and runs all four when nothing is set; the message names the variables, never their values, and an empty value is unset, as pytest reads it; pytest's own `resolve_package_path` puts every test module in the `tests` package, and no `test*.txt` doctest file exists. Every test safe on a broken guard: a child that should be refused collects one file that reaches nothing |
 | `test_subprocess_boundary.py` | Only `order_confirm`, `gateway/manager` and `backtest` spawn processes; no `shell=True` anywhere |
 | `test_documented_controls.py` | The regexes this document presents as the mitigation are character-for-character what `client.py` compiles, in both directions; the documented `order_id` pattern actually rejects Unicode digits; every file running under `-m security` appears in the table above, under both of pytest's file-name patterns, and `-m security` selects every test under `tests/security/`, measured by collecting that folder with and without it |
+| `test_image_scan_accepted_findings.py` | Not an invariant: a CI- and documentation-accuracy check. Every finding the gateway image scan accepts is listed once in `security/trivy-ignores.txt`, under a reason and with no expiry date; the `gateway-image-scan` job reads that list and checks IBKR's zip against `security/gateway-zip.sha256`; the gateway's listener is TLS and the gateway is started by IBKR's own script, which nine accepted findings rest on. Each rule has a planted case that must be reported (§ Supply Chain — the libraries inside IBKR's zip) |
 | `test_path_identifier_validation.py` | Every value interpolated into a URL path in `client.py` is itself passed to a validator, or listed with a reason; the checker fires on an unguarded snippet, ignores prose that merely begins with a path, and holds no exemption for an interpolation that no longer exists |
 | `test_published_identifiers.py` | No tracked file in this PUBLIC repository carries the account holder's real account number, and the live-shape fixture carries no owner-scoped value at all — every scalar in it is a placeholder, a flag, or sits under a named structural exemption; the scan is proven non-vacuous against the placeholders it must find, and against the specific values that were once published |
 | `test_transport_security.py` | The SSE transport rejects foreign `Host`/`Origin` and accepts loopback, with or without a port; it answers 401 to an absent, wrong, prefix, case-altered or scheme-altered bearer credential on both routes, and lets the real token through |
@@ -811,8 +812,12 @@ an **SBOM** of what a user installs — `.[server,scraper]` resolved on the runn
 with "do we ship it?" from the artifact; and a **scan of the gateway image** (`gateway-image-scan`
 job: the image built from `ibkr_core_mcp/gateway/` exactly as `GatewayManager` builds it, then
 `trivy` over its OS packages and Java libraries, CRITICAL and HIGH, unfixed findings ignored).
-The scan is **informational until its first run has been seen** (`continue-on-error`, as the
-forward-compat lane began), then a CRITICAL finding blocks. The released artifacts carry PEP 740
+Its first run found 85 findings, every one in a library jar IBKR ships inside its zip. Since
+2026-11-29 each is listed with its reason in `security/trivy-ignores.txt`, and the job is red for
+two things only: a finding that is not listed, and a new build of IBKR's zip (§ Supply Chain — the
+libraries inside IBKR's zip). It is **informational until its first green run and one deliberate
+red run have been seen** (`continue-on-error`), then a CRITICAL or HIGH finding that has a fix
+blocks. The released artifacts carry PEP 740
 provenance attestations from Trusted Publishing (checklist 1.2): `pypi-attestations verify pypi
 --repository https://github.com/stephus182/ibkr_core_mcp pypi:ibkr_core_mcp-2.1.0-py3-none-any.whl`
 answered `OK` for the wheel and the sdist on 2026-11-09; a consumer verifies its pinned release
@@ -1020,6 +1025,71 @@ RUN curl -O https://download2.interactivebrokers.com/portal/clientportal.gw.zip
 TLS certificate verification is performed (no `-k` flag). There is no SHA-256 checksum verification of the zip — this is an accepted risk in the same class as `pip install` or `apt-get install` without a separately verified hash. The download source is IBKR's official distribution server over HTTPS.
 
 The Docker layer cache means the download only occurs on the first `docker build`. Subsequent starts use the cached image.
+
+CI does compare the zip IBKR publishes with a recorded checksum, on every run since 2026-11-29
+(`security/gateway-zip.sha256`; next section). That watches what IBKR publishes. It does not
+verify what a user's own `docker build` downloads: the accepted risk above stands.
+
+### Supply Chain — the libraries inside IBKR's zip
+
+**What is there (2026-11-29).** The image carries 27 third-party library jars that IBKR ships
+inside its zip, and IBKR has published no build since 24 April 2023
+(`docs/gateway-auth-reference.md` § What IBKR ships in the gateway zip). `trivy` reports 85 known
+vulnerabilities in those jars for which a fixed library version exists: 15 critical and 70 high,
+under 83 advisory ids (CI run 46333470028). It reports none in the image's operating-system layer
+or in its base image's own binary. This package cannot patch IBKR's jars, and for an individual
+account IBKR documents no other way to its Web API than this gateway: OAuth is "for licensed
+Financial Advisors, Organizations, IBrokers, and third party services"
+(https://www.interactivebrokers.com/docs/web-api/authentication/oauth-1a/introduction). So the
+findings cannot be removed here. They are decided one by one instead.
+
+**How each was decided.** Every finding was read against its advisory's own words, NVD's record
+for each id, and against the gateway as shipped: the names every class file refers to, IBKR's
+launch script and logging configuration, and Vert.x 3.5.0's source for the options IBKR's code
+leaves at their defaults.
+
+| Group | Findings | What it means |
+|---|---|---|
+| A | 56 (13 critical) | The advisory names a condition, and this image does not meet it. 44 are jackson-databind's polymorphic-typing family, which needs "Default Typing" switched on: no jar but Jackson's own calls it, and its maintainers write that the attacks "do NOT work against default configuration". Two vertx-web criticals apply "when running on Windows Operating Systems"; the image is Ubuntu. logback's needs a receiver, and IBKR's `logback.xml` configures none. SnakeYAML's need YAML from an attacker, and the one YAML read is `conf.yaml`. |
+| B | 24 (1 critical) | The finding is in code nothing in the zip refers to (netty's SPDY codec, three decompressors, the CSRF handler), or in a feature IBKR's code does not switch on and Vert.x leaves off: HTTP/2, SNI, decompression, pipelining, and the DNS resolver that IBKR's launch script turns off. The one finding of the 83 that CISA lists as known to be exploited, the HTTP/2 rapid reset, is here. |
+| C | 5 (1 critical) | The finding is in code the gateway uses, and no excluding condition was found: netty's HTTP/1.1 decoder (CVE-2019-20444, CVE-2026-33870) and Jackson's JSON parsing (CVE-2025-52999, CVE-2020-36518, CVE-2026-89425). |
+
+**The five of group C are an accepted risk.** Each is a flaw in reading what the gateway is sent,
+so each needs a sender: a process that can already reach the gateway's port, or IBKR's own server
+in its answers. The port is published on the host's loopback only (`GatewayManager`) and the
+listener is TLS. Whether a container on the same Docker network can reach it was not measured.
+None of the five was tried against a running gateway.
+
+**What the reading cannot see.** It reads which classes and methods the code names. A class
+loaded by name at run time, and what a method does with what it is given, are outside it. And it
+holds for the TLS listener this package configures: on a cleartext listener Vert.x 3.5.0 takes
+HTTP/2 without ALPN, and the HTTP/2 findings would then belong in group C.
+
+**How the acceptance is held.**
+
+- Every accepted id is in `security/trivy-ignores.txt`, on a line of its own under its reason.
+  `tests/security/test_image_scan_accepted_findings.py` fails on an id that has none.
+- A finding that is not listed stops the `gateway-image-scan` job. It is then fixed, or it is
+  read, placed and listed with its reason.
+- The same job checks IBKR's zip against `security/gateway-zip.sha256`. A new build stops it, and
+  every entry is then placed again: the list was made for the old build.
+- No entry expires by date. A new advisory and a new build are the two things that can change an
+  answer, and each stops the job on the weekly run or at the next push. The build's date alone
+  would not do: 25 of the 83 advisories were published after it. The list is re-read at each
+  release.
+- The reasons rest on `listenSsl: true` and on the gateway being started by IBKR's own
+  `bin/run.sh`. The same test holds both.
+
+**Where the practice comes from.** The OWASP MCP guide: "monitor for new CVEs", and "Break any
+build which exceeds your risk tolerance due to scan findings". OWASP's Vulnerable Dependency
+Management Cheat Sheet: "the ignore scope for this dependency must only cover the CVE related to
+the vulnerability"
+(https://cheatsheetseries.owasp.org/cheatsheets/Vulnerable_Dependency_Management_Cheat_Sheet.html).
+NIST SP 800-218, RV.2.1 and RV.2.2: "Analyze each vulnerability", then a recorded risk response.
+NIST SP 800-40 Rev. 4 § 3.5.4, on unpatchable assets. NIST SP 800-53 Rev. 5, RA-3: a risk
+assessment is updated "when there are significant changes". FedRAMP's "vendor dependency": such a
+finding is "tracked as open risks", with a check on the vendor at least once a month
+(https://www.fedramp.gov/legacy/playbook/csp/authorization/poam/); here the check runs weekly.
 
 ### urllib3.disable_warnings — Scope
 

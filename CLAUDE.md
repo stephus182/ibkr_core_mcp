@@ -190,8 +190,14 @@ hook. Added 2026-09-13; the reasoning is in
 `docs/audits/security-architecture-audit-2026-09-13.md` § Phase 3. **Two more since 2026-11-09**
 (MCP security checklist, `docs/audits/mcp-security-checklist-2026-11-09.md`): `sbom`, a CycloneDX
 artifact of what a user installs, per push and per week; and `gateway-image-scan`, `trivy` over the
-gateway image built as `GatewayManager` builds it — **informational until its first run has been
-seen**, then blocking on CRITICAL. Neither needs a local step; the SBOM can be generated here with
+gateway image built as `GatewayManager` builds it. Its findings are all in the library jars IBKR
+ships inside its zip, which IBKR has not rebuilt since 2023-04-24; since 2026-11-29 each accepted
+one is listed with its reason in `security/trivy-ignores.txt`, and the job is red only for a
+finding that is not listed or for a new build of IBKR's zip (`security/gateway-zip.sha256`). Never
+add an id there without its reason, and never leave a folder out of the scan instead: SECURITY.md
+§ Supply Chain — the libraries inside IBKR's zip. The job is **informational until its first green
+run and one deliberate red run have been seen**, then blocking on a CRITICAL or HIGH that has a
+fix. Neither needs a local step; the SBOM can be generated here with
 `cyclonedx-py environment --output-format JSON --output-file sbom.cdx.json` from a venv that has
 `cyclonedx-bom`.
 

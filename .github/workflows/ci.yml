@@ -136,14 +136,23 @@ jobs:
   # IBKR's Client Portal zip, built from `ibkr_core_mcp/gateway/` exactly as `GatewayManager`
   # builds it — scanned for known vulnerabilities in its OS packages and Java libraries. The
   # Java process in that image holds the live brokerage session on the operator's machine, and
-  # nothing else here looks inside it. INFORMATIONAL (`continue-on-error`) until its first run
-  # has been seen, as the forward-compat lane was; then `continue-on-error` goes and a CRITICAL
-  # finding blocks. Weekly as well as per push, like pip-audit: the image's base acquires
-  # advisories without a commit here.
+  # nothing else here looks inside it. Weekly as well as per push, like pip-audit: the image
+  # acquires advisories without a commit here.
+  #
+  # Its first run (2026-11-12) found 85 findings, every one in a library jar IBKR ships inside
+  # its zip, which IBKR has not rebuilt since 2023-04-24 and this package cannot patch. Since
+  # 2026-11-29 each is read, placed and listed with its reason in security/trivy-ignores.txt
+  # (SECURITY.md, "Supply Chain — the libraries inside IBKR's zip"). So the job is red for two
+  # things only, and both are news: a finding that is not on the list, and a zip from IBKR that
+  # is not the build the list was made for (security/gateway-zip.sha256).
+  #
+  # INFORMATIONAL (`continue-on-error`) until its first green run and one deliberate red run
+  # have been seen; then `continue-on-error` goes, in a commit of its own, and a CRITICAL or
+  # HIGH finding that has a fix blocks.
   gateway-image-scan:
     name: Gateway image scan (trivy)
     runs-on: ubuntu-latest
-    continue-on-error: true  # informational until the first run is seen (2026-11-09); then blocking
+    continue-on-error: true  # informational until a green run and a red control are seen; then blocking
     permissions:
       contents: read
     steps:
@@ -159,6 +168,18 @@ jobs:
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
+          trivyignores: security/trivy-ignores.txt
+
+      # The list holds for one build of IBKR's zip. This runs whether or not the scan passed,
+      # so that one run gives both answers.
+      - name: IBKR's zip is the build the accepted list was made for
+        if: ${{ !cancelled() }}
+        run: |
+          curl -sSfLO https://download2.interactivebrokers.com/portal/clientportal.gw.zip
+          sha256sum -c security/gateway-zip.sha256 || {
+            echo "::error::IBKR has published a different clientportal.gw.zip. security/trivy-ignores.txt was made for the old build: read the scan, place every finding again, then record the new checksum."
+            exit 1
+          }
 
   secret-scan:
     name: Secret scan (gitleaks)

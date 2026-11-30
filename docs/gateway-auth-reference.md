@@ -486,8 +486,10 @@ an authentication library (May 2021), with no third-party library bundled into e
 **What follows.** The gateway's HTTP server and client, its JSON and its YAML are those libraries
 at those versions, and nothing this package builds changes them: its `Dockerfile` replaces one
 configuration file and adds two scripts. A known vulnerability in one of those jars stays in the
-image until IBKR publishes a new gateway, and no rebuild removes it. That is why the image scan
-in CI (`docs/security-architecture.md` § 7) reports the same findings on every run.
+image until IBKR publishes a new gateway, and no rebuild removes it. The image scan in CI
+therefore lists each one as accepted, with its reason (`security/trivy-ignores.txt`; SECURITY.md
+§ Supply Chain — the libraries inside IBKR's zip), and checks on every run that IBKR's zip is
+still this build.
 
 Measured by listing and reading the two zips, never by running them. IBKR may publish a build at
 any time: read the header again before relying on the date.

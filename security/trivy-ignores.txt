@@ -1,0 +1,277 @@
+# Findings of the gateway image scan (trivy) that are accepted: one id per line, each under its
+# reason. The `gateway-image-scan` job of .github/workflows/ci.yml reads this file.
+#
+# What these are. The gateway image is eclipse-temurin plus IBKR's Client Portal Gateway zip, and
+# every finding below is in a library jar IBKR ships inside that zip. IBKR has published no build
+# since 2023-04-24, and this package cannot patch IBKR's jars (docs/gateway-auth-reference.md,
+# "What IBKR ships in the gateway zip"). So each finding was read against its advisory's own
+# words and against the gateway's class files and configuration, and placed in one of three groups:
+#   A  the advisory names a condition, and this image does not meet it
+#   B  the finding is in code nothing in the zip refers to, or in a feature left off
+#   C  the finding is in code the gateway uses: an accepted risk, with what limits it
+#
+# Rules (SECURITY.md, "Supply Chain: the libraries inside IBKR's zip"):
+#   * One id per line, under a comment that gives its reason. An id without a reason is a review
+#     finding, and tests/security/test_image_scan_accepted_findings.py fails on it.
+#   * A finding that is not listed here stops the job. It is then fixed, or it is read, placed
+#     and listed here with its reason and the date.
+#   * The list holds for one build of IBKR's zip, the one recorded in security/gateway-zip.sha256,
+#     which the same job checks. A new build means every entry is placed again.
+#   * No entry carries an expiry date. What reopens an entry is a new advisory or a new build,
+#     and both stop the job; a number of days would be arbitrary (operator, 2026-11-29).
+#   * The reasons rest on the gateway's listener being TLS (`listenSsl: true` in
+#     ibkr_core_mcp/gateway/conf.yaml) and on IBKR's own launch script (`bin/run.sh`), which
+#     switches Vert.x's DNS resolver off. The same test holds both.
+#   * Only `#` comment lines, blank lines and id lines: the scanner's documented plain format.
+#
+# Placed 2026-11-29 for the build of clientportal.gw.zip with this sha256:
+#   2f2d380b2f9424520ff5f9c11fe45e82ef39459329ac056258a3274bea6f76f9
+# (trivy 0.70: 85 findings under 83 ids; 56 in A, 24 in B, 5 in C).
+
+# ---- A1 jackson-databind: polymorphic typing with a gadget class ----
+# Needs: Default Typing switched on (the maintainers' second condition).
+# Here: no jar but Jackson's own calls enableDefaultTyping or names @JsonTypeInfo; IBKR's classes
+#   name no Jackson class.
+# jackson-databind-2.9.9.3.jar. Placed 2026-11-29.
+CVE-2019-14540
+CVE-2019-16335
+CVE-2019-16942
+CVE-2019-16943
+CVE-2019-17267
+CVE-2019-17531
+CVE-2019-20330
+CVE-2020-8840
+CVE-2020-9546
+CVE-2020-9547
+CVE-2020-9548
+CVE-2019-14892
+CVE-2019-14893
+CVE-2020-10650
+CVE-2020-10672
+CVE-2020-10673
+CVE-2020-10968
+CVE-2020-10969
+CVE-2020-11111
+CVE-2020-11112
+CVE-2020-11113
+CVE-2020-11619
+CVE-2020-11620
+CVE-2020-14060
+CVE-2020-14061
+CVE-2020-14062
+CVE-2020-14195
+CVE-2020-24616
+CVE-2020-24750
+CVE-2020-35490
+CVE-2020-35491
+CVE-2020-35728
+CVE-2020-36179
+CVE-2020-36180
+CVE-2020-36181
+CVE-2020-36182
+CVE-2020-36183
+CVE-2020-36184
+CVE-2020-36185
+CVE-2020-36186
+CVE-2020-36187
+CVE-2020-36188
+CVE-2020-36189
+CVE-2021-20190
+
+# ---- A2 jackson-databind: a named switch ----
+
+# jackson-databind-2.9.9.3.jar. Needs: XML entity expansion in the DOM deserializer.
+# Here: no jar but Jackson's own names a DOM type or the DOM deserializer. Placed 2026-11-29.
+CVE-2020-25649
+
+# jackson-databind-2.9.9.3.jar. Needs: "when the UNWRAP_SINGLE_VALUE_ARRAYS feature is enabled".
+# Here: no jar outside Jackson's names a DeserializationFeature. Placed 2026-11-29.
+CVE-2022-42003
+
+# jackson-databind-2.9.9.3.jar. Needs: "vulnerable only with certain customized choices for
+#   deserialization".
+# Here: no jar outside Jackson's names a DeserializationFeature; Vert.x builds a plain mapper.
+#   Placed 2026-11-29.
+CVE-2022-42004
+
+# jackson-databind-2.9.9.3.jar. Needs: name-based polymorphism with a fallback, @JsonTypeInfo(use =
+#   Id.NAME, defaultImpl = ...).
+# Here: @JsonTypeInfo is named by no jar but Jackson's own. Placed 2026-11-29.
+CVE-2026-91776
+
+# jackson-databind-2.9.9.3.jar. Needs: @JsonIdentityInfo object ids.
+# Here: @JsonIdentityInfo is named by no jar but Jackson's own. Placed 2026-11-29.
+CVE-2026-91777
+
+# ---- A3 vertx-web: Windows ----
+
+# vertx-web-3.5.0.jar. Needs: "when running on Windows Operating Systems".
+# Here: the image is Ubuntu 26.04 (the scan's own line); the StaticHandler itself is in use. Placed
+#   2026-11-29.
+CVE-2018-12542
+
+# vertx-web-3.5.0.jar. Needs: "back slashes on Windows Operating systems".
+# Here: the image is Ubuntu 26.04; the StaticHandler itself is in use. Placed 2026-11-29.
+CVE-2019-17640
+
+# ---- A4 logback: a receiver ----
+
+# logback-classic-1.2.11.jar. Needs: "logback receiver component".
+# Here: IBKR's logback.xml has three appenders and no receiver; no jar but logback's names its net
+#   classes. Placed 2026-11-29.
+CVE-2023-6378
+
+# ---- A5 snakeyaml: YAML from an attacker ----
+
+# snakeyaml-1.17.jar. Needs: entity expansion "during a load operation".
+# Here: one class loads YAML, IBKR's launcher, and it reads the config file named on its command
+#   line. Placed 2026-11-29.
+CVE-2017-18640
+
+# snakeyaml-1.17.jar. Needs: "Deserializing yaml content provided by an attacker".
+# Here: the same: the one YAML read is conf.yaml, which this package copies into the image. Placed
+#   2026-11-29.
+CVE-2022-1471
+
+# snakeyaml-1.17.jar. Needs: nested depth of collections in the YAML read.
+# Here: the same. Placed 2026-11-29.
+CVE-2022-25857
+
+# ---- B1 a class nothing refers to ----
+
+# jackson-core-2.9.9.jar. Needs: Jackson's non-blocking parser fed in small chunks.
+# Here: only Vert.x's streaming JSON parser creates one, and no class refers to that parser. Placed
+#   2026-11-29.
+CVE-2026-68494
+
+# netty-codec-4.1.15.Final.jar. Needs: "All users of Bzip2Decoder are affected".
+# Here: Bzip2Decoder is named by no jar but netty-codec itself. Placed 2026-11-29.
+CVE-2021-37136
+
+# netty-codec-4.1.15.Final.jar. Needs: the Snappy frame decoder.
+# Here: the Snappy decoder is named by no jar but netty-codec itself. Placed 2026-11-29.
+CVE-2021-37137
+
+# netty-codec-4.1.15.Final.jar. Needs: Lz4FrameDecoder.
+# Here: Lz4FrameDecoder is named by no jar but netty-codec itself. Placed 2026-11-29.
+CVE-2026-42583
+
+# netty-codec-4.1.15.Final.jar. Needs: the Bzip2Decoder handler.
+# Here: the same. Placed 2026-11-29.
+CVE-2026-59901
+
+# netty-codec-http-4.1.15.Final.jar. Needs: the SPDY SETTINGS decoder.
+# Here: the SPDY codec is named by no jar but netty-codec-http itself. Placed 2026-11-29.
+CVE-2026-55831
+
+# netty-codec-http-4.1.15.Final.jar. Needs: SPDY header decoding.
+# Here: the same. Placed 2026-11-29.
+CVE-2026-55833
+
+# netty-codec-http-4.1.15.Final.jar. Needs: the SPDY-to-HTTP decoder.
+# Here: the same. Placed 2026-11-29.
+CVE-2026-56745
+
+# netty-handler-4.1.15.Final.jar. Needs: IpSubnetFilterRule, IPv6 subnet rules.
+# Here: netty's ipfilter package is named by no other jar (IBKR checks addresses in its own
+#   IPv4Validator). Placed 2026-11-29.
+CVE-2026-44249
+
+# netty-handler-4.1.15.Final.jar. Needs: a client built with its own plain X509TrustManager.
+# Here: SimpleTrustManagerFactory is named by no other jar; IBKR's client sets no trust option and
+#   Vert.x verifies the host by default. Placed 2026-11-29.
+CVE-2026-50010
+
+# vertx-web-3.5.0.jar. Needs: the CSRFHandler.
+# Here: CSRFHandler is named by no class of the zip. Placed 2026-11-29.
+CVE-2018-12540
+
+# ---- B2 a feature left off ----
+
+# netty-codec-dns-4.1.15.Final.jar. Needs: netty's DNS codec.
+# Here: Vert.x's own DNS resolver is switched off on IBKR's launch line, which this package's
+#   entrypoint runs; IBKR's code names no DNS client. Placed 2026-11-29.
+CVE-2026-42579
+
+# netty-codec-http-4.1.15.Final.jar. Needs: "If the client pipelines GET then HEAD".
+# Here: pipelining is off by default on Vert.x's client and IBKR's code does not switch it on.
+#   Placed 2026-11-29.
+CVE-2026-42584
+
+# netty-codec-http-4.1.15.Final.jar. Needs: HttpContentDecompressor with br, zstd or snappy; the
+#   same in HTTP/2.
+# Here: the same: content decompression is not switched on. Placed 2026-11-29.
+CVE-2026-42587
+
+# netty-codec-http2-4.1.15.Final.jar. Needs: HTTP/2 control frames.
+# Here: HTTP/2 needs ALPN on a TLS server, off by default, and IBKR's code does not switch it on;
+#   its client speaks HTTP/1.1 by default. Placed 2026-11-29.
+CVE-2025-55163
+
+# netty-codec-http2-4.1.15.Final.jar. Needs: "a Netty HTTP/2 server".
+# Here: the same: HTTP/2 is not spoken. Placed 2026-11-29.
+CVE-2026-33871
+
+# netty-codec-http2-4.1.15.Final.jar. Needs: "applications that enable HTTP/2 content
+#   decompression".
+# Here: the same. Placed 2026-11-29.
+CVE-2026-56819
+
+# netty-codec-http2-4.1.15.Final.jar. Needs: HTTP/2 rapid reset.
+# Here: the same. Placed 2026-11-29.
+GHSA-xpw8-rcwv-8f8p
+
+# netty-handler-4.1.15.Final.jar. Needs: routing by SNI where "per-SNI clientAuth=REQUIRE is the
+#   sole mutual TLS gate".
+# Here: SNI is off by default and IBKR's code does not switch it on; client certificates are not
+#   asked for; this netty has no SslClientHelloHandler class. Placed 2026-11-29.
+CVE-2026-75595
+
+# netty-handler-4.1.15.Final.jar. Needs: a zlib-encoded stream sent to a decoder.
+# Here: decompression is off by default on Vert.x's server and client, and IBKR's code calls neither
+#   switch; no websocket compression class is named. Placed 2026-11-29.
+CVE-2020-11612
+
+# netty-handler-4.1.15.Final.jar. Needs: SslClientHelloHandler behind the SNI handlers.
+# Here: the same. Placed 2026-11-29.
+CVE-2026-45416
+
+# netty-resolver-dns-4.1.15.Final.jar. Needs: netty's DNS resolver, CNAME records.
+# Here: the same. Placed 2026-11-29.
+CVE-2026-45674
+
+# netty-resolver-dns-4.1.15.Final.jar. Needs: netty's DNS resolver, NS records.
+# Here: the same. Placed 2026-11-29.
+CVE-2026-47691
+
+# ---- C in code the gateway uses ----
+# An accepted risk, each: IBKR's jar cannot be patched here, and for an individual account IBKR
+# documents no other way to its Web API than this gateway. What limits it: the port is published on
+# this machine's loopback only, the listener is TLS, and each needs a sender who can already reach
+# that port, or IBKR's own server. None was tried against a running gateway.
+
+# jackson-core-2.9.9.jar. Needs: deeply nested JSON: "users should avoid parsing input files from
+#   untrusted sources".
+# Here: IBKR's code builds a JsonObject from a body, which Vert.x hands to Jackson. Placed
+#   2026-11-29.
+CVE-2025-52999
+
+# jackson-core-2.9.9.jar. Needs: a malformed token to "a parser created through
+#   JsonFactory.createParser(DataInput)".
+# Here: Vert.x's Json hands the mapper a DataInput, and IBKR's code builds a JsonObject from a
+#   buffer. Placed 2026-11-29.
+CVE-2026-89425
+
+# jackson-databind-2.9.9.3.jar. Needs: "a large depth of nested objects".
+# Here: the same: untyped JSON into a map. Placed 2026-11-29.
+CVE-2020-36518
+
+# netty-codec-http-4.1.15.Final.jar. Needs: "an HTTP header that lacks a colon".
+# Here: netty's HTTP/1.1 decoder is what the gateway's server and client read with. Placed
+#   2026-11-29.
+CVE-2019-20444
+
+# netty-codec-http-4.1.15.Final.jar. Needs: quoted strings in HTTP/1.1 chunk extensions, "enabling
+#   request smuggling".
+# Here: the same decoder. Placed 2026-11-29.
+CVE-2026-33870
