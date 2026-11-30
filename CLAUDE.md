@@ -195,10 +195,12 @@ ships inside its zip, which IBKR has not rebuilt since 2023-04-24; since 2026-11
 one is listed with its reason in `security/trivy-ignores.txt`, and the job is red only for a
 finding that is not listed or for a new build of IBKR's zip (`security/gateway-zip.sha256`). Never
 add an id there without its reason, and never leave a folder out of the scan instead: SECURITY.md
-§ Supply Chain — the libraries inside IBKR's zip. A green run and one deliberate red run were both
-seen on 2026-11-29; the job is still **informational** (`continue-on-error`) and becomes blocking,
-on a CRITICAL or HIGH that has a fix, in a commit of its own. Neither needs a local step; the SBOM
-can be generated here with
+§ Supply Chain — the libraries inside IBKR's zip. The job is **blocking** since 2026-11-29, once a
+green run and one deliberate red run had both been seen: a CRITICAL or HIGH that has a fix and is
+not listed fails the run. Never mark the job or one of its steps `continue-on-error` again: in
+the red run the job failed and the run still concluded "success", and
+`tests/security/test_image_scan_accepted_findings.py` refuses the setting. Neither job needs a
+local step; the SBOM can be generated here with
 `cyclonedx-py environment --output-format JSON --output-file sbom.cdx.json` from a venv that has
 `cyclonedx-bom`.
 

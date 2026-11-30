@@ -773,7 +773,7 @@ the rest from the 2026-09-13 audit:
 | `test_run_changing_environment.py` | No test of the suite is collected while the environment would change what the run checks (register F59, 2026-11-18): with `PYTEST_ADDOPTS`, `PYTEST_PLUGINS` or `PYTEST_DISABLE_PLUGIN_AUTOLOAD` set, every import of `tests/__init__.py` is refused, with the conftest switched off, in the prepend and importlib modes, a session that continues after the first error included; a second session in a process that imported the package is refused by `pytest_configure`, a usage error; the pre-push hook refuses each in shell before any gate, a value made only of newlines included, in a scratch repository whose gates are stubs, and runs all four when nothing is set; the message names the variables, never their values, and an empty value is unset, as pytest reads it; pytest's own `resolve_package_path` puts every test module in the `tests` package, and no `test*.txt` doctest file exists. Every test safe on a broken guard: a child that should be refused collects one file that reaches nothing |
 | `test_subprocess_boundary.py` | Only `order_confirm`, `gateway/manager` and `backtest` spawn processes; no `shell=True` anywhere |
 | `test_documented_controls.py` | The regexes this document presents as the mitigation are character-for-character what `client.py` compiles, in both directions; the documented `order_id` pattern actually rejects Unicode digits; every file running under `-m security` appears in the table above, under both of pytest's file-name patterns, and `-m security` selects every test under `tests/security/`, measured by collecting that folder with and without it |
-| `test_image_scan_accepted_findings.py` | Not an invariant: a CI- and documentation-accuracy check. Every finding the gateway image scan accepts is listed once in `security/trivy-ignores.txt`, under a reason and with no expiry date; the `gateway-image-scan` job reads that list and checks IBKR's zip against `security/gateway-zip.sha256`; the gateway's listener is TLS and the gateway is started by IBKR's own script, which eight accepted findings rest on (five in netty's HTTP/2 codec, three in its DNS code). Each rule has a planted case that must be reported (§ Supply Chain — the libraries inside IBKR's zip) |
+| `test_image_scan_accepted_findings.py` | Not an invariant: a CI- and documentation-accuracy check. Every finding the gateway image scan accepts is listed once in `security/trivy-ignores.txt`, under a reason and with no expiry date; the `gateway-image-scan` job reads that list and checks IBKR's zip against `security/gateway-zip.sha256`; its scan step exits 1 on a finding, and neither the job nor a step is `continue-on-error`, so a failed scan fails the run; the gateway's listener is TLS and the gateway is started by IBKR's own script, which eight accepted findings rest on (five in netty's HTTP/2 codec, three in its DNS code). Each rule has a planted case that must be reported (§ Supply Chain — the libraries inside IBKR's zip) |
 | `test_path_identifier_validation.py` | Every value interpolated into a URL path in `client.py` is itself passed to a validator, or listed with a reason; the checker fires on an unguarded snippet, ignores prose that merely begins with a path, and holds no exemption for an interpolation that no longer exists |
 | `test_published_identifiers.py` | No tracked file in this PUBLIC repository carries the account holder's real account number, and the live-shape fixture carries no owner-scoped value at all — every scalar in it is a placeholder, a flag, or sits under a named structural exemption; the scan is proven non-vacuous against the placeholders it must find, and against the specific values that were once published |
 | `test_transport_security.py` | The SSE transport rejects foreign `Host`/`Origin` and accepts loopback, with or without a port; it answers 401 to an absent, wrong, prefix, case-altered or scheme-altered bearer credential on both routes, and lets the real token through |
@@ -817,9 +817,10 @@ Its first run found 85 findings, every one in a library jar IBKR ships inside it
 two things only: a finding that is not listed, and a new build of IBKR's zip (§ Supply Chain — the
 libraries inside IBKR's zip). Both were seen on 2026-11-29: the scan passed on the list (run
 46342096518), and with one id taken off the list on a scratch branch it failed and named that
-finding (run 46343105597). The job is still **informational** (`continue-on-error`): a failing
-scan turns the job red and does not yet fail the run. It becomes blocking, on a CRITICAL or HIGH
-finding that has a fix, in a commit of its own. The released artifacts carry PEP 740
+finding (run 46343105597). In that second run the job failed and the run still concluded
+"success": the job was informational (`continue-on-error`) until both had been seen. Since
+2026-11-29 it is **blocking**: the setting is gone, and a failed scan or a failed check of IBKR's
+zip fails the run. The released artifacts carry PEP 740
 provenance attestations from Trusted Publishing (checklist 1.2): `pypi-attestations verify pypi
 --repository https://github.com/stephus182/ibkr_core_mcp pypi:ibkr_core_mcp-2.1.0-py3-none-any.whl`
 answered `OK` for the wheel and the sdist on 2026-11-09; a consumer verifies its pinned release
@@ -1105,8 +1106,14 @@ group C (the other two need decompression switched on as well).
   `tests/security/test_image_scan_accepted_findings.py` fails on an id that has none.
 - A finding that is not listed fails the `gateway-image-scan` job, which names it: seen on
   2026-11-29 with one id taken off the list (run 46343105597). It is then fixed, or it is read,
-  placed and listed with its reason. Until the job is made blocking, that failure turns the job
-  red and the run still passes.
+  placed and listed with its reason.
+- The job's failure fails the run, since 2026-11-29. In the run above the job was still
+  informational (`continue-on-error`) and the run concluded "success", so the setting was removed.
+  The same test file refuses it on the job or on one of its steps, and refuses a scan step that
+  would not exit 1 on a finding. A whole run failed by the scan has not been seen; that a job's
+  failure fails its run once the setting is gone is GitHub's documented behaviour (the setting
+  "Prevents a workflow run from failing when a job fails",
+  https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idcontinue-on-error).
 - The same job checks IBKR's zip against `security/gateway-zip.sha256`. A new build stops it, and
   every entry is then placed again: the list was made for the old build.
 - No entry expires by date. A new advisory and a new build are the two things that can change an
@@ -1564,7 +1571,7 @@ The following rules are enforced at PR review. Any PR that violates them will be
 
 | Date | Commit | Scope | Outcome |
 |---|---|---|---|
-| 2026-11-29 | `release/2.2.0`, `a74034f` | The gateway image scan's 85 findings (15 critical, 70 high, 83 advisory ids), all in library jars IBKR ships inside its gateway zip: each read against its advisory's own words and against the gateway as shipped (the names its class files refer to, its launch script and logging configuration, Vert.x 3.5.0's source). Nothing was run | 56 name a condition this image does not meet; 24 are in code nothing refers to, or in a feature left off; 5 are in code the gateway uses and are an accepted risk. Each accepted id is listed with its reason in `security/trivy-ignores.txt`; the scan fails for a finding that is not listed (seen: run 46343105597) and for a new build of IBKR's zip. § Supply Chain — the libraries inside IBKR's zip |
+| 2026-11-29 | `release/2.2.0`, `a74034f` | The gateway image scan's 85 findings (15 critical, 70 high, 83 advisory ids), all in library jars IBKR ships inside its gateway zip: each read against its advisory's own words and against the gateway as shipped (the names its class files refer to, its launch script and logging configuration, Vert.x 3.5.0's source). Nothing was run | 56 name a condition this image does not meet; 24 are in code nothing refers to, or in a feature left off; 5 are in code the gateway uses and are an accepted risk. Each accepted id is listed with its reason in `security/trivy-ignores.txt`; the scan fails for a finding that is not listed (seen: run 46343105597) and for a new build of IBKR's zip, and since the same day its failure fails the run. § Supply Chain — the libraries inside IBKR's zip |
 | 2026-11-09 | `release/2.2.0`, F45 step 1 | An enterprise MCP security checklist — 29 items in 8 sections (origin, application security, environment, authentication, communications, action security, secrets, monitoring), each scored 2–4 — answered against this package with the test or file behind each answer: `docs/audits/mcp-security-checklist-2026-11-09.md` | 4 YES, 16 PARTIAL, 2 NO, 7 N/A. No item scored 4 is a NO; the NOs are monitoring (8.1 a dated decision, 8.3). PyPI holds a PEP 740 provenance attestation for 2.1.0 (verified). Deep dive ordered: a redacted per-call record of order and session writes, attestation verification and an SBOM in CI, a gateway image scan, a measured TLS minimum, the gateway's wildcard CORS measured |
 | 2026-05-25 | `4dbe6ad` | All production modules | 2 Critical, 5 High, 5 Medium resolved. 3 Low/Info accepted. |
 | 2026-05-25 | `5f7b5ab` | `flex_query.py` | URL validation, datetime error handling hardened. |

@@ -1256,10 +1256,10 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     each stops the job on the weekly run or at the next push; 25 of the 83 advisories were
     published after IBKR's build date. The operator, 2026-11-29: "This blocking type seems much
     better imo that using an arbitrary number of days".
-  - **Blocking comes in two stages.** The job stays informational until a green run and one
-    deliberate red run have both been seen, which they were the same day (below); then
-    `continue-on-error` goes, in a commit of its own, and a CRITICAL or HIGH finding that has a
-    fix blocks.
+  - **Blocking came in two stages.** The job stayed informational until a green run and one
+    deliberate red run had both been seen, which they were the same day; then
+    `continue-on-error` went, in a commit of its own, and a CRITICAL or HIGH finding that has a
+    fix now fails the run (both below).
   - **Leaving the jars' folder out of the scan was considered and rejected.** The operator,
     after the standards were read: "avoiding the folder was not a good call". NIST SP 800-218
     (RV.2.1, RV.2.2) asks that each vulnerability be analysed and its risk response recorded;
@@ -1278,8 +1278,21 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   - **Seen in CI the same day, both ways.** The scan passed on the list for the first time (run
     46342096518). Then, with one id, CVE-2019-20444, taken off the list on a scratch branch, it
     failed with that one finding and named it, while the check of IBKR's zip still passed (run
-    46343105597); that branch's pull request was closed unmerged. The job is still informational:
-    a failing scan turns the job red and the run still passes.
+    46343105597); that branch's pull request was closed unmerged. The job was still informational
+    then: the failing scan turned the job red, and the run concluded "success".
+  - **Blocking since 2026-11-29 (the second stage, a commit of its own).** `continue-on-error` is
+    removed from the job, so a failed scan, or a failed check of IBKR's zip, fails the run. The
+    operator had asked whether this was still needed once the red run had been seen ("is this
+    really necessary since we have evidence it turns red"); that run is what showed it: the job
+    failed and the run concluded "success", so while the job was informational a red scan stopped
+    nothing. The test file gains two rules, each seen failing first and each with planted cases:
+    neither the job nor one of its steps is `continue-on-error`, and the scan step exits 1 on a
+    finding. It is 28 tests now, and the suite 2,916. In `docs/security-architecture.md` the
+    job's row says blocking, and in the CI diagram the job is drawn as a gate. Not seen: a whole
+    run failed by the scan. That a job's failure fails its run once the setting is gone is
+    GitHub's documented behaviour: the setting "Prevents a workflow run from failing when a job
+    fails"
+    (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idcontinue-on-error).
   - **Corrected after a line-by-line check of the documents (2026-11-29).** The README and
     `GatewayManager.build_image`'s docstring gave IBKR's zip as about 60 MB; it is 10,542,956
     bytes, about 10 MB. The README's sentence on what CI adds named two jobs of four and now names

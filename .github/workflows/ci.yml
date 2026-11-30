@@ -146,14 +146,15 @@ jobs:
   # things only, and both are news: a finding that is not on the list, and a zip from IBKR that
   # is not the build the list was made for (security/gateway-zip.sha256).
   #
-  # Still INFORMATIONAL (`continue-on-error`): a failing scan turns this job red and the run
-  # still passes. Its first green run and one deliberate red run were both seen on 2026-11-29
-  # (runs 46342096518 and 46343105597). `continue-on-error` goes in a commit of its own, and a
-  # CRITICAL or HIGH finding that has a fix then blocks.
+  # BLOCKING since 2026-11-29: a CRITICAL or HIGH finding that has a fix and is not on the list,
+  # or another build of IBKR's zip, fails this job and with it the run. The job was
+  # informational (`continue-on-error`) until its first green run and one deliberate red run had
+  # both been seen (runs 46342096518 and 46343105597, 2026-11-29). In the red one the job failed
+  # and the run still concluded "success", which is why the setting is gone. Do not put it back,
+  # on the job or on a step: tests/security/test_image_scan_accepted_findings.py refuses it.
   gateway-image-scan:
     name: Gateway image scan (trivy)
     runs-on: ubuntu-latest
-    continue-on-error: true  # informational; both runs seen 2026-11-29; blocking in its own commit
     permissions:
       contents: read
     steps:

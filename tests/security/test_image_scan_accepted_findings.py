@@ -11,10 +11,14 @@ accepted ones are listed, one id a line under its reason, in `security/trivy-ign
 job reads that list, so a finding that is *not* listed stops it, and it checks IBKR's zip against
 `security/gateway-zip.sha256`, so a new build from IBKR stops it too. Neither needs a date.
 
-That arrangement can be undone quietly in three ways, and each is held here:
+That arrangement can be undone quietly in four ways, and each is held here:
 
 * an id is listed with no reason, or twice, or with an expiry date nobody decided;
 * the job stops reading the list, or stops checking the build the list was made for;
+* the job stops failing a run: the scan step no longer exits 1 on a finding, or the job or one
+  of its steps is `continue-on-error`. The job was that until 2026-11-29, informational on
+  purpose until a green run and a red one had been seen, and in the red one (run 46343105597) the
+  job failed and the run still concluded "success";
 * the gateway's listener stops being TLS, or stops being started by IBKR's own script. Five of the
   accepted findings are in netty's HTTP/2 codec, one of them on CISA's list of exploited
   vulnerabilities, and they are accepted because Vert.x 3.5.0 speaks HTTP/2 on a TLS listener only
@@ -48,6 +52,7 @@ _GATEWAY = _ROOT / "ibkr_core_mcp" / "gateway"
 _ID = re.compile(r"CVE-\d{4}-\d{4,}|GHSA(?:-[0-9a-z]{4}){3}")
 _RULER = re.compile(r"^#\s*-{3,}")
 _ZIP_URL = re.compile(r"https://\S+/clientportal\.gw\.zip")
+_LENIENT = re.compile(r"^\s*(?:-\s+)?continue-on-error:\s*(.*?)\s*$", re.M)
 
 
 def _read_list(text):
@@ -90,8 +95,12 @@ def _scan_job(ci):
 
 
 def _job_problems(job, dockerfile, checksum, accepted):
-    """What stops the job from holding the list to the build it was made for."""
+    """What stops the job from holding the list to the build it was made for, or from failing a run."""
     problems = []
+    if not re.search(r"^\s*exit-code:\s*[\"']?1[\"']?\s*$", job, re.M):
+        problems.append("the scan step does not fail on a finding (`exit-code` is not 1), so nothing is refused")
+    if any(value.strip("\"'") != "false" for value in _LENIENT.findall(job)):
+        problems.append("the job or a step is `continue-on-error`, so a failing scan would not fail the run")
     if not re.search(r"^\s*trivyignores:\s*[\"']?security/trivy-ignores\.txt[\"']?\s*$", job, re.M):
         problems.append("the scan does not read security/trivy-ignores.txt, so nothing is accepted by name")
     if "sha256sum -c security/gateway-zip.sha256" not in job:
@@ -164,6 +173,7 @@ _GOOD_JOB = (
     "      - run: docker build -t image ibkr_core_mcp/gateway\n"
     "      - uses: aquasecurity/trivy-action@v0\n"
     "        with:\n"
+    '          exit-code: "1"\n'
     "          trivyignores: security/trivy-ignores.txt\n"
     "      - run: |\n"
     "          curl -sSfLO https://example.invalid/portal/clientportal.gw.zip\n"
@@ -181,8 +191,11 @@ def test_the_scan_job_reads_the_list_and_checks_the_build_it_was_made_for():
     assert not problems, "the gateway-image-scan job: " + "; ".join(problems)
 
 
-def test_the_job_check_accepts_a_job_that_does_all_of_it():
-    assert _job_problems(_GOOD_JOB, _GOOD_DOCKERFILE, _GOOD_CHECKSUM, _GOOD_LIST) == []
+@pytest.mark.parametrize("first_line", ["", "    continue-on-error: false\n", "    # continue-on-error: true\n"])
+def test_the_job_check_accepts_a_job_that_does_all_of_it(first_line):
+    job = _without_comments(first_line + _GOOD_JOB)
+
+    assert _job_problems(job, _GOOD_DOCKERFILE, _GOOD_CHECKSUM, _GOOD_LIST) == []
 
 
 @pytest.mark.parametrize(
@@ -212,6 +225,41 @@ def test_the_job_check_accepts_a_job_that_does_all_of_it():
         (_GOOD_JOB, _GOOD_DOCKERFILE.replace("portal/", "other/"), _GOOD_CHECKSUM, _GOOD_LIST, "does not fetch"),
         (_GOOD_JOB, _GOOD_DOCKERFILE, _GOOD_SHA + "\n", _GOOD_LIST, "not one `sha256sum -c` line"),
         (_GOOD_JOB, _GOOD_DOCKERFILE, _GOOD_CHECKSUM, "# Placed for some other build.\n", "does not name the build"),
+        (
+            _GOOD_JOB.replace('exit-code: "1"', 'exit-code: "0"'),
+            _GOOD_DOCKERFILE,
+            _GOOD_CHECKSUM,
+            _GOOD_LIST,
+            "does not fail on a finding",
+        ),
+        (
+            _GOOD_JOB.replace('          exit-code: "1"\n', ""),
+            _GOOD_DOCKERFILE,
+            _GOOD_CHECKSUM,
+            _GOOD_LIST,
+            "does not fail on a finding",
+        ),
+        (
+            "    continue-on-error: true\n" + _GOOD_JOB,
+            _GOOD_DOCKERFILE,
+            _GOOD_CHECKSUM,
+            _GOOD_LIST,
+            "would not fail the run",
+        ),
+        (
+            _GOOD_JOB.replace("        with:\n", "        continue-on-error: true\n        with:\n"),
+            _GOOD_DOCKERFILE,
+            _GOOD_CHECKSUM,
+            _GOOD_LIST,
+            "would not fail the run",
+        ),
+        (
+            "    continue-on-error: ${{ github.event_name == 'schedule' }}\n" + _GOOD_JOB,
+            _GOOD_DOCKERFILE,
+            _GOOD_CHECKSUM,
+            _GOOD_LIST,
+            "would not fail the run",
+        ),
     ],
 )
 def test_the_job_check_reports_a_job_that_drops_a_part(job, dockerfile, checksum, accepted, expected):
