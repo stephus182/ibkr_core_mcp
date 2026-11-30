@@ -146,13 +146,14 @@ jobs:
   # things only, and both are news: a finding that is not on the list, and a zip from IBKR that
   # is not the build the list was made for (security/gateway-zip.sha256).
   #
-  # INFORMATIONAL (`continue-on-error`) until its first green run and one deliberate red run
-  # have been seen; then `continue-on-error` goes, in a commit of its own, and a CRITICAL or
-  # HIGH finding that has a fix blocks.
+  # Still INFORMATIONAL (`continue-on-error`): a failing scan turns this job red and the run
+  # still passes. Its first green run and one deliberate red run were both seen on 2026-11-29
+  # (runs 46342096518 and 46343105597). `continue-on-error` goes in a commit of its own, and a
+  # CRITICAL or HIGH finding that has a fix then blocks.
   gateway-image-scan:
     name: Gateway image scan (trivy)
     runs-on: ubuntu-latest
-    continue-on-error: true  # informational until a green run and a red control are seen; then blocking
+    continue-on-error: true  # informational; both runs seen 2026-11-29; blocking in its own commit
     permissions:
       contents: read
     steps:

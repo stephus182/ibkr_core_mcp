@@ -395,7 +395,7 @@ class GatewayManager:
     def build_image(self) -> None:
         """Build the gateway Docker image from the bundled Dockerfile.
 
-        Downloads ~60 MB of the IBKR Client Portal zip on first build.
+        Downloads IBKR's Client Portal zip, about 10 MB, on first build.
         Subsequent builds use the Docker layer cache and are instant.
         """
         log.info("Building IBKR gateway image '%s' ...", self.IMAGE_NAME)

@@ -139,7 +139,7 @@ if gm.wait_for_auth(timeout=300) and window is not None:  # poll until authentic
 
 `startup()` steps on first run:
 1. Launch Docker Desktop (macOS) if not running
-2. Build the gateway image (~60 MB IBKR zip, cached afterwards)
+2. Build the gateway image (~10 MB IBKR zip, cached afterwards)
 3. Start the container on port 5055
 4. Open the login (`https://localhost:5055`) in a small Chrome window of its own — its own profile,
    540×680; a browser tab if there is no Chrome
@@ -494,7 +494,7 @@ run and of CI):
 - processes are spawned only from three named modules, never through a shell;
 - the SSE transport rejects foreign `Host`/`Origin` values.
 
-CI adds `pip-audit` over a **fresh resolve** of `.[dev,server,scraper]` — requirements mode, installing nothing, so it audits what a user would get rather than what this machine happens to have — and `gitleaks` over every pushed range. The
+CI adds `pip-audit` over a **fresh resolve** of `.[dev,server,scraper]` — requirements mode, installing nothing, so it audits what a user would get rather than what this machine happens to have — and `gitleaks` over every pushed range. It also publishes an SBOM of what a user installs, and scans the gateway image with `trivy`. Every finding of that scan is in a library jar IBKR ships inside its gateway zip, which IBKR has not rebuilt since April 2023 and this package cannot patch: each one is listed with its reason in [`security/trivy-ignores.txt`](https://github.com/stephus182/ibkr_core_mcp/blob/main/security/trivy-ignores.txt), and the scan fails for a finding that is not listed or for a new build of IBKR's zip (SECURITY.md § Supply Chain — the libraries inside IBKR's zip). The
 design — principals, privilege tiers, the trust-boundary map, each invariant with its enforcing
 test, the decision log, change recipes — is [`docs/security-architecture.md`](https://github.com/stephus182/ibkr_core_mcp/blob/main/docs/security-architecture.md);
 the control inventory is [SECURITY.md](https://github.com/stephus182/ibkr_core_mcp/blob/main/SECURITY.md); the audit with its probe evidence is

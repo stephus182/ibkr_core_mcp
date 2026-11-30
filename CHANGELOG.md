@@ -1256,9 +1256,10 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     each stops the job on the weekly run or at the next push; 25 of the 83 advisories were
     published after IBKR's build date. The operator, 2026-11-29: "This blocking type seems much
     better imo that using an arbitrary number of days".
-  - **Blocking comes in two stages.** The job stays informational until its first green run and
-    one deliberate red run have been seen; then `continue-on-error` goes, in a commit of its own,
-    and a CRITICAL or HIGH finding that has a fix blocks.
+  - **Blocking comes in two stages.** The job stays informational until a green run and one
+    deliberate red run have both been seen, which they were the same day (below); then
+    `continue-on-error` goes, in a commit of its own, and a CRITICAL or HIGH finding that has a
+    fix blocks.
   - **Leaving the jars' folder out of the scan was considered and rejected.** The operator,
     after the standards were read: "avoiding the folder was not a good call". NIST SP 800-218
     (RV.2.1, RV.2.2) asks that each vulnerability be analysed and its risk response recorded;
@@ -1268,17 +1269,49 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   - **Held by** `tests/security/test_image_scan_accepted_findings.py`, 21 tests: an id without a
     reason, listed twice or carrying a date; a job that no longer reads the list or checks the
     build; a listener that is no longer TLS, or a gateway no longer started by IBKR's own script,
-    which six and three accepted findings rest on. Each rule has a planted case that must be
+    which five and three accepted findings rest on. Each rule has a planted case that must be
     reported. Seen red before the two files existed.
   - **Documents:** `SECURITY.md` gains § "Supply Chain — the libraries inside IBKR's zip" and its
     sentence on the scan is corrected; `docs/security-architecture.md` § 7's row, a decision-log
     row and a recipe; `CLAUDE.md`; `docs/gateway-auth-reference.md`; `docs/test-coverage.md`
     (2,909 unit tests).
+  - **Seen in CI the same day, both ways.** The scan passed on the list for the first time (run
+    46342096518). Then, with one id, CVE-2019-20444, taken off the list on a scratch branch, it
+    failed with that one finding and named it, while the check of IBKR's zip still passed (run
+    46343105597); that branch's pull request was closed unmerged. The job is still informational:
+    a failing scan turns the job red and the run still passes.
+  - **Corrected after a line-by-line check of the documents (2026-11-29).** The README and
+    `GatewayManager.build_image`'s docstring gave IBKR's zip as about 60 MB; it is 10,542,956
+    bytes, about 10 MB. The README's sentence on what CI adds named two jobs of four and now names
+    the SBOM and the image scan. `SECURITY.md` now says the 85 are the critical and high findings
+    that have a fix, the only ones the job asks for; gives all five kinds of group A and all of
+    group B; says three of the five HTTP/2 findings, not all, would be in reach on a cleartext
+    listener; counts eight accepted findings resting on the listener and the launch, not nine;
+    and has a row in its audit history. The security architecture's recipe said a finding outside
+    IBKR's jars "is fixed"; it now says fixed where this package can, and otherwise read, placed
+    and listed, as the rule is. An earlier wording of this entry said six where it now says five.
   - Sources: https://cheatsheetseries.owasp.org/cheatsheets/Vulnerable_Dependency_Management_Cheat_Sheet.html ,
     https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-218.pdf ,
     https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-40r4.pdf ,
     https://www.fedramp.gov/legacy/playbook/csp/authorization/poam/ ,
     https://trivy.dev/docs/v0.70/guide/configuration/filtering/
+- **`SECURITY.md` no longer says a neighbouring container needs a session cookie (feedback B4
+  from the ClaudIA side, 2026-11-25; corrected 2026-11-29 — documents only, nothing installed
+  changes).** § "Residual risk — Docker bridge-network sibling containers" had accepted that
+  risk since 2026-07-12 for two reasons. The first, "exploiting this still requires a valid IBKR
+  session cookie", is false: the gateway serves a request with no cookie on its authenticated
+  session (measured 2026-10-13 and 2026-11-09, both already in that file), and on 2026-11-12 IBKR
+  accepted two order modifications and two cancellations from clients that had been given no
+  cookie. So, by reading and not measured from a container, a container on Docker's default
+  bridge can use the gateway's API while a session lives, order writes included, and such a
+  request passes neither of this package's gates. The second, "It also only matters if the host
+  is also running unrelated Docker workloads", is a condition nothing checks, and it was not met
+  on the development machine between 2026-11-12 and 2026-11-19. The section now says the risk is
+  not closed, and that a network of its own for the gateway is not built and not decided.
+  `docs/security-architecture.md` § 9's line agrees with it, and so does the new section on
+  IBKR's jars, which said the reach of such a container "was not measured" when it had been seen
+  live in July 2026. Not corrected here: the other sentences on the cookie that the same feedback
+  names.
 - **A gated write's own request is sent once (feedback A8 from the ClaudIA side, 2026-11-25;
   the operator, 2026-11-28: "yes agree to the fix, it is safer as well").** After one Touch ID
   and one dialog, every gated write's POST and the cancel's DELETE went through `with_retry`,

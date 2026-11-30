@@ -15,11 +15,12 @@ That arrangement can be undone quietly in three ways, and each is held here:
 
 * an id is listed with no reason, or twice, or with an expiry date nobody decided;
 * the job stops reading the list, or stops checking the build the list was made for;
-* the gateway's listener stops being TLS, or stops being started by IBKR's own script. Six of the
-  accepted findings are in HTTP/2 code, one of them on CISA's list of exploited vulnerabilities,
-  and they are accepted because Vert.x 3.5.0 speaks HTTP/2 on a TLS listener only where ALPN is
-  switched on; on a cleartext listener it takes HTTP/2 without it. Three more are in Vert.x's DNS
-  resolver, which IBKR's launch script switches off.
+* the gateway's listener stops being TLS, or stops being started by IBKR's own script. Five of the
+  accepted findings are in netty's HTTP/2 codec, one of them on CISA's list of exploited
+  vulnerabilities, and they are accepted because Vert.x 3.5.0 speaks HTTP/2 on a TLS listener only
+  where ALPN is switched on; on a cleartext listener it takes HTTP/2 without it, and three of the
+  five would then need nothing more. Three more are in netty's DNS code, which Vert.x reaches only
+  through the resolver that IBKR's launch script switches off.
 
 Every rule has a control beside it: a list, a job or a configuration that breaks the rule on
 purpose and must be reported. Without them a reader that reported nothing would pass.

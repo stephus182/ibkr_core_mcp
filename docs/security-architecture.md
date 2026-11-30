@@ -602,7 +602,7 @@ same set, so an MCP client that gates confirmation prompts on those hints sees t
 | **pip-audit** (`dependency-audit` job) | A known-vulnerable version in the **resolved** tree, `[dev,server,scraper]`, fresh resolution in requirements mode (`pip install --dry-run --report`, nothing installed), per push and weekly | Unknown vulnerabilities | yes for fixable; no-fix findings go in `security/pip-audit-ignores.txt` with a reason and a re-check date |
 | **gitleaks** (`secret-scan` job) | A committed secret in the pushed range | History before the scan started (run `gitleaks git --redact` locally) | yes |
 | **SBOM** (`sbom` job, 2026-11-09) | Nothing by itself — it records what a user installs (`.[server,scraper]` resolved on the runner, CycloneDX 1.6) per push and per week, so an advisory is answered from the artifact | A vulnerability nobody has published; the operator's own environment, which may differ from the runner's resolve | no — an artifact |
-| **trivy** (`gateway-image-scan` job, 2026-11-09) | A known-vulnerable OS package or Java library in the gateway image, built as `GatewayManager` builds it; CRITICAL and HIGH, unfixed ignored. Since 2026-11-29: a finding that is not in `security/trivy-ignores.txt`, where each accepted one is listed with its reason, and a build of IBKR's zip other than the one recorded in `security/gateway-zip.sha256` | IBKR's own code inside the zip beyond its libraries; the image the operator built before the Dockerfile last changed; whether an accepted finding is reachable through a class loaded by name at run time | informational until its first green run and one deliberate red run are seen, then yes on CRITICAL and HIGH |
+| **trivy** (`gateway-image-scan` job, 2026-11-09) | A known-vulnerable OS package or Java library in the gateway image, built as `GatewayManager` builds it; CRITICAL and HIGH, unfixed ignored. Since 2026-11-29: a finding that is not in `security/trivy-ignores.txt`, where each accepted one is listed with its reason, and a build of IBKR's zip other than the one recorded in `security/gateway-zip.sha256` | IBKR's own code inside the zip beyond its libraries; the image the operator built before the Dockerfile last changed; whether an accepted finding is reachable through a class loaded by name at run time; a finding below HIGH, or one with no fix, which the job does not ask for | not yet: informational (`continue-on-error`). Its first green run and one deliberate red run were both seen on 2026-11-29 (runs 46342096518 and 46343105597); it becomes blocking, on CRITICAL and HIGH, in a commit of its own |
 | **CodeQL default setup** (GitHub, outside `ci.yml`) | Actions-workflow injection and permissions; a fixed set of Python patterns (URL-substring checks, weak hashing, insecure protocols, …) | **Taint from this codebase's untrusted source** — tool `inputs` dicts are not "remote flow sources" under the `remote` threat model, so its injection queries cannot fire here; not a merge gate | no |
 | **Dependabot alerts** (GitHub) | Advisories against the *manifest's* direct dependencies | Transitive dependencies (the nltk advisory was seen by pip-audit only) | no |
 
@@ -720,8 +720,11 @@ Dated, so a future reader can tell a decision from a default.
 - **In-process bypass of Gate 1 by design.** `place_order(authorization=…)` trusts a value
   only `_authorize_order_write` should mint; the AST test holds the minting site, not the
   caller. (§ 6.1)
-- **Docker bridge siblings** can reach the gateway container (SECURITY.md § Residual risk);
-  accepted while no other container shares the host.
+- **Docker bridge siblings** can reach the gateway container, and no cookie stands between them
+  and its API while a session lives: by reading, not measured from a container (SECURITY.md
+  § Residual risk). Not closed. This line said "accepted while no other container shares the
+  host" until 2026-11-29: nothing checks that condition, and a network of its own for the gateway
+  is not decided.
 - **In-memory secrets.** `Config` holds the Flex token and the Firecrawl key as `SecretStr`;
   the session cookie and the SSE token are plain strings, and each secret is a plain string at
   the one place that sends it. **Secrets at rest are in the OS keychain** since 2026-11-09
@@ -806,13 +809,14 @@ Then run `test_order_write_boundary.py` and update the same three documents in o
 `security/pip-audit-ignores.txt`: ID, why the code path is unreachable or the risk accepted,
 date added, re-check date.
 
-**Accept an image-scan finding.** Only for a library IBKR ships inside its zip, which this
-package cannot patch; a finding anywhere else in the image is fixed. Read the advisory's own
-words, then the gateway as shipped, and place it (SECURITY.md § Supply Chain — the libraries
-inside IBKR's zip): a condition the image does not meet, code nothing refers to, or code the
-gateway uses. Then one line in `security/trivy-ignores.txt`: the id alone, under a comment that
-gives the reason and the date. No expiry date. If IBKR's zip is a new build
-(`security/gateway-zip.sha256`), every entry is placed again before the checksum is changed.
+**Accept an image-scan finding.** Fix it where this package can: its own `Dockerfile`, the base
+image it names. Where it cannot — a library IBKR ships inside its zip, or a finding in the base
+image that its publisher has not yet rebuilt — read the advisory's own words, then the gateway as
+shipped, and place it (SECURITY.md § Supply Chain — the libraries inside IBKR's zip): a condition
+the image does not meet, code nothing refers to, or code the gateway uses. Then one line in
+`security/trivy-ignores.txt`: the id alone, under a comment that gives the reason and the date.
+No expiry date. If IBKR's zip is a new build (`security/gateway-zip.sha256`), every entry is
+placed again before the checksum is changed.
 
 **Add a gateway operation.** It is the operator's, never the model's: no tool, and no import of
 `ibkr_core_mcp.gateway` in the model layer (`test_gateway_boundary.py`, checks 1–2). A session
