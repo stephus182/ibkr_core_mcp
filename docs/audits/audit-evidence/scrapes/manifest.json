@@ -318,5 +318,61 @@
     "status": "ok",
     "bytes": 19045,
     "note": "Login-window profile, SECURITY.md § The login window's profile (2026-11-11). Chromium's profile lock on Windows: `lockfile`, opened FILE_FLAG_DELETE_ON_CLOSE. HTTP 200. Not committed; sha256 47be7b2d75e3672f6fbf54f8466a5a4748031f51dfc4007d38d90dfb5c167dcc."
+  },
+  {
+    "url": "https://docs.docker.com/engine/network/port-publishing/",
+    "retrieved_at": "2026-11-30T03:28:24Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 37566,
+    "note": "The gateway's reach from containers, SECURITY.md § Residual risk — Docker bridge-network sibling containers (2026-11-29). Docker on a port published with the localhost address (\"only the Docker host can access the published container port\") and on other bridge networks (\"can only access published ports via the host addresses they are published to\"). Not committed; sha256 f98a8de7cf36977af8b70136dd60dae2e0fefedc793a944d6731e4fc7c0ea269."
+  },
+  {
+    "url": "https://docs.docker.com/desktop/features/networking/networking-how-tos/",
+    "retrieved_at": "2026-11-30T03:29:06Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 24887,
+    "note": "The gateway's reach from containers, SECURITY.md § Residual risk — Docker bridge-network sibling containers (2026-11-29). Docker Desktop's name for the host, `host.docker.internal`. Not committed; sha256 fd016403efe7931d91ea5b146c521d4d47bc8883e32096a1f5d90af06e3fae6b."
+  },
+  {
+    "url": "https://owasp.org/www-project-mcp-top-10/",
+    "retrieved_at": "2026-11-30T03:47:20Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 23745,
+    "note": "The gateway's reach from containers, SECURITY.md § Residual risk — Docker bridge-network sibling containers (2026-11-29). The OWASP MCP Top 10's landing page: the ten items, and that the list is in beta. Not committed; sha256 ebb2fdd71ffe7de4fb44042ef98e0a58a77e997bfc3d5854fe6a1972645ca0c2."
+  },
+  {
+    "url": "https://raw.githubusercontent.com/OWASP/www-project-mcp-top-10/165fe0f78ef104459237b4a8e0f6e78db9b02391/2025/MCP07-2025%E2%80%93Insufficient-Authentication%26Authorization.md",
+    "retrieved_at": "2026-11-30T03:47:39Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 7641,
+    "note": "The gateway's reach from containers, SECURITY.md § Residual risk — Docker bridge-network sibling containers (2026-11-29). MCP07:2025, \"Missing or optional API key or token validation\". Not committed; sha256 f46951bcad33029fa21fc7ce78298162920bf758a833a94196a99d511fd69870."
+  },
+  {
+    "url": "https://raw.githubusercontent.com/OWASP/www-project-mcp-top-10/165fe0f78ef104459237b4a8e0f6e78db9b02391/2025/MCP04-2025%E2%80%93Software-Supply-Chain-Attacks%26Dependency-Tampering.md",
+    "retrieved_at": "2026-11-30T03:47:39Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 5105,
+    "note": "The gateway's reach from containers, SECURITY.md § Residual risk — Docker bridge-network sibling containers (2026-11-29). MCP04:2025, the conditions of exposure and \"Restrict filesystem + network access\". Not committed; sha256 89c6921309eda354b795327a7668b2ac0b7851287706443502026f9bfb124b67."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices",
+    "retrieved_at": "2026-11-30T03:55:37Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 174552,
+    "note": "The gateway's reach from containers, SECURITY.md § Residual risk — Docker bridge-network sibling containers (2026-11-29). The MCP security best practices again, to confirm the sentences on local servers quoted from the 2026-09-14 capture are still on the page. Not committed; sha256 4fbd2ff7eeb29a95aa44aeeed586fd0d7a777019ff752d91dc4f558e093cd93b."
+  },
+  {
+    "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-190.pdf",
+    "retrieved_at": "2026-11-30T01:32:38Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 162915,
+    "note": "The gateway's reach from containers, SECURITY.md § Residual risk — Docker bridge-network sibling containers (2026-11-29). NIST SP 800-190 § 4.3.4, \"a given host kernel only runs containers of a single sensitivity level\". Not committed; sha256 4cad26d9ead4632290d0f1e7befd315816028b73cc2e865f3981b65fe19d44df."
   }
 ]

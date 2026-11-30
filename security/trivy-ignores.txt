@@ -248,7 +248,9 @@ CVE-2026-47691
 # An accepted risk, each: IBKR's jar cannot be patched here, and for an individual account IBKR
 # documents no other way to its Web API than this gateway. What limits it: the port is published on
 # this machine's loopback only, the listener is TLS, and each needs a sender who can already reach
-# that port, or IBKR's own server. None was tried against a running gateway.
+# that port, or IBKR's own server. A container on this machine that has a network is such a sender
+# (measured 2026-11-29: SECURITY.md, "Residual risk: Docker bridge-network sibling containers").
+# None was tried against a running gateway.
 
 # jackson-core-2.9.9.jar. Needs: deeply nested JSON: "users should avoid parsing input files from
 #   untrusted sources".

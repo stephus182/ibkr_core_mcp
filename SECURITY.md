@@ -46,7 +46,11 @@ recommendations whose failure class cannot arise here — OAuth/OIDC client auth
 tenant-scoped authorization and session isolation, token brokerage, network policy, SIEM
 feeds, workload identity, signed tool manifests and registries, AIBOM, policy engines — are
 classified **not applicable** in `docs/audits/owasp-mcp-guide-applicability-2026-09-14.md`,
-and that is a security conclusion, not a backlog.
+and that is a security conclusion, not a backlog. One of them is qualified for the gateway since
+2026-11-29: network policy was set aside because the listeners bind to loopback, and the
+gateway's port, published on the host's loopback, was measured not to keep out a container that
+has a network (§ Residual risk — Docker bridge-network sibling containers; that document's
+addendum of the same date). The SSE listener was not measured.
 
 ---
 
@@ -87,7 +91,7 @@ full on 2026-09-14 and mapped item by item in
 | §3 — input schemas; output schemas; sanitization; size limits | Inputs validated against `inputSchema` on the MCP transport (invariant 11, tested since 2026-09-14); outputs are text, with a rule for future structured tools; sanitization covered; sizes measured, no page cap by decision | § Tool inputs and outputs |
 | §4 — structured invocation; human-in-the-loop for high-risk actions | Covered; the order-write checkpoint is *stronger* than an MCP elicitation (out-of-band, server-side, cannot be answered by a client) | § Two-Gate System |
 | §5 — OAuth 2.1/OIDC, delegation, token lifetimes | Not applicable — no remote server, no client token. "Sessions are state, not identity" and "centralize enforcement" hold | § Session Security |
-| §6 — secrets, containers, segmentation, supply chain, CI gates, error handling | CI gates, `pip-audit`, `gitleaks` and error redaction covered — including the filesystem paths on OWASP's list, collapsed to `~` since 2026-09-14; vault, container and segmentation not applicable (loopback binds; a server that must run as the operator; `.env` read once and never logged, though its 0600 mode is the operator's doing, not something this package sets); Actions pinned by SHA since 2.0.1 (2026-09-19), when the publish workflow became the first one holding a credential (`id-token: write`); declined before that while CI held no secret | § Secrets Management, § Security Regression Suite |
+| §6 — secrets, containers, segmentation, supply chain, CI gates, error handling | CI gates, `pip-audit`, `gitleaks` and error redaction covered — including the filesystem paths on OWASP's list, collapsed to `~` since 2026-09-14; vault, container and segmentation not applicable (loopback binds; for the gateway's published port that is qualified since 2026-11-29, when it was measured not to keep out a container on the same machine that has a network: § Residual risk — Docker bridge-network sibling containers; a server that must run as the operator; `.env` read once and never logged, though its 0600 mode is the operator's doing, not something this package sets); Actions pinned by SHA since 2.0.1 (2026-09-19), when the publish workflow became the first one holding a credential (`id-token: write`); declined before that while CI held no secret | § Secrets Management, § Security Regression Suite |
 | §7 — governance: review, audit logs, non-human identities | Review is a standing practice for one maintainer; the client transcript is the audit trail; NHI not applicable | — |
 | §8 — SAST/SCA, runtime protection, SIEM, Scorecard | ruff `S`, CodeQL, `ast` tests, `pip-audit`; OS-level confinement is the documented next layer for the sandbox; SIEM and Scorecard not applicable | § Security Regression Suite |
 
@@ -110,6 +114,8 @@ mean something else.
 ## Order Execution Security — Two-Gate System
 
 **All order write operations require two sequential human-in-the-loop validations: one biometric per order write, and a dialog with an explicit button for every message. There is no bypass and no session cache; the biometric's own OS recovery path (the device password after a failed scan) is the one fallback, by design.**
+
+**What that sentence covers (added 2026-11-29).** The gates are in `IBKRClient`, so "all" and "no bypass" speak of order writes made through this library. They are not in the gateway. A program that reaches the gateway's port while a session lives can send it a request directly, and the gateway cannot tell whether a gate ran. Who can reach that port, measured: § Residual risk — Docker bridge-network sibling containers.
 
 ### Gate 1 — Biometric Authentication (Touch ID)
 
@@ -842,7 +848,7 @@ OSV, none of which CI sees (2026-09-16 near-miss).
 
 ### Gateway Session
 
-The IBKR Client Portal Gateway is bound to `localhost` by design — no cloud deployment is supported. This limits the session hijacking surface: an attacker must have local machine access.
+The IBKR Client Portal Gateway is bound to `localhost` by design — no cloud deployment is supported. This limits the session hijacking surface: an attacker must have local machine access. That includes code running in a container on the machine, if the container has a network (measured 2026-11-29: § Residual risk — Docker bridge-network sibling containers).
 
 The MCP page's hijacking section (now *State Handle Hijacking*, about server-minted handles presented as tool arguments) does not apply: this server mints no handles and serves one principal. The session that matters locally is IBKR's:
 
@@ -942,19 +948,66 @@ The gateway container is started with `-p 127.0.0.1:5055:5055` (fixed 2026-07-11
 
 The host-loopback binding above closes external/LAN reachability, but does not fully isolate the gateway from *other containers on the same Docker host*. `GatewayManager` attaches the gateway to Docker's implicit default bridge network (no `--network` flag is passed). Verified empirically (2026-07-11): a host process connecting via `127.0.0.1` is NAT'd through the bridge and arrives at the container with a *bridge gateway* source IP (e.g. `172.17.0.1`), not `127.0.0.1` — this is why `conf.yaml`'s `ips.allow` legitimately needs the `172.16.*`–`172.31.*` range (see M-1's fix) for the host's own forwarded traffic to pass at all. That same requirement means a second, completely unrelated container on the same default bridge — launched with no `-p` flag, no special privileges — can reach the gateway directly on its internal bridge IP, bypassing the host-only publish entirely; its connection arrives from an IP the allowlist cannot distinguish from the host's own forwarded traffic (confirmed live: a throwaway sibling container reached the gateway's port and was logged as a plain `172.17.0.x` peer).
 
-**Not closed, and the reason this section gave for accepting it was wrong (corrected 2026-11-29,
-feedback from the ClaudIA side).** Until that day it read: "the practical precondition is steep:
-exploiting this still requires a valid IBKR session cookie to do anything against the gateway's
-API". No cookie is needed. The gateway serves a request that carries no cookie at all on its
-authenticated session (measured 2026-10-13 and 2026-11-09: "What the cookies are worth" above,
-and the row on cross-origin requests in § Security Architecture — Defense in Depth). Order writes
-too: on 2026-11-12 IBKR accepted two order modifications and two cancellations from clients for
-which `BrowserCookieAuth` had just warned "Session will be unauthenticated", and after that
-warning it sets no `Cookie` header. Those requests were all sent from the host. No request from a
-sibling container has been measured, so the next sentence is by reading, not measured from a
-container: while the gateway holds a session, a container on Docker's default bridge can use the
-gateway's API, order writes included. Such a request passes neither of this package's two gates,
-which are in `IBKRClient` and not in the gateway.
+**Not closed, and measured (2026-11-29).** This section accepted the risk from 2026-07-12 because
+"the practical precondition is steep: exploiting this still requires a valid IBKR session cookie
+to do anything against the gateway's API". That was wrong, and feedback from the ClaudIA side said
+so: no cookie is needed. The gateway serves a request that carries no cookie at all on its
+authenticated session (measured 2026-10-13 and 2026-11-09: "What the cookies are worth" above, and
+the row on cross-origin requests in § Security Architecture — Defense in Depth). And on 2026-11-12
+IBKR accepted two order modifications and two cancellations from clients that had been given no
+cookie from the browser: `BrowserCookieAuth` had warned "Session will be unauthenticated" (the
+saved record says so in its header and leaves the warning lines out), and after that warning it
+sets no `Cookie` header. Whether those requests then carried a cookie the gateway itself had set
+earlier in the same run was not recorded. They were sent from the operator's Terminal. Before
+2026-11-29 a container had been seen to reach the port (the look of July 2026 above); what the
+gateway answers one while it holds a session had not been measured.
+
+On 2026-11-29 that was done, on the operator's Mac (Docker Desktop, engine 29.9.3) while the
+gateway held a session. One request, the package's own reachability probe (`GET /tickle`, with no
+cookie), sent once from the host and seven times from throwaway containers made from the gateway's
+own image. Only the HTTP status was read. By this package's own notes the probe may renew the
+session's keepalive, as it would when the package sends it; nothing else is known of it.
+
+| From | To | Answer |
+|---|---|---|
+| The host | `localhost:5055` | 200: the reference |
+| A container on the default bridge | the gateway container's address, port 5055 | 200 |
+| A container on the default bridge | `host.docker.internal:5055` | 200 |
+| A container on the default bridge | the gateway container's address, port 5056 | none: the control, nothing listens there |
+| A container on a Docker network of its own | the gateway container's address, port 5055 | 200 |
+| A container on a Docker network of its own | `host.docker.internal:5055` | 200 |
+| A container with no network (`--network none`) | either | none |
+
+What was measured, while the gateway held a session:
+
+- **A container that has a network is answered as the host is,** from the default bridge and from
+  a Docker network of its own, the two that were tried. Two addresses answered it. One is the
+  gateway container's own. The other is `host.docker.internal:5055`, the name Docker Desktop gives
+  a container that has a network for the host ("To connect to services running on your host, use
+  the special DNS name": https://docs.docker.com/desktop/features/networking/networking-how-tos/).
+- **Putting the other container on a Docker network of its own kept nothing out.** That is not
+  what Docker's documentation leads one to expect. Its port-publishing page says of a port
+  published with the localhost address, as this one is, "only the Docker host can access the
+  published container port", and of containers in other bridge networks that they "can only access
+  published ports via the host addresses they are published to. Direct routing from other
+  networks is not allowed" (https://docs.docker.com/engine/network/port-publishing/). The second
+  sentence did not hold here, and the first did not keep a container out. Why is not established.
+- **A container with no network was kept out.**
+
+What follows from it, by reading and not by the measurement:
+
+- **Such a container can use the gateway's API.** Only the probe was sent from a container. The
+  gateway answered it as it answers the host's, and it serves the host's requests on its other
+  endpoints without a cookie (above). No order write was sent from a container, and none should
+  be.
+- **Such a request passes neither of this package's two gates.** The gates are in `IBKRClient`:
+  they bind a caller that goes through this library, and the gateway cannot tell whether a gate
+  ran.
+- **Moving the gateway to a network of its own would not close the second address.** A request to
+  `host.docker.internal` goes out to the host, by Docker Desktop's pages, so it would come back in
+  by the port published there and not by the gateway's network; and the port has to be published,
+  for the login page and for every client. The arrangement was not measured. The isolated network
+  this section once called cheap is not built.
 
 The second reason given, "It also only matters if the host is *also* running unrelated Docker
 workloads", is a condition and not a control: nothing in this package looks for another container.
@@ -963,12 +1016,58 @@ containers were run on the default bridge that installed packages from Debian, P
 Whether the gateway held a session at those times was not established. What still holds of that
 sentence: `GatewayManager` itself never creates a second container.
 
-Attaching the gateway to a network of its own, instead of the implicit default bridge, was called
-cheap here and "out of proportion to the risk it removes". That assessment rested on the two
-reasons above. The network is not built, whether it would keep another container from the gateway
-was not measured, and whether it is built is not decided (2026-11-29). Until then the exposure is
-there whenever another container runs on Docker's default bridge while the gateway holds a
-session.
+**What the guidance asks, and where this stands.** This package's baseline, the OWASP MCP guide,
+and its supporting reference, the MCP security best practices, are written for an MCP server. The
+gateway is not one, but it is the local HTTP service that holds the session, and they are read
+here as applying to it. The OWASP MCP guide, of a local server: "If you must use
+local HTTP, bind only to 127.0.0.1, still utilize explicit authorization/authentication, and
+validate the Origin header"
+(https://genai.owasp.org/resource/a-practical-guide-for-secure-mcp-server-development/). The MCP
+security best practices: a local server "may be accessible to other processes running on the
+user's machine", and should "prevent unauthorized usage from malicious processes", by the stdio
+transport or by restricting access over HTTP, "such as" to "Require an authorization token" or to
+use "unix domain sockets or other Interprocess Communication (IPC) mechanisms with restricted
+access" (https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices). This
+package's own server does what those two sentences ask: stdio by default, and over SSE a loopback
+bind, `Host` and `Origin` validated, and this launch's bearer token on every request (invariant
+10). **The gateway asks a caller for no credential, and this package cannot change that in the
+gateway itself.** It is IBKR's program. The two checks known here are of where a request comes
+from: it refuses a foreign `Origin` (403, measured 2026-11-09), and by its settings an address
+outside its allowlist. The settings IBKR ships name nothing that identifies a caller. The loopback
+publish is of the same kind. The allowlist admits the Docker ranges because the
+host's own requests arrive from one of them (above); the separate network of the measurement was
+given 172.18.0.0/16, which is inside those ranges. The address the gateway saw each request arrive
+from was not read.
+
+**What holds meanwhile is a rule, not a control (the operator, 2026-11-29).** A container that
+needs no network runs with `--network none`. A container that needs the network, to install
+packages for instance, runs only while the gateway holds no session. Nothing in this package
+enforces either, or looks for another container. The case that matters is a container that
+installs third-party packages while a session lives. Two other sources bear on it. OWASP's MCP
+Top 10, a beta list on 2026-11-29, gives "Dependencies are fetched automatically during runtime or
+build" and "No sandboxing isolates third-party components" among the conditions under which an
+environment "may be vulnerable" to a supply-chain attack, and, under "Sandbox Third-Party
+Plugins", the remedy "Restrict filesystem + network access" (MCP04:2025,
+https://owasp.org/www-project-mcp-top-10/): the rule's first half applies that remedy to a helper
+container, which is not a plugin. Its item on
+authentication names the gateway's condition, "Missing or optional API key or token validation"
+(MCP07:2025). NIST SP 800-190 § 4.3.4 asks for more than the rule gives: "a given host kernel
+only runs containers of a single sensitivity level"
+(https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-190.pdf). The rule keeps the
+two apart in time when the other container has a network, and not at all when it has none: that
+container still shares the machine.
+
+**Not built:** a way for the gateway to tell its callers apart. The MCP page's first example for
+local HTTP is an authorization token; here it would have to stand in front of IBKR's gateway, and
+nothing of the kind is designed. **Not measured:** any endpoint other than the probe from a
+container, an order write among them; the gateway on another Docker network; a network whose
+addresses are outside the gateway's allowlist, or one made with `--internal`; the address the
+gateway saw each request arrive from; Docker Engine on Linux or on Windows; and a process of
+another account on the same machine, which, by reading, a loopback address does not keep out.
+
+**Still stale elsewhere in this file.** § Gateway Session and the row "Unauthenticated session on
+cookie failure" in § Security Architecture — Defense in Depth describe the session as resting on
+the cookie. The measurements above say otherwise, and those sentences are not yet corrected.
 
 ### Subprocess Injection Analysis
 
@@ -1089,10 +1188,10 @@ options IBKR's code leaves at their defaults.
 **The five of group C are an accepted risk.** Each is a flaw in reading what the gateway is sent,
 so each needs a sender: a process that can already reach the gateway's port, or IBKR's own server
 in its answers. The port is published on the host's loopback only (`GatewayManager`) and the
-listener is TLS. A container on Docker's default bridge can reach the port as well (seen live in
-July 2026), and by reading the gateway would serve it without a cookie; no request from such a
-container was measured (§ Residual risk — Docker bridge-network sibling containers). None of the
-five was tried against a running gateway.
+listener is TLS. A container on the same machine that has a network reaches the port as well and
+is answered without a cookie (measured 2026-11-29 from the default bridge and from a network of
+its own, § Residual risk — Docker bridge-network sibling containers). None of the five was tried
+against a running gateway.
 
 **What the reading cannot see.** It reads which classes and methods the code names. A class
 loaded by name at run time, and what a method does with what it is given, are outside it. And it
@@ -1523,7 +1622,7 @@ No single control is the sole barrier. Each threat has layered mitigations:
 | Prompt injection via exception messages | `_safe_error` maps all exceptions to controlled strings | `redact_error` bounds and scrubs the channels that need detail; `test_error_redaction.py` finds any raw `{exc}` |
 | Sandbox escape via file I/O | Attribute allowlist on every pandas/numpy object and class (`_sandboxed_getattr`) — no `to_*` writer, no `style`, no `plot` | Safe `SimpleNamespace` wrappers for `pd`/`np`; `_write_guard` blocks namespace mutation; child process; canary tests |
 | Browser tab drives the MCP server (DNS rebinding) | SSE transport bound to `127.0.0.1` | `TransportSecuritySettings`: foreign `Host` → 421, foreign `Origin` → 403 |
-| Another local process drives the SSE server | `_BearerTokenGate`: every request to `/sse` and `/messages/` presents this launch's token or gets 401, checked with `hmac.compare_digest` before Host/Origin | stdio is the default and has no HTTP surface at all; SSE is opt-in and loopback-only; order execution and credentials stay unreachable whatever the caller |
+| Another local process drives the SSE server | `_BearerTokenGate`: every request to `/sse` and `/messages/` presents this launch's token or gets 401, checked with `hmac.compare_digest` before Host/Origin | stdio is the default and has no HTTP surface at all; SSE is opt-in and loopback-only; order execution and credentials stay unreachable through this server whatever the caller. The gateway's own port is another matter: § Residual risk — Docker bridge-network sibling containers |
 | A fetched page instructs the model to send account data to an attacker's host | No credential or order capability is reachable by any chain (`test_tool_capabilities.py`, `test_order_write_boundary.py`) | Every fetch tool carries `openWorldHint=true` for clients that confirm outbound calls; the URL is visible in the transcript — accepted composition risk (§ Tool composition) |
 | Malformed tool arguments reach a handler over MCP | `inputSchema` validation before `_dispatch`, `validate_input=True` stated explicitly and held by `test_tool_input_validation.py`, which also holds that every routed name is a listed one | Handlers coerce what they read and `_safe_error` bounds any failure |
 | Sandbox DoS (infinite loop / large allocation) | 10-second execution timeout | 4,096-character code length cap |
@@ -1541,7 +1640,7 @@ No single control is the sole barrier. Each threat has layered mitigations:
 | Session credential exposure in 401 retry | 401 raises `IBKRAuthError` immediately, never retried | — |
 | Docker supply chain (IBKR zip download) | HTTPS with server cert verification from IBKR's official distribution server | Accepted risk: same class as `pip install` without a separately-verified hash |
 | Cross-origin browser requests to gateway | `cors.origin.allowed` is the gateway's own origin (2026-11-09, checklist 5.4), and the gateway refuses a request carrying any other origin with `403` before it reaches the session (measured 2026-11-09, preflight and plain `GET` alike). `allowCredentials: false` is not a control here: a request with no cookie is served on the authenticated session (measured 2026-11-09) | IP allowlist (`127.*`, `192.168.*`, `172.16.*`–`172.31.*`, `131.216.*`, fixed 2026-07-11) restricts inbound connections to loopback and the actual RFC 1918 private ranges |
-| Gateway container compromise / escape | Loopback-only port exposure (`-p 127.0.0.1:5055:5055`, fixed 2026-07-11), no `--privileged`, no host volume mounts | Standard Docker isolation; gateway has no access to host filesystem or other containers |
+| Gateway container compromise / escape | Loopback-only port exposure (`-p 127.0.0.1:5055:5055`, fixed 2026-07-11), no `--privileged`, no host volume mounts | Standard Docker isolation: the gateway has no access to the host filesystem. That is not network isolation: a container made from the gateway's image was answered at another container's address and at `host.docker.internal` (measured 2026-11-29, § Residual risk — Docker bridge-network sibling containers) |
 
 ---
 
@@ -1571,6 +1670,7 @@ The following rules are enforced at PR review. Any PR that violates them will be
 
 | Date | Commit | Scope | Outcome |
 |---|---|---|---|
+| 2026-11-29 | — (the operator's running gateway) | Who reaches the gateway's port from another container on the same machine: the package's reachability probe, `GET /tickle` with no cookie, once from the host and seven times from throwaway containers made from the gateway's own image, on Docker Desktop (engine 29.9.3) with a session held; HTTP statuses only. Nothing was built | Answered 200 from the default bridge and from a Docker network of its own, at the gateway container's address and through `host.docker.internal`; the control port and a container with no network got no answer. Only the probe was sent. By reading, such a container can use the gateway's API while a session lives, and its requests pass neither gate. A network of its own for the other container kept nothing out; one for the gateway was not measured, would by reading not close the way in through the host, and is not built. A rule stands in (`--network none`, or no session held). The gateway asks a caller for no credential, and nothing is built in front of it. § Residual risk — Docker bridge-network sibling containers |
 | 2026-11-29 | `release/2.2.0`, `a74034f` | The gateway image scan's 85 findings (15 critical, 70 high, 83 advisory ids), all in library jars IBKR ships inside its gateway zip: each read against its advisory's own words and against the gateway as shipped (the names its class files refer to, its launch script and logging configuration, Vert.x 3.5.0's source). Nothing was run | 56 name a condition this image does not meet; 24 are in code nothing refers to, or in a feature left off; 5 are in code the gateway uses and are an accepted risk. Each accepted id is listed with its reason in `security/trivy-ignores.txt`; the scan fails for a finding that is not listed (seen: run 46343105597) and for a new build of IBKR's zip, and since the same day its failure fails the run. § Supply Chain — the libraries inside IBKR's zip |
 | 2026-11-09 | `release/2.2.0`, F45 step 1 | An enterprise MCP security checklist — 29 items in 8 sections (origin, application security, environment, authentication, communications, action security, secrets, monitoring), each scored 2–4 — answered against this package with the test or file behind each answer: `docs/audits/mcp-security-checklist-2026-11-09.md` | 4 YES, 16 PARTIAL, 2 NO, 7 N/A. No item scored 4 is a NO; the NOs are monitoring (8.1 a dated decision, 8.3). PyPI holds a PEP 740 provenance attestation for 2.1.0 (verified). Deep dive ordered: a redacted per-call record of order and session writes, attestation verification and an SBOM in CI, a gateway image scan, a measured TLS minimum, the gateway's wildcard CORS measured |
 | 2026-05-25 | `4dbe6ad` | All production modules | 2 Critical, 5 High, 5 Medium resolved. 3 Low/Info accepted. |

@@ -165,6 +165,21 @@ three gain a line:
 3.4 (minimal interface, no unused listener) is unaffected: the socket Chrome leaves behind has
 nothing listening on it.
 
+## Follow-up 2026-11-29 — three items, read against a container on the same machine
+
+An addition; the tables above are left as written. On 2026-11-29 it was measured, on Docker
+Desktop with a session held, that a container which sends no cookie is answered by the gateway on
+its reachability probe: from the default bridge and from a Docker network of its own, at the
+gateway container's address and through `host.docker.internal`; a container with no network was
+not (`SECURITY.md` § Residual risk — Docker bridge-network sibling containers). No answer changes;
+three gain a line:
+
+| Item | Answer | Added |
+|---|---|---|
+| 3.2 Network segmentation, default-deny with an allow-list | PARTIAL, unchanged | The answer names the gateway's loopback publish and its IP allow-list. Neither kept out a container on the same machine that has a network, and the gateway asks a caller for no credential. A rule stands in, not a control: such a container runs with `--network none`, or only while the gateway holds no session |
+| 3.3 Dev, test and prod strictly separated | PARTIAL, unchanged | "One machine is both" reaches further than the test suite: a container that installs third-party packages on this machine is a lower environment within reach of the live session. The same rule is what separates them, in time and not by a boundary |
+| 3.4 Binds only to the minimal interface | YES, unchanged | The answer is about the publish, and the publish is as stated: on the host, loopback only. What the measurement adds is what that is worth: it did not keep out a container that has a network, and the gateway's own listener answered at the container's address as well |
+
 ## Appendix (added 2026-11-11) — the checklist as shared, in full
 
 An addition, on the operator's word of 2026-11-11: the checklist's text may live in this

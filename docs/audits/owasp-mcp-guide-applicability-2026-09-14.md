@@ -485,3 +485,30 @@ hold names from the strategy's source and nothing it computed, since none of it 
 data a strategy computed is what the cap exists to keep from leaving. The row's verdict, partial
 by decision, is unchanged. `docs/security-architecture.md` § 6.3 and `SECURITY.md` now say what
 is capped where.
+
+## Addendum 2026-11-29 — §1's local-HTTP row and §6's network row, read against the gateway
+
+An addition, dated; the rows above are left as written on 2026-09-14.
+
+§1's row *Local HTTP: "still utilize explicit authorization/authentication"* was answered YES for
+the SSE transport, whose bearer token it describes, and that answer stands. The row did not ask
+the same of the gateway. The gateway is not an MCP server, but it is the local HTTP service that
+holds the brokerage session, and it asks a caller for no credential: once a session exists it
+answers a request that carries no cookie (measured on 2026-10-13 and 2026-11-09, and from
+containers on 2026-11-29 with the reachability probe). It is IBKR's program, and the settings IBKR
+ships name nothing that identifies a caller.
+
+§6's row *Network segmentation, firewall / NetworkPolicy* is NO-D with the reason "Loopback binds
+are the local equivalent". That reason covered the gateway's publish as well as the SSE bind (the
+row above it calls the gateway "loopback-published"). It does not hold against a container on the
+same machine. Measured on 2026-11-29, on Docker Desktop with a session held: a container that has
+a network was answered by the gateway, at the gateway container's address and at
+`host.docker.internal:5055`, from the default bridge and from a Docker network of its own; only a
+container with no network was not. Nothing was measured against the SSE listener, which is also a
+loopback bind on the host. Against another local caller this package relies on that listener's
+token (invariant 10); whether its bind keeps a container out is not known.
+
+The row's verdict is left as written. For the gateway, its reason no longer supports it. What the gateway
+leaves open, the rule that stands in for a control, and what is not built are in `SECURITY.md`
+§ Residual risk — Docker bridge-network sibling containers, and in the decision log of
+`docs/security-architecture.md` (§ 8, 2026-11-29).

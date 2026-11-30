@@ -1319,12 +1319,71 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   bridge can use the gateway's API while a session lives, order writes included, and such a
   request passes neither of this package's gates. The second, "It also only matters if the host
   is also running unrelated Docker workloads", is a condition nothing checks, and it was not met
-  on the development machine between 2026-11-12 and 2026-11-19. The section now says the risk is
-  not closed, and that a network of its own for the gateway is not built and not decided.
+  on the development machine between 2026-11-12 and 2026-11-19. The section then said the risk is
+  not closed, and that a network of its own for the gateway was not built and not decided; the
+  entry below records the measurement and the decision of the same day.
   `docs/security-architecture.md` § 9's line agrees with it, and so does the new section on
   IBKR's jars, which said the reach of such a container "was not measured" when it had been seen
   live in July 2026. Not corrected here: the other sentences on the cookie that the same feedback
   names.
+- **A container on the same machine that has a network is answered by the gateway while a session
+  lives: measured (2026-11-29; documents, and a comment in the scan's accepted list; nothing
+  installed changes).** The entry above
+  corrected the reason "by reading". The same day the operator ran a look on Docker Desktop
+  (engine 29.9.3) with a session held: the package's reachability probe, `GET /tickle` with no
+  cookie, once from the host and seven times from throwaway containers made from the gateway's
+  own image, HTTP statuses only. A container on the default bridge and one on a Docker network of
+  its own were both answered 200, at the gateway container's address and through
+  `host.docker.internal:5055`; a port nothing listens on gave no answer (the control); a container
+  with `--network none` got none. Only the probe was sent from a container, and no order write.
+  - **What it means.** By reading, such a container can use the gateway's API while a session
+    lives, and its requests pass neither gate: the gates are in `IBKRClient`, and the gateway
+    cannot tell whether one ran. A network of its own for the other container kept nothing out,
+    which is not what Docker's port-publishing page leads one to expect of a port published on
+    the localhost address ("only the Docker host can access the published container port"); why
+    is not established. A network of its own for the gateway, which `SECURITY.md` once called
+    cheap, was not measured; by reading it would not close the way in through the host, and it is
+    not built.
+  - **Against the guidance.** The OWASP MCP guide asks a local MCP server on HTTP to "still
+    utilize explicit authorization/authentication"; the MCP security best practices give "Require
+    an authorization token" as an example. This package's own server does (invariant 10). The
+    gateway is not an MCP server, but it is the local HTTP service that holds the session. It is
+    IBKR's, it asks a caller for no credential, and its shipped settings name nothing that
+    identifies one. `SECURITY.md` says so, and that nothing is built in front of it.
+  - **What holds meanwhile is a rule, not a control** (the operator, 2026-11-29): a container
+    that needs no network runs with `--network none`; one that needs the network runs only while
+    the gateway holds no session. NIST SP 800-190 § 4.3.4 asks for more than that, one
+    sensitivity level for a host, and `SECURITY.md` says so.
+  - **Documents:** `SECURITY.md` § "Residual risk — Docker bridge-network sibling containers"
+    (what was measured, what follows by reading, the guidance, the rule, what is not built and
+    not measured); a paragraph under § "Order Execution Security — Two-Gate System" saying what
+    "all" and "no bypass" cover; a row in its audit history; the sentence in the section on
+    IBKR's jars; and five sentences elsewhere in the file that the measurement qualifies (network
+    policy as "not applicable", the §6 row, "local machine access", the SSE row's "whatever the
+    caller", the gateway container's "no access to … other containers").
+    `docs/security-architecture.md`: a principal added to § 1, a scope note above the invariants,
+    § 9's line and a decision-log row. A dated addendum in each of
+    `docs/audits/owasp-mcp-guide-applicability-2026-09-14.md` and
+    `docs/audits/mcp-security-checklist-2026-11-09.md`, whose rows are left as written.
+    `security/trivy-ignores.txt`: one sentence in the note above group C, written by the
+    generator as before; no id changes. Seven retrievals recorded in
+    `docs/audits/audit-evidence/scrapes/manifest.json`. Two lines of the entry above.
+  - **Read by a second reader before it was committed, twice.** A first version stated inferences
+    as measured (among them that such a container "can use the gateway's API", and that a network
+    of its own for the gateway "closes nothing"), used one sentence of Docker's page for more
+    than the page supports and left out two, and cited for helper containers an OWASP sentence
+    that speaks of the server's own processes. Those are corrected above. Every quotation, in the
+    first version and in this one, was found verbatim.
+  - **Not corrected here:** the sentences of `SECURITY.md` that still describe the session as
+    resting on the cookie (§ Gateway Session, and one row of the defense-in-depth table); the
+    file now says they are stale. And two sentences of the README, on the gates and on the
+    gateway's binding.
+  - Sources: https://docs.docker.com/engine/network/port-publishing/ ,
+    https://docs.docker.com/desktop/features/networking/networking-how-tos/ ,
+    https://genai.owasp.org/resource/a-practical-guide-for-secure-mcp-server-development/ ,
+    https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices ,
+    https://owasp.org/www-project-mcp-top-10/ ,
+    https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-190.pdf
 - **A gated write's own request is sent once (feedback A8 from the ClaudIA side, 2026-11-25;
   the operator, 2026-11-28: "yes agree to the fix, it is safer as well").** After one Touch ID
   and one dialog, every gated write's POST and the cancel's DELETE went through `with_retry`,
