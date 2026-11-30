@@ -266,11 +266,6 @@ CVE-2026-89425
 # Here: the same: untyped JSON into a map. Placed 2026-11-29.
 CVE-2020-36518
 
-# netty-codec-http-4.1.15.Final.jar. Needs: "an HTTP header that lacks a colon".
-# Here: netty's HTTP/1.1 decoder is what the gateway's server and client read with. Placed
-#   2026-11-29.
-CVE-2019-20444
-
 # netty-codec-http-4.1.15.Final.jar. Needs: quoted strings in HTTP/1.1 chunk extensions, "enabling
 #   request smuggling".
 # Here: the same decoder. Placed 2026-11-29.
