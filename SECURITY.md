@@ -92,7 +92,7 @@ full on 2026-09-14 and mapped item by item in
 | §4 — structured invocation; human-in-the-loop for high-risk actions | Covered; the order-write checkpoint is *stronger* than an MCP elicitation (out-of-band, server-side, cannot be answered by a client) | § Two-Gate System |
 | §5 — OAuth 2.1/OIDC, delegation, token lifetimes | Not applicable — no remote server, no client token. "Sessions are state, not identity" and "centralize enforcement" hold | § Session Security |
 | §6 — secrets, containers, segmentation, supply chain, CI gates, error handling | CI gates, `pip-audit`, `gitleaks` and error redaction covered — including the filesystem paths on OWASP's list, collapsed to `~` since 2026-09-14; vault, container and segmentation not applicable (loopback binds; for the gateway's published port that is qualified since 2026-11-29, when it was measured not to keep out a container on the same machine that has a network: § Residual risk — Docker bridge-network sibling containers; a server that must run as the operator; `.env` read once and never logged, though its 0600 mode is the operator's doing, not something this package sets); Actions pinned by SHA since 2.0.1 (2026-09-19), when the publish workflow became the first one holding a credential (`id-token: write`); declined before that while CI held no secret | § Secrets Management, § Security Regression Suite |
-| §7 — governance: review, audit logs, non-human identities | Review is a standing practice for one maintainer; the client transcript is the audit trail; NHI not applicable | — |
+| §7 — governance: review, audit logs, non-human identities | Review is a standing practice for one maintainer; the package keeps its own audit record since 2026-11-09 (until then this cell said "the client transcript is the audit trail", and it went on saying so until 2026-11-30); NHI not applicable | § Audit Record |
 | §8 — SAST/SCA, runtime protection, SIEM, Scorecard | ruff `S`, CodeQL, `ast` tests, `pip-audit`; OS-level confinement is the documented next layer for the sandbox; SIEM and Scorecard not applicable | § Security Regression Suite |
 
 The official [MCP security best practices](https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices)
@@ -103,11 +103,27 @@ of OAuth tokens) describe conditions this deployment does not have. Two of its s
 more specific than the OWASP guide and are cited where they apply: SSRF (redirect targets,
 encoding tricks, DNS time-of-check/time-of-use — § Network Security) and local server
 hardening (stdio, or a token / IPC for HTTP — § MCP Transports), together with the
-[transports specification's security warning](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#security-warning)
-(Origin validation MUST; loopback bind and authentication SHOULD). Until 2026-09-14 this
+[transports specification's security rules](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
+(Origin validation MUST; loopback bind and authentication SHOULD; the page states them for the
+Streamable HTTP transport, under "Security & Endpoint", and this package applies them to its SSE
+server. Until 2026-11-30 this link pointed at the `2025-06-18` revision, two behind the current
+one, where the same three rules stood under "Security Warning"). Until 2026-09-14 this
 document carried a six-row mapping onto that page; it is retired because the OWASP guide
 covers the same ground more broadly, and two of the rows had come to cite sections that now
 mean something else.
+
+**Checked again on 2026-11-30** (`docs/audits/gateway-caller-exposure-2026-11-30.md` § 4). The
+OWASP guide's page still shows February 16, 2026 and the same download link and stamp (the PDF,
+where the version is printed, was not fetched again); the MCP page is still the `2026-07-28`
+revision and unchanged in what it asks of a local server; and OWASP's MCP Top 10, cited below
+for two of its items, is still a beta. The other standards this document cites were not checked
+for change. Four sources were found that this package has never been read against:
+OWASP's *MCP Security Cheat Sheet* (Cheat Sheet Series, first published 2026-03-02, last changed
+2026-11-25), OWASP's *Securing Agentic Applications V2* (October 2026), OWASP's *A Practical
+Guide for Securely Using Third-Party MCP Servers* (v1.0, October 2025) and the OpenSSF *Open
+Source Project Security Baseline* (v2026.08.28). That document reads them on one issue, the
+gateway's callers. Whether any becomes a source the package is read against as a whole is not
+decided. Nothing in the repository watches these sources for a change: § 8 of that document.
 
 ---
 
@@ -115,7 +131,7 @@ mean something else.
 
 **All order write operations require two sequential human-in-the-loop validations: one biometric per order write, and a dialog with an explicit button for every message. There is no bypass and no session cache; the biometric's own OS recovery path (the device password after a failed scan) is the one fallback, by design.**
 
-**What that sentence covers (added 2026-11-29).** The gates are in `IBKRClient`, so "all" and "no bypass" speak of order writes made through this library. They are not in the gateway. A program that reaches the gateway's port while a session lives can send it a request directly, and the gateway cannot tell whether a gate ran. Who can reach that port, measured: § Residual risk — Docker bridge-network sibling containers.
+**What that sentence covers (added 2026-11-29).** The gates are in `IBKRClient`, so "all" and "no bypass" speak of order writes made through this library. They are not in the gateway. A program that reaches the gateway's port while a session lives can send it a request directly, and the gateway cannot tell whether a gate ran. Who can reach that port, measured: § Residual risk — Docker bridge-network sibling containers. **Added 2026-11-30:** by reading, that is not only a container: the host's own request was answered with no cookie, and a program on the machine itself would be answered the same way. The weakness has a name, CWE-602: a server that relies on the client for a protection meant to protect the server. Here the client is `IBKRClient` and the server is the gateway. (In § External Baselines "server-side" means this package as against an MCP client; that is a different pair.) What kind of weakness it is, who could be shut out and who could not, and the designs judged, none of them built: `docs/audits/gateway-caller-exposure-2026-11-30.md`.
 
 ### Gate 1 — Biometric Authentication (Touch ID)
 
@@ -720,7 +736,7 @@ account, or a sandboxed app allowed loopback access, can simply `GET /sse`, read
 id from the `endpoint` event, and call every tool. OWASP §1 ("if you must use local HTTP …
 still utilize explicit authorization/authentication"), the MCP best-practices page ("require
 an authorization token", "use unix domain sockets") and the
-[transports specification](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#security-warning)
+[transports specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
 ("SHOULD implement proper authentication") all name the step.
 
 Every SSE request must now present `Authorization: Bearer <token>`:
@@ -746,6 +762,17 @@ A client reads the token from the file; anything running as the operator can rea
 which is the same boundary as the `.env` and the browser cookie store. The gate defends
 against *other* local principals, not against code running as the operator. stdio remains the
 preferred transport and needs none of this.
+
+**The transport behind `--transport sse` is deprecated in the specification (noted 2026-11-30).**
+It is the HTTP+SSE transport of protocol version 2024-11-05 (`mcp.server.sse.SseServerTransport`,
+with its `/sse` and `/messages/` endpoints). The specification's page for the HTTP transport says
+it "has been deprecated since protocol version `2025-03-26`", and adds: "New implementations
+**SHOULD NOT** adopt it; existing implementations **SHOULD** migrate to" Streamable HTTP. Its
+registry of deprecated features gives the earliest removal, "Three months after SEP-2596 reaches
+Final" (https://modelcontextprotocol.io/specification/2026-07-28/deprecated). The security rules
+cited above are worded the same on the current page, and the controls of this section are
+unchanged. The migration the page asks for is not done, and no replacement is decided. The
+option stays as it is: off by default.
 
 ## Security Regression Suite — `tests/security/`
 
@@ -1065,9 +1092,100 @@ addresses are outside the gateway's allowlist, or one made with `--internal`; th
 gateway saw each request arrive from; Docker Engine on Linux or on Windows; and a process of
 another account on the same machine, which, by reading, a loopback address does not keep out.
 
+**Read again on 2026-11-30: wider than a container, and more than a matter of networks.** The operator
+asked for the issue to be read once more against OWASP and the MCP guidance before anything is
+built. The read is `docs/audits/gateway-caller-exposure-2026-11-30.md`. Nothing was run against a
+gateway for it. What it adds to this section:
+
+- **By reading, a program on the machine itself is answered too.** The first row of the table
+  above is the host, with no cookie: 200. That was one request, typed by the operator. A
+  dependency inside any project's environment, an install script, or another MCP server started
+  by an MCP client each runs as the operator and has the network, and none needs a container;
+  that each would be answered the same way was not tried. The rule above speaks of containers
+  only.
+- **This package does not see such a caller.** `GatewayManager` lists no other container. It reads
+  the gateway's own log for the six phrases of a login, two of which are the lines of two login
+  requests, and for nothing else (§ The gateway's own log, read in-container). The audit record
+  holds the tool calls this package served and the order and session writes it made, not every
+  request it sends (§ Audit Record). What the gateway itself writes is less established than this
+  file's notes suggest: that every request it serves is in its log is asserted in the package's
+  code and was not verified, IBKR's logging settings define two files of which the package reads
+  one, and the first paragraph of this section says a container was "logged as a plain
+  `172.17.0.x` peer" in July 2026 without saying in which. Not known: whether every request
+  leaves a line, where, and whether it names the caller's address.
+- **What kind of weakness it is.** The gates are enforced in `IBKRClient` and the gateway repeats
+  neither: CWE-306's mitigation, "For any security checks that are performed on the client side,
+  ensure that these checks are duplicated on the server side, in order to avoid CWE-602"
+  (https://cwe.mitre.org/data/definitions/306.html), and OWASP ASVS 5.0, 8.3.1, authorization
+  enforced "at a trusted service layer". And an address is not, by itself, a credential: "Network
+  location alone does not imply trust" (NIST SP 800-207, tenet 2, written for an enterprise's
+  network and read here by analogy); the gateway's allowlist is CWE-291, "The product uses an IP
+  address for authentication", whose mitigation says such a check "can be a useful part of an
+  authentication scheme, but it should not be the single factor". By that read, another Docker
+  network or a shorter address list would not close the finding alone. They are not without
+  use: the one thing measured to keep a container out, `--network none`, is such a measure. None
+  of this is adopted.
+- **Who could be shut out, and who could not: all by reading, since nothing is built.** A caller
+  without the operator's identity (a container; another account, which was not measured) could be
+  shut out by a credential it cannot obtain, provided the gateway's own listener can be confined
+  to its container's loopback. That is not known: on 2026-11-29 a container was answered at the
+  gateway container's own address. A program running as the operator that merely finds the port
+  could be held to what the SSE server above already asks of it: a secret to find and read. A
+  program running as the operator and aimed at this setup could not be shut out by this package
+  on one account: it can read what the client reads, it can act inside the client's process
+  (§ Threat Model), and it can drive Docker, as the look of 2026-11-29 and `GatewayManager` both
+  do. From inside the container it would, by reading, be answered on loopback (the allowlist
+  admits `127.*`; not measured with a session held). No source read asks for a separate machine
+  against that caller; the nearest speak of separated execution environments inside one device
+  and of containers of one sensitivity level per host, and the audit document says how far each
+  goes.
+- **Of the Web API's three authentication methods, IBKR's pages list the gateway alone for an
+  individual account.** "Individual Accounts" appear under the gateway and under neither OAuth
+  form, and "OAuth 2.0 is not available to Individual account structures"; of the gateway, "All
+  API Endpoint calls must be made on the same machine where the Client Portal Gateway was
+  authenticated" (https://www.interactivebrokers.com/docs/web-api/authentication/introduction and
+  the pages beside it; IBKR's other APIs were not read). The same pages describe a restriction,
+  set at IBKR, that can "Block a user from placing trades entirely". Whether an individual
+  account has it is not settled there, and whether it blocks modifying and cancelling is not
+  stated.
+- **An idle gateway is not one without a session, by reading.** By IBKR's FAQ a session "can
+  remain authenticated for up to 24 hours", a brokerage session times out "after approximately 6
+  minutes" without requests, and one that has timed out while "still connected to the IBKR
+  backend" is started again by a call to `/iserver/auth/ssodh/init`. The FAQ does not say who may
+  make that call; that a caller the gateway answers could make it is by reading, not measured. And
+  logging out is not shown to be enough: on 2026-08-05 `POST /logout` could not clear a session
+  that was being kept alive, and a restart could (§ Shell Scripts). For the rule above, "holds no
+  session" is a gateway whose probe answers 401, or a container that is stopped.
+- **A second local listener of the same kind, by reading.** The reader who reviewed this text
+  found it: for a site with a saved login profile, the scraper starts its browser through
+  Crawl4AI's managed mode, and Crawl4AI 0.9.2, read in an installed copy, launches that browser
+  with a remote-debugging port (9222 unless set otherwise). A program that connects to such a
+  port can drive the browser, which here carries the saved login of a subscription site while the
+  scrape runs. Nothing was run to confirm it; which address it listens on, whether a container
+  reaches it, and which versions of Crawl4AI do this are not known. It does not touch the
+  brokerage session. Nothing is changed for it
+  (`docs/audits/gateway-caller-exposure-2026-11-30.md` § 9).
+
+**Not built, as of 2026-11-30, and not designed:** a front door for the gateway that asks every
+request for a secret; the two gates enforced at that front door for order writes; everyday
+sessions under an IBKR user that cannot place orders; a comparison of the gateway's log with this
+package's audit record, which could show a foreign order or session write and not a foreign read;
+a way of deploying that gives the session a machine or an account of its own. That document
+judges each against eight requirements it proposes. The operator has adopted none of it, and
+decided on 2026-11-30 that no fix is built before the guidelines a fix is held to are settled.
+**Also not measured:** what a container is answered when the gateway holds no session; whether
+the gateway's log holds every request and names a caller's address; whether a program running as
+the operator can answer Gate 2's dialog; and anything about the scraper's debugging port.
+
+**How this text was checked.** An independent reader was given the change and the saved sources
+and asked to find what does not hold. It reported thirty points; all are applied above and in the
+audit document, and the corrections were not read a second time.
+
 **Still stale elsewhere in this file.** § Gateway Session and the row "Unauthenticated session on
 cookie failure" in § Security Architecture — Defense in Depth describe the session as resting on
-the cookie. The measurements above say otherwise, and those sentences are not yet corrected.
+the cookie; so does the sentence of § Security Scope and Deployment Model that says the session
+"is read from that user's browser cookie store" (added to this list 2026-11-30). The measurements
+above say otherwise, and those sentences are not yet corrected.
 
 ### Subprocess Injection Analysis
 
@@ -1278,6 +1396,12 @@ contract — fields, redaction, permissions, rotation, correlation, fail-open �
 **What it is not.** Not a SIEM, not an alert (checklist 8.2, 8.3: a single-operator workstation
 has neither); not tamper-evident beyond the file's mode (an operator-owned file, like every
 other under `~/.ibkr_core`). It is the prerequisite for both, and the record a host can ship.
+Nor is it a record of the gateway, or of every request (added 2026-11-30). It holds the tool
+calls this package served and the order and session writes it made. A read or an alert write a
+host makes through `IBKRClient` outside a tool call is not in it, nor a keepalive, nor a request
+another program sends straight to the gateway. Nothing here compares it with the gateway's own
+log; such a comparison could show an order or session write this package did not make, and could
+not show a foreign read (§ Residual risk — Docker bridge-network sibling containers).
 
 ## Secrets Management
 
@@ -1670,6 +1794,7 @@ The following rules are enforced at PR review. Any PR that violates them will be
 
 | Date | Commit | Scope | Outcome |
 |---|---|---|---|
+| 2026-11-30 | `release/2.2.0`, `8d5d14b` | The gateway's callers, read again before any fix, on the operator's word: what kind of weakness the finding of 2026-11-29 is, who it lets in, what the package sees of it, IBKR's own pages on authentication, and whether the guidance has changed. Nothing was run against a gateway and nothing was built: `docs/audits/gateway-caller-exposure-2026-11-30.md` | The gates are enforced in `IBKRClient` and the gateway authenticates nobody (CWE-306, CWE-602). By reading, a program on the machine itself is answered, not only a container. By reading, a caller without the operator's identity could be shut out by a credential, on a condition not yet known; a program running as the operator and aimed at this setup could not, by this package on one account. Of the Web API's three authentication methods IBKR's pages list the gateway alone for an individual account. The two baselines and the MCP Top 10 are unchanged; four sources never read were found. Corrected in passing: a link to the MCP transports specification two revisions old, and a cell that still called the client transcript the audit trail. Noted: `--transport sse` is the transport the specification deprecated and asks implementations to migrate from. Eight requirements and six designs are proposed, none adopted, none built. An independent reader reported thirty points on the text, all applied, and found by reading a second local listener of the same kind: the debugging port of the browser the scraper starts on a saved login profile |
 | 2026-11-29 | — (the operator's running gateway) | Who reaches the gateway's port from another container on the same machine: the package's reachability probe, `GET /tickle` with no cookie, once from the host and seven times from throwaway containers made from the gateway's own image, on Docker Desktop (engine 29.9.3) with a session held; HTTP statuses only. Nothing was built | Answered 200 from the default bridge and from a Docker network of its own, at the gateway container's address and through `host.docker.internal`; the control port and a container with no network got no answer. Only the probe was sent. By reading, such a container can use the gateway's API while a session lives, and its requests pass neither gate. A network of its own for the other container kept nothing out; one for the gateway was not measured, would by reading not close the way in through the host, and is not built. A rule stands in (`--network none`, or no session held). The gateway asks a caller for no credential, and nothing is built in front of it. § Residual risk — Docker bridge-network sibling containers |
 | 2026-11-29 | `release/2.2.0`, `a74034f` | The gateway image scan's 85 findings (15 critical, 70 high, 83 advisory ids), all in library jars IBKR ships inside its gateway zip: each read against its advisory's own words and against the gateway as shipped (the names its class files refer to, its launch script and logging configuration, Vert.x 3.5.0's source). Nothing was run | 56 name a condition this image does not meet; 24 are in code nothing refers to, or in a feature left off; 5 are in code the gateway uses and are an accepted risk. Each accepted id is listed with its reason in `security/trivy-ignores.txt`; the scan fails for a finding that is not listed (seen: run 46343105597) and for a new build of IBKR's zip, and since the same day its failure fails the run. § Supply Chain — the libraries inside IBKR's zip |
 | 2026-11-09 | `release/2.2.0`, F45 step 1 | An enterprise MCP security checklist — 29 items in 8 sections (origin, application security, environment, authentication, communications, action security, secrets, monitoring), each scored 2–4 — answered against this package with the test or file behind each answer: `docs/audits/mcp-security-checklist-2026-11-09.md` | 4 YES, 16 PARTIAL, 2 NO, 7 N/A. No item scored 4 is a NO; the NOs are monitoring (8.1 a dated decision, 8.3). PyPI holds a PEP 740 provenance attestation for 2.1.0 (verified). Deep dive ordered: a redacted per-call record of order and session writes, attestation verification and an SBOM in CI, a gateway image scan, a measured TLS minimum, the gateway's wildcard CORS measured |

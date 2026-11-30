@@ -655,6 +655,16 @@ while `PYTEST_ADDOPTS`, `PYTEST_PLUGINS` or `PYTEST_DISABLE_PLUGIN_AUTOLOAD` is 
 F59, 2026-11-18: before that, a `-k` left in a shell made it print "all four gates green" after 9
 tests of 2,950), and CI sets none of the three (§ 6.7).
 
+**What no job watches (2026-11-30).** Every job above watches code, a dependency or an image.
+None watches the guidance this document and `SECURITY.md` are read against. A read on 2026-11-30
+found four things that had drifted unseen: an OWASP cheat sheet on MCP security, nine months old
+and never read; a link to the MCP transports specification two revisions back; a transport the
+specification has deprecated, still offered as `--transport sse`; and the OpenSSF baseline for
+open-source projects, never read. A design for a watch is proposed and not built: a list of
+sources with the fingerprint of each as last read, a weekly job that goes red when one changes or
+cannot be read, and a release that waits for it
+(`docs/audits/gateway-caller-exposure-2026-11-30.md` § 8).
+
 ---
 
 **Publishing (added 2.0.1).** `.github/workflows/publish.yml` is the one workflow that holds a
@@ -717,6 +727,7 @@ Dated, so a future reader can tell a decision from a default.
 | 2026-11-18 | No test of the suite is collected, and the pre-push hook runs no gate, while `PYTEST_ADDOPTS`, `PYTEST_PLUGINS` or `PYTEST_DISABLE_PLUGIN_AUTOLOAD` is set: `tests/__init__.py` refuses, the root conftest's `pytest_configure` refuses a second session, and the pre-push hook refuses in shell (register F59) | The operator asked for the cause to go rather than for each child to be given a filtered environment ("can we avoid having PYTEST_ADDOPTS in the first place"). A filter protects the one child it is written for; nothing protected a run typed by hand, or the hook, which printed "all four gates green" after 9 tests. A refusal in the conftest alone cannot see `--noconftest`, which switches off every guard of § 6.7, so the first layer is the package, which pytest imports for every module whatever else loads; it leaves `sys.modules` before refusing because importlib mode keeps a package that raised. The hook's check is in shell, where no pytest option reaches. Measured in scratch clones before it was built, every case and every import mode | pytest documents another variable that changes what a run checks: it goes in the package's list, the hook's and the test's together. The suite needs an option from the environment: none does |
 | 2026-11-29 | The image scan's findings in IBKR's jars are accepted one by one, by id and with a reason (`security/trivy-ignores.txt`); the scan stops for a finding that is not listed and for a new build of IBKR's zip (`security/gateway-zip.sha256`); no entry expires by date; the job blocks in two stages, the second taken the same day | All 85 findings are in jars IBKR ships and has not rebuilt since 2023-04-24, so the job had been red on every run and could report nothing. Leaving that folder out of the scan was considered and rejected by the operator once the standards were read ("avoiding the folder was not a good call"): NIST SP 800-218 asks that each vulnerability be analysed and its risk response recorded, OWASP that an ignore cover only the CVE, and the package's own baseline that new CVEs be monitored, which a folder left out would hide. An expiry date was rejected as arbitrary: no source names a number of days that fits, and a new advisory or a new build is what changes an answer, so those two stop the job (25 of the 83 advisories were published after IBKR's build date) | IBKR publishes a new gateway build: every entry is placed again. A finding of group C turns out to be reachable from outside this machine, or is listed by CISA as exploited. The listener stops being TLS |
 | 2026-11-29 | The gateway is not moved to a Docker network of its own. A rule for the operator's containers stands in, and it is a rule, not a control: a container that needs no network runs with `--network none`; one that needs the network runs only while the gateway holds no session | Measured that day on Docker Desktop (engine 29.9.3) with a session held, with the reachability probe and no cookie: a container is answered from the default bridge and from a network of its own, at the gateway container's address and through `host.docker.internal`; a container with no network is not. So a network of its own for the other container keeps nothing out. For the gateway it was not measured; by reading it would not close the way in through the host, which enters by the published port and not by the gateway's network, and the port has to be published. Docker's page says of a port published on the localhost address that "only the Docker host can access" it; that did not keep a container out here, and why is not established. The OWASP MCP guide asks a local MCP server on HTTP for "explicit authorization/authentication" (the MCP security best practices give an authorization token as an example); the gateway is IBKR's and its shipped settings name nothing that identifies a caller | Something that lets the gateway tell its callers apart is designed, in front of it or by IBKR. The gateway on its own network is measured and found to close a way in. Docker Desktop stops giving a container a way to the host's published ports. The package is run on Docker Engine on Linux, which was not measured |
+| 2026-11-30 | No fix for the gateway's missing authentication of its callers is built before the requirements a fix is held to are settled. The operator: "Before juming on an easy fix and patch, let's reflect and research carefully on security guidelines we should use" | The operator's words are the reason. The read that followed them proposes this: the gates are enforced in `IBKRClient` and the gateway, the last program before IBKR, repeats neither (CWE-306, CWE-602; ASVS 8.3.1), and an address is not by itself a credential (CWE-291; NIST SP 800-207, by analogy), so a measure that only narrows who can reach the port would not close the finding alone, though the sources still count such measures as a useful part. The read proposes eight requirements and judges six designs against them; none is adopted and none is built (`docs/audits/gateway-caller-exposure-2026-11-30.md` §§ 6–7) | The operator adopts requirements and a design. IBKR opens OAuth to individual accounts, which would remove the port, or lets the gateway ask a caller for a credential. A request the package did not send is seen in the gateway's log |
 
 ---
 
@@ -737,6 +748,32 @@ Dated, so a future reader can tell a decision from a default.
   or no session held. Nothing that would let the gateway tell its callers apart is built. This
   line said "accepted while no other container shares the host" until 2026-11-29; nothing checks
   that condition.
+- **By reading, the same holds for a program on the machine itself, and the package does not
+  see either caller (2026-11-30).** The first row of that measurement is the host, with no
+  cookie: one request, typed by the operator. A program running as the operator needs no
+  container, and the rule above does not speak of it. Nothing here lists another container or
+  reads who called the gateway: `read_login_events` reads the gateway's log for the lines of a
+  login only, and the audit record holds the tool calls served and the order and session writes
+  made, not every request sent. By reading, a caller without the operator's identity could be
+  shut out by a credential, provided the gateway's own listener can be confined to its
+  container's loopback, which is not known; a program running as the operator and aimed at this
+  setup could not be shut out by this package on one account, which is the line this section
+  draws below for the SSE token. No design is adopted, and by the operator's decision of that day
+  none is built before the guidelines are settled (§ 8;
+  `docs/audits/gateway-caller-exposure-2026-11-30.md`).
+- **By reading, the scraper's profiled browser opens a debugging port (2026-11-30).** For a site
+  with a saved login profile `local_browser._browser_config` asks Crawl4AI for its managed
+  browser, and Crawl4AI 0.9.2, read in an installed copy, launches it with
+  `--remote-debugging-port` (9222 unless set). A program that connects to such a port can drive
+  that browser while the scrape runs. Not run, not measured, and nothing is changed for it; it
+  was found by the independent reader of the document above (its § 9).
+- **Nothing watches the guidance (2026-11-30).** § 7's jobs watch code, dependencies and the
+  image. A changed baseline, a new revision of the MCP specification or a new OWASP publication
+  reaches this repository only when someone looks. A watch is proposed, not built (§ 7).
+- **`--transport sse` is the HTTP+SSE transport the MCP specification deprecated** (in protocol
+  version `2025-03-26`; noted here 2026-11-30). The specification says existing implementations
+  "**SHOULD** migrate to" Streamable HTTP. That is not done and no replacement is decided. Its
+  controls are unchanged and it is off by default (`SECURITY.md` § MCP Transports).
 - **In-memory secrets.** `Config` holds the Flex token and the Firecrawl key as `SecretStr`;
   the session cookie and the SSE token are plain strings, and each secret is a plain string at
   the one place that sends it. **Secrets at rest are in the OS keychain** since 2026-11-09
@@ -857,6 +894,7 @@ it — a host's own name needs `--names`. Invariant 12's structural test refuses
 - The audit that produced this document, with probe evidence: `docs/audits/security-architecture-audit-2026-09-13.md`
 - The external baseline (OWASP MCP guide v1.0), mapped section by section: `docs/audits/owasp-mcp-guide-applicability-2026-09-14.md`
 - The operator's MCP security checklist (29 items, eight sections), answered item by item, with the checklist's own text in full in its appendix (added 2026-11-11): `docs/audits/mcp-security-checklist-2026-11-09.md`
+- The gateway's callers, read against the catalogued weaknesses, OWASP, NIST and IBKR's own pages, with the requirements and designs proposed and the sources never read (2026-11-30): `docs/audits/gateway-caller-exposure-2026-11-30.md`
 - Earlier security audits: `docs/audits/security-audit-2026-07-11.md` and predecessors
 - Order flow examples: `docs/order-management-examples.md`
 - Web scraper boundaries: `docs/web-scraper-reference.md`, `docs/web-scraping-methodology.md`

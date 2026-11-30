@@ -512,3 +512,46 @@ The row's verdict is left as written. For the gateway, its reason no longer supp
 leaves open, the rule that stands in for a control, and what is not built are in `SECURITY.md`
 § Residual risk — Docker bridge-network sibling containers, and in the decision log of
 `docs/security-architecture.md` (§ 8, 2026-11-29).
+
+## Addendum 2026-11-30 — the sources checked again; §7's audit-log answer; the transports link
+
+An addition, dated; the rows above are left as written on 2026-09-14.
+
+**The sources, checked again** (`gateway-caller-exposure-2026-11-30.md` § 4, which says how). The
+guide's page still shows February 16, 2026, the same download link and the same stamp; the PDF,
+where the version is printed, was not fetched again. The MCP security best practices page is
+still served as the `2026-07-28` revision; against the copy archived here it has two sentences
+more, on Dynamic Client Registration being deprecated, and "MCP servers intending" has become
+"MCP server developers intending". Neither touches a row above.
+
+**The transports specification.** The table of sources above cites it at `2025-06-18`. The
+current revision is `2026-07-28`, where the three rules this document relies on (Origin
+validation MUST; loopback bind and authentication SHOULD) stand on the page for the Streamable
+HTTP transport, and are stated for that transport. The same revision lists the HTTP+SSE transport
+as deprecated since `2025-03-26` and says existing implementations "SHOULD migrate to" Streamable
+HTTP. HTTP+SSE is the transport behind `--transport sse`. §1's rows on local HTTP were answered
+for it and their answers stand: the controls are the same. Nothing in this document, written on
+2026-09-14 when the `2026-07-28` best-practices page was already the one read, mentions that the
+transport is deprecated; the migration is not done and no replacement is decided.
+
+**§7's answer on audit logs.** The row *Audit logs of every tool invocation with parameters* is
+NO-D: "The MCP client's transcript is the operator's audit trail", with no per-call log added.
+The package has kept its own audit record since 2026-11-09
+(`SECURITY.md` § Audit Record; the checklist document's follow-up of that day). The summary row
+in `SECURITY.md` § External Baselines went on quoting the old answer until 2026-11-30.
+
+**Sources this document did not have.** OWASP's *MCP Security Cheat Sheet* (Cheat Sheet Series)
+was first published on 2026-03-02, six months before this document, and was not found then; it
+has changed nine times since. OWASP's *A Practical Guide for Securely Using Third-Party MCP
+Servers* (v1.0, October 2025) is older still. OWASP's *Securing Agentic Applications V2* is of
+October 2026. None is mapped here. They are read on one issue in the document named above.
+
+**§1's row on local HTTP, once more.** The addendum of 2026-11-29 said the row did not ask its
+question of the gateway. The read of 2026-11-30 puts the answer in the catalogue's terms: the
+gateway is a case of CWE-306, and because the two gates are enforced in `IBKRClient` and not
+repeated by the gateway, of CWE-602, a server that relies on the client for a protection meant
+to protect the server. The guide's § 4 row on human-in-the-loop for high-risk actions is answered
+YES above, with the note "stronger — the checkpoint is out-of-band and server-side". There
+"server-side" means this package as against an MCP client. The answer holds for a caller that
+goes through this package; by reading, a caller that goes straight to the gateway meets no
+checkpoint.

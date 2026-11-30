@@ -1384,6 +1384,89 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices ,
     https://owasp.org/www-project-mcp-top-10/ ,
     https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-190.pdf
+- **The gateway asks its callers for no credential: read again before any fix, and it is wider
+  than a container (2026-11-30; documents only; nothing installed changes).** The entry above
+  records the measurement. The operator asked for the issue to be read against OWASP and the MCP
+  guidance once more, and then that nothing be patched before the guidelines a fix is held to are
+  settled. The read is a new dated document, `docs/audits/gateway-caller-exposure-2026-11-30.md`.
+  Nothing was run against a gateway for it, and nothing is built.
+  - **What it finds.** The weakness is more than one of networks. The two gates are enforced in
+    `IBKRClient`, and the gateway, the last program before IBKR, authenticates nobody: CWE-306,
+    and CWE-602, a server that relies on the client for a protection meant to protect the
+    server. By reading, a program on the machine itself is answered too, not only a container:
+    the first row of the measurement is the host with no cookie, one request typed by the
+    operator. The package does not see such a caller: it lists no other container, reads the
+    gateway's log for the lines of a login only, and its audit record holds the tool calls it
+    served and the order and session writes it made, not every request.
+  - **Who could be shut out, by reading; nothing is built.** A caller without the operator's
+    identity, by a credential it cannot obtain, provided the gateway's own listener can be
+    confined to its container's loopback, which is not known. A program running as the operator
+    that merely finds the port could be held to what the SSE server already asks: a secret to
+    find. A program running as the operator and aimed at this setup could not be shut out by
+    this package on one account, and the documents say why.
+  - **IBKR.** Of the Web API's three authentication methods, its pages list the gateway alone
+    for an individual account ("OAuth 2.0 is not available to Individual account structures").
+    IBKR's other APIs were not read. The same pages describe a restriction set at IBKR that
+    blocks a user from placing orders; whether an individual account has it is not settled
+    there, and whether it blocks modifying and cancelling is not stated.
+  - **The guidance.** The package's two baselines and the OWASP MCP Top 10 are unchanged; the
+    other standards it cites were not checked. Four sources it has never been read against were
+    found: OWASP's *MCP Security Cheat Sheet*, *Securing Agentic Applications V2* and *A
+    Practical Guide for Securely Using Third-Party MCP Servers*, and the OpenSSF baseline for
+    open-source projects. They are read on this issue only. Nothing in the repository watches
+    such sources for a change; a watch is proposed and not built.
+  - **Found by the reader who reviewed the text, by reading and not run:** a second local
+    listener of the same kind. For a site with a saved login profile the scraper starts its
+    browser through Crawl4AI's managed mode, and Crawl4AI 0.9.2 launches that browser with a
+    remote-debugging port (9222 unless set). It concerns the web tools' saved logins, not the
+    brokerage session. Recorded in the audit document's § 9 and in the architecture's known
+    limits; nothing is changed for it.
+  - **Corrected in passing.** `SECURITY.md` and `docs/external-docs-reference.md` cited the MCP
+    transports specification at `2025-06-18`, two revisions back; they cite the current page,
+    whose three rules are the same. A cell of `SECURITY.md` § External Baselines still called the
+    client transcript the audit trail, three weeks after the package began keeping its own
+    record.
+  - **Noted, not changed.** `--transport sse` is the HTTP+SSE transport, which the MCP
+    specification lists as deprecated since protocol version `2025-03-26`, saying existing
+    implementations "SHOULD migrate to" Streamable HTTP. That is not done and no replacement is
+    decided. Its controls are unchanged and it is off by default.
+  - **Not built, and not adopted.** The document proposes eight requirements for a fix and
+    judges six designs against them: a front door for the gateway that asks every request for a
+    secret; the gates enforced at that front door; sessions under an IBKR user that cannot
+    trade; a comparison of the gateway's log with the package's own record; a separate machine
+    or account for the session; and doing without the gateway, which IBKR's pages do not list
+    for an individual account. By that read a narrower address list or another Docker network
+    would not close the finding alone, since an address is not by itself a credential
+    (CWE-291; NIST SP 800-207, by analogy); the sources still count such measures as a useful
+    part.
+  - **Checked before it was offered for a commit.** An independent reader was given the change
+    and the saved sources and asked to find what does not hold. It reported thirty points:
+    inferences written as facts ("can be shut out completely", "the audit record holds what
+    this package sent"), a regulation quoted short of the words that limit it, three sources
+    said to ask for more than they do, and the second listener above. All are applied; the
+    corrections were not read a second time.
+  - **Documents:** the new audit document; `SECURITY.md` (§ External Baselines, the paragraph
+    under § Two-Gate System, § MCP Transports, § Residual risk — Docker bridge-network sibling
+    containers, § Audit Record, the audit history); `docs/security-architecture.md` (§ 7, a
+    decision-log row, four lines of § 9, § 11); a dated addendum in
+    `docs/audits/owasp-mcp-guide-applicability-2026-09-14.md` and a dated follow-up in
+    `docs/audits/mcp-security-checklist-2026-11-09.md`, whose rows are left as written;
+    `docs/external-docs-reference.md`; the catalog row in `docs/README.md`; a paragraph in
+    `CLAUDE.md` saying what "There is no bypass" covers; 32 retrievals in
+    `docs/audits/audit-evidence/scrapes/manifest.json`.
+  - **Not corrected here:** the README's two sentences on the gates and on the gateway's binding,
+    and the sentences of `SECURITY.md` that still rest the session on the cookie, which that file
+    lists.
+  - Sources: https://cwe.mitre.org/data/definitions/306.html ,
+    https://cwe.mitre.org/data/definitions/602.html ,
+    https://github.com/OWASP/ASVS/tree/master/5.0/en ,
+    https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-207.pdf ,
+    https://pages.nist.gov/800-63-4/sp800-63b.html ,
+    https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html ,
+    https://genai.owasp.org/resource/securing-agentic-applications-v2/ ,
+    https://baseline.openssf.org/versions/2026-08-28 ,
+    https://modelcontextprotocol.io/specification/2026-07-28/deprecated ,
+    https://www.interactivebrokers.com/docs/web-api/authentication/introduction
 - **A gated write's own request is sent once (feedback A8 from the ClaudIA side, 2026-11-25;
   the operator, 2026-11-28: "yes agree to the fix, it is safer as well").** After one Touch ID
   and one dialog, every gated write's POST and the cancel's DELETE went through `with_retry`,

@@ -441,6 +441,14 @@ Basic object setup used throughout the codebase (`Config`, `IBKRClient`, `GDrive
 
 **ALL order write operations require two sequential human validations. There is no bypass.**
 
+**What that sentence covers (added 2026-11-30).** Order writes made through this library. The
+gates are in `IBKRClient`; the gateway, IBKR's program, asks a caller for no credential. Measured
+on 2026-11-29: the gateway answers a container's reachability probe that carries no cookie. By
+reading, a program that sends an order request straight to the gateway's port meets neither
+gate. Not closed: `SECURITY.md` § Residual risk — Docker bridge-network sibling containers, and
+`docs/audits/gateway-caller-exposure-2026-11-30.md`. It changes none of the rules below, which
+are about this library's own code.
+
 Every call to `place_order`, `modify_order`, `cancel_order`, `reply_order`,
 `place_bracket_and_confirm` or `attach_order_and_confirm` must pass both gates — in order —
 before **any order-write request** reaches IBKR. Those six are the whole **public** set.

@@ -180,6 +180,21 @@ three gain a line:
 | 3.3 Dev, test and prod strictly separated | PARTIAL, unchanged | "One machine is both" reaches further than the test suite: a container that installs third-party packages on this machine is a lower environment within reach of the live session. The same rule is what separates them, in time and not by a boundary |
 | 3.4 Binds only to the minimal interface | YES, unchanged | The answer is about the publish, and the publish is as stated: on the host, loopback only. What the measurement adds is what that is worth: it did not keep out a container that has a network, and the gateway's own listener answered at the container's address as well |
 
+## Follow-up 2026-11-30 — four items, read against a caller that goes around the package
+
+An addition; the tables above are left as written. The exposure measured on 2026-11-29 was read
+again on 2026-11-30 before any fix (`docs/audits/gateway-caller-exposure-2026-11-30.md`): by
+reading, it is not only a container that reaches the gateway but a program on the machine itself,
+and the weakness is that the gates are enforced in `IBKRClient` while the gateway authenticates
+nobody. Three answers are unchanged and gain a line; one is narrowed:
+
+| Item | Answer | Added |
+|---|---|---|
+| 5.3 CSRF protections on HTTP/SSE transports | YES, unchanged | The item's own wording names "HTTP/SSE and Streamable HTTP". The transport behind `--transport sse` is the first of the two, which the MCP specification has deprecated since protocol version `2025-03-26`, saying existing implementations "SHOULD migrate to" the second. The controls the answer describes are unchanged; the migration is not done and no replacement is decided |
+| 6.2 Critical actions behind non-bypassable human-in-the-loop confirmation | **YES for every order write made through this package; not for a caller that goes around it** | The first pass answered YES, and that holds for what its test drives. The confirmation is "inside the client method", and by reading a program that sends its request straight to the gateway meets none: the gateway cannot tell whether a gate ran. The item's word is "non-bypassable", and for that caller the answer is not YES. Not closed; no design is adopted |
+| 8.1 Every action logged | YES since the same day's follow-up, unchanged | The record holds every tool call and every order or session write this package made, which is what the item asks. It does not hold every request the package sends, and a request another program sends to the gateway is in no record the package reads. The gateway keeps a log of its own, of which the package reads the lines of a login; nothing compares the two |
+| 8.3 Real-time alerting on anomalies | NO, unchanged | An order or session write at the gateway that this package did not make is the anomaly this deployment would most want surfaced, and nothing surfaces it. The answer already says nothing alerts; this names what an alert would be for |
+
 ## Appendix (added 2026-11-11) — the checklist as shared, in full
 
 An addition, on the operator's word of 2026-11-11: the checklist's text may live in this
