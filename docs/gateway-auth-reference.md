@@ -124,7 +124,8 @@ a day. `-f` because the container still uses the image: Docker refuses without i
 container or not ("must be forced", measured 2026-11-07 on a throwaway image), and with it removes
 only the tag. The next `start()` then finds no image under the tag: it removes the container,
 builds the image and runs a new one. The old image stays on disk, untagged, until it is removed
-(`docker image prune`).
+(`docker image prune`). A rebuild does not fetch a newer gateway either: see
+[What IBKR ships in the gateway zip](#what-ibkr-ships-in-the-gateway-zip).
 
 ---
 
@@ -442,3 +443,51 @@ the 2026-08 documentation move; the link-repointing pass updated the citation UR
 re-reading the page behind it, so the wrong value survived with a correct-looking source
 beside it. Re-read and diffed row by row 2026-09-16: 25 of 26 rows agreed, that one did not.
 Source: https://www.interactivebrokers.com/docs/web-api/v1/pacing-limitations
+
+---
+
+## What IBKR ships in the gateway zip
+
+**A rebuild fetches nothing newer.** The image downloads IBKR's zip as IBKR publishes it
+(`Dockerfile`), and IBKR has published no build since 24 April 2023. Read on 2026-11-29 from its
+download server's `Last-Modified` header:
+
+| Download | `Last-Modified` | Bytes |
+|---|---|---|
+| `clientportal.gw.zip` (standard, the one the image uses) | Mon, 24 Apr 2023 19:44:58 GMT | 10,542,956 |
+| `clientportal.beta.gw.zip` (beta) | Mon, 24 Apr 2023 19:17:28 GMT | 10,542,936 |
+
+```bash
+curl -sI https://download2.interactivebrokers.com/portal/clientportal.gw.zip
+```
+
+A made-up file name on the same server answers 404, so a 200 with that header is the file's own.
+
+**The beta is the same build.** Both zips hold the same 48 entries, and 47 of them are identical
+by the zip's own checksum of each entry. The one that differs is IBKR's own gateway jar, by two
+bytes. Switching the download changes no library.
+
+**What is inside is older than the zip.** Dated by the newest file inside each jar:
+
+| Jars | Version | Newest file inside |
+|---|---|---|
+| netty (15 jars) | 4.1.15.Final | August 2017 |
+| netty-tcnative-boringssl-static | 2.0.6.Final | August 2017 |
+| Vert.x core and web | 3.5.0 | October 2017 |
+| Jackson databind, core, annotations | 2.9.9.3, 2.9.9, 2.9.8 | August 2019, May 2019, December 2018 |
+| SnakeYAML | 1.17 | February 2016 |
+| logback classic and core, slf4j-api | 1.2.11, 1.7.36 | March 2022, February 2022 |
+| commons-cli, commons-lang | 1.2, 2.6 | March 2009, January 2011 |
+
+Those are the 27 third-party jars. IBKR's own code is small beside them: 25 classes in the
+gateway's jar (`dist/ibgroup.web.core.iblink.router.clientportal.gw.jar`, April 2023) and five in
+an authentication library (May 2021), with no third-party library bundled into either.
+
+**What follows.** The gateway's HTTP server and client, its JSON and its YAML are those libraries
+at those versions, and nothing this package builds changes them: its `Dockerfile` replaces one
+configuration file and adds two scripts. A known vulnerability in one of those jars stays in the
+image until IBKR publishes a new gateway, and no rebuild removes it. That is why the image scan
+in CI (`docs/security-architecture.md` § 7) reports the same findings on every run.
+
+Measured by listing and reading the two zips, never by running them. IBKR may publish a build at
+any time: read the header again before relying on the date.

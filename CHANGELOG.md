@@ -32,6 +32,16 @@ audit record for every session write; then the documents. The entries live in th
 below. The consumer's half — importing the owner, deleting its own copies — waits for the pin.
 
 ### Added
+- **`docs/gateway-auth-reference.md` says what IBKR ships in the gateway zip (2026-11-29;
+  documentation only, nothing installed changes).** New § "What IBKR ships in the gateway zip".
+  IBKR has published no gateway build since 24 April 2023: its download server's `Last-Modified`
+  for the standard zip, read 2026-11-29, with a made-up file name answering 404 as the control.
+  The beta download is the same build, 47 of its 48 entries identical by checksum. And the 27
+  third-party jars inside are older still: netty 4.1.15 and Vert.x 3.5.0 from 2017, Jackson 2.9.9
+  from 2019, SnakeYAML 1.17 from 2016. So a rebuild of the image fetches nothing newer, and a
+  known vulnerability in one of those jars stays until IBKR publishes a new gateway. Measured by
+  listing and reading the two zips, never by running them. The paragraph "A rebuild is not
+  automatic" now points at the new section.
 - **`scripts/check_env_drift.py` — is this environment what a fresh install would give?
   (2026-11-12, development tooling; nothing in the installed package changes.)**
   - **Why:** the base dependencies float on purpose and CI resolves them fresh, while a `.venv`
