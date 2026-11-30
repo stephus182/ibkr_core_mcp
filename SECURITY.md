@@ -125,6 +125,26 @@ Source Project Security Baseline* (v2026.08.28). That document reads them on one
 gateway's callers. Whether any becomes a source the package is read against as a whole is not
 decided. Nothing in the repository watches these sources for a change: § 8 of that document.
 
+**Then read against the whole package, the same day**
+(`docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`): the cheat sheet's twelve
+practices, bullet by bullet, and the security requirements of the MCP specification at its
+current revision, `2026-07-28`. Reading the cheat sheet does not make it a baseline of this
+package: that is still undecided. Of its 69 bullets, 32 do not apply here, most of them because
+they are asked of the program that uses a server and not of a server; of the other 37, 10 are
+held, 19 in part, and 8 are not. Of 16 lines selected from the specification, 6 are held, 2 in
+part, 5 are not, and 3 do not apply. Twenty-five gaps in all, each listed once in that document
+with whose it is. Two bear directly on an order, and both rest on IBKR's gateway and on the
+login it serves. Four were in no document before: when a tool needs Google Drive and finds no
+usable token, the package runs Google's interactive sign-in from inside the server, which by its
+source prints to standard output (into the protocol stream, in stdio mode), opens a browser and
+a local listener; the stock server discards the package's own log records, a fired price alert
+and a failed audit write among them; the tool schemas admit an argument they do not declare
+(measured); and the server speaks protocol revision `2025-11-25` at most. One was on record only
+as a commit message: the Google Drive grant is the whole Drive, widened from `drive.file` on
+2026-06-23 because that scope "couldn't see user folders", while the audit of 2026-05-26 still
+records the narrow scope as a pass. Nothing is changed for any of them in this commit: the
+operator asked for the full assessment before any plan of fixes.
+
 ---
 
 ## Order Execution Security — Two-Gate System
@@ -1794,6 +1814,7 @@ The following rules are enforced at PR review. Any PR that violates them will be
 
 | Date | Commit | Scope | Outcome |
 |---|---|---|---|
+| 2026-11-30 | `release/2.2.0`, `d9ad00a` | OWASP's *MCP Security Cheat Sheet* (twelve practices, 69 bullets) and the security requirements of the MCP specification at its current revision, `2026-07-28`, read against the whole package for the first time, on the operator's word that a full assessment comes before any plan of fixes. One point measured in-process (the tool schemas); nothing run against a server or a gateway; nothing built: `docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md` | Cheat sheet: 10 YES, 19 PARTIAL, 8 NO, 32 not applicable. Specification, 16 lines selected: 6 YES, 2 PARTIAL, 5 NO, 3 not applicable. Twenty-five gaps listed once; two bear directly on an order and both rest on IBKR. In no document before: a tool's path can run Google's interactive sign-in, which prints to standard output and opens a browser; the stock server discards the package's log records; the tool schemas are not strict (measured); the server is what the specification calls a legacy one, at revision `2025-11-25` at most. On record only as a commit message: why the Drive grant is the whole Drive. An independent reader reported twenty-eight points on the first text, all of which held and are applied. Nothing changed for any gap |
 | 2026-11-30 | `release/2.2.0`, `8d5d14b` | The gateway's callers, read again before any fix, on the operator's word: what kind of weakness the finding of 2026-11-29 is, who it lets in, what the package sees of it, IBKR's own pages on authentication, and whether the guidance has changed. Nothing was run against a gateway and nothing was built: `docs/audits/gateway-caller-exposure-2026-11-30.md` | The gates are enforced in `IBKRClient` and the gateway authenticates nobody (CWE-306, CWE-602). By reading, a program on the machine itself is answered, not only a container. By reading, a caller without the operator's identity could be shut out by a credential, on a condition not yet known; a program running as the operator and aimed at this setup could not, by this package on one account. Of the Web API's three authentication methods IBKR's pages list the gateway alone for an individual account. The two baselines and the MCP Top 10 are unchanged; four sources never read were found. Corrected in passing: a link to the MCP transports specification two revisions old, and a cell that still called the client transcript the audit trail. Noted: `--transport sse` is the transport the specification deprecated and asks implementations to migrate from. Eight requirements and six designs are proposed, none adopted, none built. An independent reader reported thirty points on the text, all applied, and found by reading a second local listener of the same kind: the debugging port of the browser the scraper starts on a saved login profile |
 | 2026-11-29 | — (the operator's running gateway) | Who reaches the gateway's port from another container on the same machine: the package's reachability probe, `GET /tickle` with no cookie, once from the host and seven times from throwaway containers made from the gateway's own image, on Docker Desktop (engine 29.9.3) with a session held; HTTP statuses only. Nothing was built | Answered 200 from the default bridge and from a Docker network of its own, at the gateway container's address and through `host.docker.internal`; the control port and a container with no network got no answer. Only the probe was sent. By reading, such a container can use the gateway's API while a session lives, and its requests pass neither gate. A network of its own for the other container kept nothing out; one for the gateway was not measured, would by reading not close the way in through the host, and is not built. A rule stands in (`--network none`, or no session held). The gateway asks a caller for no credential, and nothing is built in front of it. § Residual risk — Docker bridge-network sibling containers |
 | 2026-11-29 | `release/2.2.0`, `a74034f` | The gateway image scan's 85 findings (15 critical, 70 high, 83 advisory ids), all in library jars IBKR ships inside its gateway zip: each read against its advisory's own words and against the gateway as shipped (the names its class files refer to, its launch script and logging configuration, Vert.x 3.5.0's source). Nothing was run | 56 name a condition this image does not meet; 24 are in code nothing refers to, or in a feature left off; 5 are in code the gateway uses and are an accepted risk. Each accepted id is listed with its reason in `security/trivy-ignores.txt`; the scan fails for a finding that is not listed (seen: run 46343105597) and for a new build of IBKR's zip, and since the same day its failure fails the run. § Supply Chain — the libraries inside IBKR's zip |

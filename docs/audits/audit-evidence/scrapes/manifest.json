@@ -630,5 +630,93 @@
     "status": "ok",
     "bytes": 115451,
     "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. NIST SP 800-218 (SSDF), the copy of 2026-11-29: PO.1 and PO.1.1, RV.1.1. Not committed; sha256 8b061904b94771a037da4debafb5a67e2b344d84e9cd17fbd8a8286f96ba594b."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/index",
+    "retrieved_at": "2026-11-30T21:45:17Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 6212,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. The specification's index: its key principles on consent, privacy and tool safety. The page's .md form. Not committed; sha256 3367805038b443c1d2100d683eebe7d582c9cdf3354b4b53cb9e6f11b64dbbb6."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/server/tools",
+    "retrieved_at": "2026-11-30T21:45:19Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 25089,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. Tools: the four things a server MUST do, and the human in the loop. The page's .md form. Not committed; sha256 e4fcffe263254cb7cc6b95854436091a541e77ea88cd53431ab26f9e2429f9b7."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/server/resources",
+    "retrieved_at": "2026-11-30T21:45:19Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 14729,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. Resources: the security considerations. The page's .md form. Not committed; sha256 94844c5515ec78d9a101e73a7a83d013c48c46dde6e88d2c9500835fa4bf69f7."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio",
+    "retrieved_at": "2026-11-30T21:45:18Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 7769,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. stdio: what a server may write to standard output. The page's .md form. Not committed; sha256 1ac628f38df3e4660064374cfa3e1a45760382dbc43f2882c0c18e3d808f7b75."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization",
+    "retrieved_at": "2026-11-30T21:45:18Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 26106,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. Authorization: optional, and not for stdio. The page's .md form. Not committed; sha256 aaa76e15c4955b3836db7739d6d3176439194a44fe2c36bbacbcb78c3ce2033e."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning",
+    "retrieved_at": "2026-11-30T21:45:17Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 9507,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. Versioning: legacy and modern servers, and the compatibility table. The page's .md form. Not committed; sha256 db86ee144346aa9c6141d08a423000f4cddc40659b7255754bbfb1e436877010."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/changelog",
+    "retrieved_at": "2026-11-30T21:45:20Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 12546,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. The changelog of revision 2026-07-28: the major changes and what is deprecated. The page's .md form. Not committed; sha256 fd286a50738078eb7d8a815b13a547eaa430e4abb517d3989bb25983466da37a."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/basic",
+    "retrieved_at": "2026-11-30T21:45:17Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 25380,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. The base protocol: the rule on `$ref` in schemas. The page's .md form. Not committed; sha256 6decb4289e571657d07f0adc44871c7ac6fb90637059ee567b433bdebfcfadfb."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http",
+    "retrieved_at": "2026-11-30T21:45:18Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 31362,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. Streamable HTTP: the three security rules, and the HTTP+SSE transport as deprecated. The page's .md form. Not committed; sha256 30ca2d07f890ed66bede3cf6703af5169fe3fa86fb8e06c602c001bd743ce798."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/logging",
+    "retrieved_at": "2026-11-30T21:45:19Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 4633,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. Logging: deprecated as of this revision. The page's .md form. Not committed; sha256 1ffe0721dce18dc5b318b8f95bd12cb102e2c15bac6e99612ea2b51789e1a009."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/deprecated",
+    "retrieved_at": "2026-11-30T21:45:20Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 3952,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. The registry of deprecated features. The page's .md form. Not committed; sha256 6794ad847ab03628d8a800d53c5e325dc7dab3307750806d987cc2301f4ad1fa."
   }
 ]

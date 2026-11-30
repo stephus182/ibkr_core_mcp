@@ -728,6 +728,7 @@ Dated, so a future reader can tell a decision from a default.
 | 2026-11-29 | The image scan's findings in IBKR's jars are accepted one by one, by id and with a reason (`security/trivy-ignores.txt`); the scan stops for a finding that is not listed and for a new build of IBKR's zip (`security/gateway-zip.sha256`); no entry expires by date; the job blocks in two stages, the second taken the same day | All 85 findings are in jars IBKR ships and has not rebuilt since 2023-04-24, so the job had been red on every run and could report nothing. Leaving that folder out of the scan was considered and rejected by the operator once the standards were read ("avoiding the folder was not a good call"): NIST SP 800-218 asks that each vulnerability be analysed and its risk response recorded, OWASP that an ignore cover only the CVE, and the package's own baseline that new CVEs be monitored, which a folder left out would hide. An expiry date was rejected as arbitrary: no source names a number of days that fits, and a new advisory or a new build is what changes an answer, so those two stop the job (25 of the 83 advisories were published after IBKR's build date) | IBKR publishes a new gateway build: every entry is placed again. A finding of group C turns out to be reachable from outside this machine, or is listed by CISA as exploited. The listener stops being TLS |
 | 2026-11-29 | The gateway is not moved to a Docker network of its own. A rule for the operator's containers stands in, and it is a rule, not a control: a container that needs no network runs with `--network none`; one that needs the network runs only while the gateway holds no session | Measured that day on Docker Desktop (engine 29.9.3) with a session held, with the reachability probe and no cookie: a container is answered from the default bridge and from a network of its own, at the gateway container's address and through `host.docker.internal`; a container with no network is not. So a network of its own for the other container keeps nothing out. For the gateway it was not measured; by reading it would not close the way in through the host, which enters by the published port and not by the gateway's network, and the port has to be published. Docker's page says of a port published on the localhost address that "only the Docker host can access" it; that did not keep a container out here, and why is not established. The OWASP MCP guide asks a local MCP server on HTTP for "explicit authorization/authentication" (the MCP security best practices give an authorization token as an example); the gateway is IBKR's and its shipped settings name nothing that identifies a caller | Something that lets the gateway tell its callers apart is designed, in front of it or by IBKR. The gateway on its own network is measured and found to close a way in. Docker Desktop stops giving a container a way to the host's published ports. The package is run on Docker Engine on Linux, which was not measured |
 | 2026-11-30 | No fix for the gateway's missing authentication of its callers is built before the requirements a fix is held to are settled. The operator: "Before juming on an easy fix and patch, let's reflect and research carefully on security guidelines we should use" | The operator's words are the reason. The read that followed them proposes this: the gates are enforced in `IBKRClient` and the gateway, the last program before IBKR, repeats neither (CWE-306, CWE-602; ASVS 8.3.1), and an address is not by itself a credential (CWE-291; NIST SP 800-207, by analogy), so a measure that only narrows who can reach the port would not close the finding alone, though the sources still count such measures as a useful part. The read proposes eight requirements and judges six designs against them; none is adopted and none is built (`docs/audits/gateway-caller-exposure-2026-11-30.md` §§ 6–7) | The operator adopts requirements and a design. IBKR opens OAuth to individual accounts, which would remove the port, or lets the gateway ask a caller for a credential. A request the package did not send is seen in the gateway's log |
+| 2026-11-30 | For the two gaps that rest on IBKR, nothing is built around the gateway: they are to be understood exactly, with a record and an alert around them. The package's own gaps are to be fixed, three of them first and before the 2.2.0 release. The operator, on the first report of the full read: "If IBKR related gaps cannot be fully resolved by us (and only the vendor) and seem overkill, it is better to understand them perfectly and create a good controll system (logs, alert) around them"; and, of the Drive grant, the tool schemas and standard output, "I propose we adress these and resolve" | The full read (`docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`) lists twenty-five gaps. Two bear directly on an order, and both are in a program this package does not own; what could be built around it is large and would not change it. The others are the package's own and can be dealt with one by one. Nothing is built by this row: it records the direction | IBKR lets the gateway ask a caller for a credential, or opens OAuth to individual accounts. The record shows a write the package did not make. The operator asks for a preventive control after all |
 
 ---
 
@@ -761,6 +762,27 @@ Dated, so a future reader can tell a decision from a default.
   draws below for the SSE token. No design is adopted, and by the operator's decision of that day
   none is built before the guidelines are settled (§ 8;
   `docs/audits/gateway-caller-exposure-2026-11-30.md`).
+- **Limits found by the full read of 2026-11-30**
+  (`docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`, which lists twenty-five
+  gaps), none of them changed here:
+  - when a tool needs Google Drive and finds no usable token, `GDriveCache._get_service` and
+    `WebDocsStore` run Google's interactive sign-in inside the server's process. By its source
+    it prints to standard output, which in stdio mode is the protocol stream, opens a browser
+    and listens on a local port. By reading, not run;
+  - the package puts a `NullHandler` on its logger and `mcp_server.main()` configures none, so
+    the stock server discards the package's log records: a fired price alert, a failed audit
+    write and the line naming the SSE token's file among them;
+  - the Google Drive grant is `auth/drive`, the whole Drive. It was `drive.file` until commit
+    `f036b9b` (2026-06-23), widened because that scope could not see folders the operator made;
+  - no tool schema of the tool layer sets `additionalProperties` to false or a `pattern`
+    (measured in-process on the 44 definitions; the server's own two by reading), so an
+    undeclared argument passes validation. Invariant 11 holds what the schemas do declare;
+  - an unknown resource address is answered as a success, where the specification asks for a
+    JSON-RPC error; and no test holds the HTTP transport's bind to `127.0.0.1`;
+  - the modules that log outside the model layer are more than the four named below, and one of
+    those four has no logger.
+  The same read answers some of the limits already on this page against the practice that names
+  each, and finds the server to be a legacy one in the specification's terms.
 - **By reading, the scraper's profiled browser opens a debugging port (2026-11-30).** For a site
   with a saved login profile `local_browser._browser_config` asks Crawl4AI for its managed
   browser, and Crawl4AI 0.9.2, read in an installed copy, launches it with
@@ -895,6 +917,7 @@ it — a host's own name needs `--names`. Invariant 12's structural test refuses
 - The external baseline (OWASP MCP guide v1.0), mapped section by section: `docs/audits/owasp-mcp-guide-applicability-2026-09-14.md`
 - The operator's MCP security checklist (29 items, eight sections), answered item by item, with the checklist's own text in full in its appendix (added 2026-11-11): `docs/audits/mcp-security-checklist-2026-11-09.md`
 - The gateway's callers, read against the catalogued weaknesses, OWASP, NIST and IBKR's own pages, with the requirements and designs proposed and the sources never read (2026-11-30): `docs/audits/gateway-caller-exposure-2026-11-30.md`
+- OWASP's MCP Security Cheat Sheet and the MCP specification's current revision, read against the whole package, with every gap listed once (2026-11-30): `docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`
 - Earlier security audits: `docs/audits/security-audit-2026-07-11.md` and predecessors
 - Order flow examples: `docs/order-management-examples.md`
 - Web scraper boundaries: `docs/web-scraper-reference.md`, `docs/web-scraping-methodology.md`

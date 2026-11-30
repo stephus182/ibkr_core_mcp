@@ -1467,6 +1467,59 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     https://baseline.openssf.org/versions/2026-08-28 ,
     https://modelcontextprotocol.io/specification/2026-07-28/deprecated ,
     https://www.interactivebrokers.com/docs/web-api/authentication/introduction
+- **OWASP's MCP Security Cheat Sheet and the MCP specification's current revision, read against
+  the whole package (2026-11-30; documents only; nothing installed changes).** The entry above
+  followed one issue and met two sources the package had never been read against as a whole.
+  The operator asked for the full assessment before any plan of fixes: "we are risking overkill
+  for not actually solving the issue : IBKR's gateway itself". It is a new dated document,
+  `docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`. Nothing is built and
+  nothing was run against a server or a gateway.
+  - **The count.** The cheat sheet's 69 bullets: 10 held, 19 in part, 8 not held, 32 not
+    applicable, most of those because they are asked of the program that uses a server. Sixteen
+    lines selected from the specification at revision `2026-07-28`: 6 held, 2 in part, 5 not
+    held, 3 not applicable. The totals are counted from the document's tables by a script.
+  - **Twenty-five gaps, each listed once, with whose it is.** Two bear directly on an order, and
+    both rest on IBKR: the gateway authenticates no caller, and the session it serves has every
+    right of the login. The others are the package's own or shared with the host or the
+    operator.
+  - **In no document before this read.** When a tool needs Google Drive and finds no usable
+    token, the package runs Google's interactive sign-in from inside the server's process: by
+    its source it prints to standard output, which in stdio mode is the protocol stream, opens a
+    browser and listens on a local port (read, not run). The stock server discards the package's
+    own log records, because the package's logger has only a `NullHandler` and `main()`
+    configures none: a fired price alert and a failed audit write reach nobody. No tool schema
+    sets `additionalProperties` to false or a `pattern`: measured in-process on the 44
+    definitions, an argument a schema does not declare passes validation, while a missing
+    required argument is refused. The server is what the specification calls a legacy one, at
+    revision `2025-11-25` at most by the installed SDK. And an unknown resource address is
+    answered as a success, where the specification asks for a JSON-RPC error.
+  - **On record only as a commit message.** The Google Drive grant is `auth/drive`, the whole
+    Drive. It was `drive.file` until commit `f036b9b` (2026-06-23), widened because that scope
+    "couldn't see user folders"; `docs/audits/security-audit-2026-05-26.md` still records the
+    narrow scope as a pass.
+  - **Named against a practice for the first time:** the brokerage tools and the web tools are
+    one server, where the cheat sheet asks that sensitive servers be kept apart from
+    general-purpose ones. The risk itself has been in `SECURITY.md` since 2026-09-14, and by
+    reading, two servers would not close it alone.
+  - **The operator's direction on the first report,** recorded in the decision log: for the two
+    gaps that rest on IBKR, understand them exactly and put a record and an alert around them,
+    and build nothing around the gateway; for the Drive grant, the tool schemas and standard
+    output, "I propose we adress these and resolve". Nothing is fixed in this entry.
+  - **Checked before it was offered for a commit.** An independent reader reported twenty-eight
+    points on the first text. Each held. Among them: the first text said nothing in the
+    server's path writes to standard output, which the sign-in path disproves; it said no
+    document discusses the Drive scope, where one does and says the opposite; eight answers
+    were too generous; three references named a test or an invariant that does not hold what
+    was said. All are applied, and the document's last section says what changed. The
+    corrections were not read a second time.
+  - **Documents:** the new audit document; a paragraph in `SECURITY.md` § External Baselines
+    and a row in its audit history; one bullet of `docs/security-architecture.md` § 9, a
+    decision-log row and one line of § 11; the catalog row in `docs/README.md`; one row of
+    `docs/external-docs-reference.md`; eleven retrievals in
+    `docs/audits/audit-evidence/scrapes/manifest.json`.
+  - Sources: https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html ,
+    https://modelcontextprotocol.io/specification/2026-07-28 ,
+    https://modelcontextprotocol.io/specification/2026-07-28/changelog
 - **A gated write's own request is sent once (feedback A8 from the ClaudIA side, 2026-11-25;
   the operator, 2026-11-28: "yes agree to the fix, it is safer as well").** After one Touch ID
   and one dialog, every gated write's POST and the cancel's DELETE went through `with_retry`,
