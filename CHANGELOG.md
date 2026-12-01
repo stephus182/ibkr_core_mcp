@@ -1275,6 +1275,24 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   delete.
 
 ### Security
+- **The Drive sign-in command reads only its two settings and signs in over a broken token
+  file; the "not signed in" messages name `--env-file` (2026-12-01).** From the same
+  independent review of the 2026-11-30 change, each reproduced first.
+  - `python -m ibkr_core_mcp.gdrive_auth` built a whole `Config`, whose loader exports every
+    line of the `.env` but this package's secret names into the process, and so into the
+    browser the command starts: with `--env-file` naming a host's `.env`, the host's own
+    secrets. That is what feedback A9 removed from every one-setting read on 2026-11-27. It now
+    reads `GDRIVE_TOKEN_FILE` and `GDRIVE_CREDENTIALS_FILE` one by one (`config._setting`).
+  - A token file that is empty, not JSON or missing a field raised `ValueError` through
+    `gdrive_auth.load_or_refresh_credentials`: the command crashed and a tool gave its generic
+    sentence. Such a file now counts as no usable token, which that function's docstring had
+    always promised ("never raises", corrected: it still raises when a refresh cannot reach
+    Google). The command signs in over it. **A consumer that calls the function gets `None`
+    for such a file** where it got the exception.
+  - Both messages now say to add `--env-file` when the application reads its own `.env`;
+    without it the command signs in to the token file this package's `.env` names.
+  - Held by `tests/security/test_drive_sign_in.py`. Package files changed: `gdrive_auth.py`,
+    and one sentence in `claude_tools.py`.
 - **The MCP server's own warnings reach its standard-error handler when it runs as
   `python -m` (2026-12-01).** The independent review of the 2026-11-30 change below found it,
   and a fresh interpreter showed it: run as `python -m ibkr_core_mcp.mcp_server`, the server's
@@ -1322,8 +1340,9 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     (google-auth-oauthlib 1.5.0, `flow.py`) the flow also prints its prompt to standard output.
     Read, not run. Both classes now raise `DriveSignInRequiredError`, and the tool layer answers
     `Tool '<name>' failed: Google Drive is not signed in on this machine. The operator runs
-    `python -m ibkr_core_mcp.gdrive_auth` in a terminal and signs in; then retry.` That command
-    is new: it opens the browser, writes the token with mode 0600 and never prints it.
+    `python -m ibkr_core_mcp.gdrive_auth` in a terminal (with `--env-file <path>` if this
+    application reads its own .env) and signs in; then retry.` That command is new: it opens
+    the browser, writes the token with mode 0600 and never prints it.
     `gdrive_auth.sign_in` is the one function of the package that starts the flow, and the
     command is its one caller.
   - **Standard output.** For as long as the stdio transport runs, file descriptor 1 and

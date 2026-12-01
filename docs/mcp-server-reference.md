@@ -54,8 +54,9 @@ penalty box on the IP for every endpoint — all 46 tools included. Details and 
   specification it "**MAY** capture, forward, or ignore" it.
 - **Google Drive must be signed in beforehand.** A tool that needs Drive and finds no usable
   token answers `Google Drive is not signed in on this machine` and names the command to
-  run in a terminal: `python -m ibkr_core_mcp.gdrive_auth`. The server never opens a browser
-  for it.
+  run in a terminal: `python -m ibkr_core_mcp.gdrive_auth`, adding `--env-file <path>` when
+  the application reads its own `.env` (otherwise the command signs in to the token file this
+  package's `.env` names). The server never opens a browser for it.
 
 ## HTTP/SSE — dashboard and chatbots
 

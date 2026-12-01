@@ -57,14 +57,21 @@ def load_or_refresh_credentials(token_file: Path, scopes: list[str]) -> Credenti
 
     Returns the credentials unchanged if still valid. If expired but refreshable (has a
     refresh_token), refreshes via google.auth.transport.requests.Request, persists the
-    refreshed token via persist_credentials, and returns it. Returns None if the file
-    doesn't exist, if the credentials are expired with no refresh_token, or if a refresh
-    attempt fails (e.g. the refresh token was revoked) — never raises; callers decide what
-    "no usable credentials" means for them (interactive bootstrap, or a hard error).
+    refreshed token via persist_credentials, and returns it. Returns None when there is no
+    usable token: the file doesn't exist, cannot be read as a token (empty, not JSON, or
+    missing a field Google's parser requires), holds credentials expired with no
+    refresh_token, or a refresh attempt is refused (e.g. the refresh token was revoked).
+    Callers decide what that means for them. It does raise when a refresh cannot reach
+    Google (`google.auth.exceptions.TransportError`) or the file cannot be opened
+    (`OSError`): signing in again would cure neither. (Until 2026-12-01 this said "never
+    raises", and a file that was not a token raised `ValueError` through every caller.)
     """
     if not token_file.exists():
         return None
-    creds = Credentials.from_authorized_user_file(str(token_file), scopes)
+    try:
+        creds = Credentials.from_authorized_user_file(str(token_file), scopes)
+    except ValueError:  # `json.JSONDecodeError` is one; so is google-auth's missing-field error
+        return None
     if creds.valid:
         return creds
     if creds.expired and creds.refresh_token:
@@ -92,8 +99,8 @@ def require_credentials(token_file: Path, scopes: list[str]) -> Credentials:
     if creds is None:
         raise DriveSignInRequiredError(
             "Google Drive is not signed in on this machine: the file GDRIVE_TOKEN_FILE names holds "
-            f"no usable token. Run `{SIGN_IN_COMMAND}` in a terminal, sign in in the browser it "
-            "opens, then try again."
+            f"no usable token. Run `{SIGN_IN_COMMAND}` in a terminal, with `--env-file <path>` if "
+            "this application reads its own .env, and sign in in the browser it opens."
         )
     return creds
 
@@ -163,24 +170,30 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--env-file", default=None, help="the .env to read the two file settings from")
     args = parser.parse_args(argv)
 
-    from ibkr_core_mcp.config import Config
+    from ibkr_core_mcp.config import _setting
 
-    cfg = Config.from_env(args.env_file)
+    # The two settings one by one, with `Config`'s own defaults. A whole `Config` would load the
+    # .env, exporting its other lines (a host's own secrets among them) into this process and so
+    # into the browser the flow starts as a child: what feedback A9 closed on 2026-11-27.
+    token_file = Path(_setting("GDRIVE_TOKEN_FILE", args.env_file, "~/.ibkr_core/token.json")).expanduser()
+    credentials_file = Path(
+        _setting("GDRIVE_CREDENTIALS_FILE", args.env_file, "~/.ibkr_core/credentials.json")
+    ).expanduser()
     scopes = list(DRIVE_SCOPES)
     # Paths are printed as they are: this is the operator's own terminal, not a model or a log.
-    if load_or_refresh_credentials(cfg.gdrive_token_file, scopes) is not None:
-        print(f"Already signed in: the token at {cfg.gdrive_token_file} is usable. Remove that file to sign in again.")
+    if load_or_refresh_credentials(token_file, scopes) is not None:
+        print(f"Already signed in: the token at {token_file} is usable. Remove that file to sign in again.")
         return 0
-    if not cfg.gdrive_credentials_file.is_file():
+    if not credentials_file.is_file():
         print(
-            f"No OAuth client file at {cfg.gdrive_credentials_file}. Download one from the Google Cloud "
+            f"No OAuth client file at {credentials_file}. Download one from the Google Cloud "
             "console (APIs & Services, Credentials, an OAuth client of type Desktop app) and name its "
             "place in GDRIVE_CREDENTIALS_FILE.",
             file=sys.stderr,
         )
         return 2
-    sign_in(cfg.gdrive_credentials_file, cfg.gdrive_token_file, scopes)
-    print(f"Signed in. The token is at {cfg.gdrive_token_file}, readable by this user only.")
+    sign_in(credentials_file, token_file, scopes)
+    print(f"Signed in. The token is at {token_file}, readable by this user only.")
     return 0
 
 

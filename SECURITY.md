@@ -809,8 +809,10 @@ somebody signed in; and by its source (google-auth-oauthlib 1.5.0, `flow.py`) th
 its prompt to standard output. Read in the source, not run. Both classes now call
 `gdrive_auth.require_credentials`, which raises `DriveSignInRequiredError` (a `CacheError`).
 The tool layer answers with one sentence naming the command; the operator runs
-`python -m ibkr_core_mcp.gdrive_auth`, which opens the browser, writes the token with mode
-0600 and never prints it. `gdrive_auth.sign_in` is the one function of the package that
+`python -m ibkr_core_mcp.gdrive_auth` (with `--env-file` when the application reads its own
+`.env`), which opens the browser, writes the token with mode 0600 and never prints it. It
+reads its two settings one by one rather than loading the `.env`, so a host's other lines
+are not exported to the browser it starts (2026-12-01). `gdrive_auth.sign_in` is the one function of the package that
 starts the flow and that command is its one caller.
 
 **Warnings and errors reach standard error.** The package, as a library should, attaches only

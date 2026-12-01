@@ -1879,7 +1879,8 @@ def _safe_error(tool: str, exc: Exception) -> str:
     if isinstance(exc, DriveSignInRequiredError):
         return (
             f"Tool '{tool}' failed: Google Drive is not signed in on this machine. The operator runs"
-            f" `{SIGN_IN_COMMAND}` in a terminal and signs in; then retry."
+            f" `{SIGN_IN_COMMAND}` in a terminal (with `--env-file <path>` if this application reads"
+            " its own .env) and signs in; then retry."
         )
     if isinstance(exc, CacheError):
         return f"Tool '{tool}' failed: Google Drive cache error. Check Drive credentials."

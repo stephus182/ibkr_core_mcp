@@ -28,6 +28,7 @@ to its `stdout` that is not a valid MCP message."
 from __future__ import annotations
 
 import ast
+import os
 import stat
 from pathlib import Path
 from typing import Any
@@ -97,6 +98,9 @@ def test_no_token_raises_and_starts_no_sign_in(drive_class, mock_config, flow_st
         drive_class(mock_config)._get_service()
 
     assert COMMAND in str(raised.value)
+    # A host that reads its own .env (claudia_ui does) must pass it to the command, or the
+    # command signs in to the token file this package's .env names instead.
+    assert "--env-file" in str(raised.value)
     assert flow_starts == []
     assert capsys.readouterr().out == ""
     assert not mock_config.gdrive_token_file.exists()
@@ -121,6 +125,22 @@ def test_a_refused_refresh_raises_and_starts_no_sign_in(drive_class, mock_config
     assert capsys.readouterr().out == ""
 
 
+@pytest.mark.parametrize("body", [pytest.param("not json", id="not-json"), pytest.param("{}", id="no-fields")])
+@pytest.mark.parametrize("drive_class", DRIVE_CLASSES)
+def test_a_token_file_that_cannot_be_read_as_a_token_is_no_token(drive_class, body, mock_config, flow_starts):
+    """Google's parser raises `ValueError` for a file that is not JSON or lacks the fields a
+    token needs (`JSONDecodeError` is one), and it went straight through: a generic error at a
+    tool, a crash of the sign-in command. Found by the independent review of 2026-11-30,
+    reproduced 2026-12-01. Such a file holds no usable token, so it is answered as one."""
+    from ibkr_core_mcp.exceptions import DriveSignInRequiredError
+
+    mock_config.gdrive_token_file.write_text(body)
+    with pytest.raises(DriveSignInRequiredError):
+        drive_class(mock_config)._get_service()
+
+    assert flow_starts == []
+
+
 def test_the_error_is_a_cache_error_so_existing_handlers_still_catch_it():
     from ibkr_core_mcp.exceptions import CacheError, DriveSignInRequiredError
 
@@ -137,6 +157,7 @@ def test_a_tool_call_says_to_sign_in_starts_nothing_and_leaves_standard_output_e
     text, _ = toolkit.execute("check_cache", {"symbol": "AAPL", "timeframe": "1D", "period": "1Y", "end": "2026-01-02"})
 
     assert COMMAND in text, text
+    assert "--env-file" in text, text
     assert "not signed in" in text, text
     assert flow_starts == []
     assert capsys.readouterr().out == ""
@@ -145,7 +166,8 @@ def test_a_tool_call_says_to_sign_in_starts_nothing_and_leaves_standard_output_e
 def test_the_message_survives_the_package_redaction_with_its_command():
     """Some handlers show `redact_error(exc)` rather than the fixed sentence. The redactor
     scrubs `identifier: value` shapes whose identifier holds a credential word, and both
-    `token` and `auth` are such words, so this is checked rather than assumed."""
+    `token` and `auth` are such words, so this is checked rather than assumed. At 300
+    characters, the cap the handlers use (this test said 1000 until 2026-12-01)."""
     from ibkr_core_mcp.exceptions import DriveSignInRequiredError
     from ibkr_core_mcp.gdrive_auth import require_credentials
     from ibkr_core_mcp.redaction import redact_error
@@ -153,7 +175,10 @@ def test_the_message_survives_the_package_redaction_with_its_command():
     with pytest.raises(DriveSignInRequiredError) as raised:
         require_credentials(Path("/nonexistent/for/this/test/token.json"), ["scope"])
 
-    assert COMMAND in redact_error(raised.value, limit=1000)
+    shown = redact_error(raised.value, limit=300)
+    assert COMMAND in shown, shown
+    assert "--env-file" in shown, shown
+    assert not shown.endswith("…"), f"cut at the cap: {shown}"
 
 
 # ── The command ────────────────────────────────────────────────────────────────
@@ -203,6 +228,54 @@ def test_the_command_does_nothing_when_the_token_is_already_usable(command_env, 
     assert flow_starts == []
     assert token.read_text() == '{"token": "tok"}'
     assert "Already signed in" in capsys.readouterr().out
+
+
+def test_the_command_signs_in_over_a_token_file_that_cannot_be_read(command_env, flow_starts):
+    """The command is how an operator recovers from "no usable token", and a file that cannot be
+    read as a token is that case: it crashed on it (`JSONDecodeError`) until 2026-12-01."""
+    from ibkr_core_mcp import gdrive_auth
+
+    token, credentials = command_env
+    credentials.write_text("{}")
+    token.write_text("not json")
+
+    assert gdrive_auth.main([]) == 0
+
+    assert flow_starts == [(str(credentials), list(gdrive_auth.DRIVE_SCOPES))]
+    assert "the-new-token" in token.read_text()
+
+
+def test_the_command_reads_its_two_settings_and_exports_nothing_else_of_the_env_file(
+    monkeypatch, tmp_path, flow_starts
+):
+    """`--env-file` is how a host points the command at its own `.env`, and a host's `.env`
+    holds the host's secrets. The command built a whole `Config`, whose loader exports every
+    line of the file but this package's own secret names into the process, and so into the
+    browser the command starts as a child: what feedback A9 removed from every one-setting
+    read on 2026-11-27. Found by the independent review of 2026-11-30, reproduced 2026-12-01.
+    It reads its two settings one by one now (`config._setting`)."""
+    from ibkr_core_mcp import gdrive_auth
+
+    token = tmp_path / "drive" / "token.json"
+    credentials = tmp_path / "drive" / "credentials.json"
+    credentials.parent.mkdir()
+    credentials.write_text("{}")
+    env_file = tmp_path / "host.env"
+    env_file.write_text(
+        f"GDRIVE_TOKEN_FILE={token}\nGDRIVE_CREDENTIALS_FILE={credentials}\nHOST_ONLY_SETTING=the-hosts-own\n"
+    )
+    env_file.chmod(0o600)
+    monkeypatch.delenv("GDRIVE_TOKEN_FILE", raising=False)
+    monkeypatch.delenv("GDRIVE_CREDENTIALS_FILE", raising=False)
+
+    with patch.dict(os.environ):
+        os.environ.pop("HOST_ONLY_SETTING", None)
+        assert gdrive_auth.main(["--env-file", str(env_file)]) == 0
+        exported = sorted(name for name in ("HOST_ONLY_SETTING", "GDRIVE_TOKEN_FILE") if name in os.environ)
+
+    assert exported == [], f"the command exported {exported} from the .env"
+    assert flow_starts == [(str(credentials), list(gdrive_auth.DRIVE_SCOPES))]
+    assert token.exists()
 
 
 def test_the_command_refuses_without_the_client_file_and_says_which(command_env, flow_starts, capsys):
