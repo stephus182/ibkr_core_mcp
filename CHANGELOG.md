@@ -869,6 +869,20 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   and `FlexDataset.trade_ids`. Both keep working until 3.0, and the table is still written.
 
 ### Fixed
+- **A copy of `.env` is never committed, and the example Drive file names are the dedicated
+  account's (2026-12-01; nothing installed changes).** After the operator moved Google Drive to an
+  account used for nothing else (the README, `3aa2e37`):
+  - **`.gitignore` ignored `.env` alone**, so a backup beside it (`.env.bak-2026-12-01`) was an
+    untracked file one `git add -A` from this public repository. `.env.*` is ignored too now, the
+    tracked template `.env.example` excepted. The operator: ".env backup should only live
+    locally, never on git".
+  - **The example paths for the Drive token and client** in `CLAUDE.md`,
+    `docs/mcp-server-reference.md`, `docs/windows-setup.md` and the docstring of
+    `tests/test_web_scraper_dev_cache_live.py` named the operator's former files
+    (`token_ibkr_core_mcp.json`, `credentials_ibkr_core_mcp.json`), revoked and deleted on
+    2026-12-01. They now name `token_core_dedicated.json` and `credentials_core_dedicated.json`.
+    They are examples: the package reads whatever `GDRIVE_TOKEN_FILE` and
+    `GDRIVE_CREDENTIALS_FILE` name.
 - **The link list at the foot of this file is brought up to date (found 2026-11-19, reviewing
   the 2.2.0 release checklist).** It had stopped at 2.0.0: `[Unreleased]` still compared from
   `v2.0.0`, and `## [2.0.1]` and `## [2.1.0]` had no line of their own, so neither heading

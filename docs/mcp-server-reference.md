@@ -27,8 +27,8 @@ Claude Desktop config (`~/Library/Application Support/Claude/claude_desktop_conf
         "IBKR_GATEWAY_URL": "https://localhost:5055/v1/api",
         "GOOGLE_DRIVE_FOLDER_ID": "...",
         "IBKR_SQLITE_PATH": "~/.ibkr_core/store.db",
-        "GDRIVE_TOKEN_FILE": "~/.ibkr_core/token_ibkr_core_mcp.json",
-        "GDRIVE_CREDENTIALS_FILE": "~/.ibkr_core/credentials_ibkr_core_mcp.json"
+        "GDRIVE_TOKEN_FILE": "~/.ibkr_core/token_core_dedicated.json",
+        "GDRIVE_CREDENTIALS_FILE": "~/.ibkr_core/credentials_core_dedicated.json"
       }
     }
   }

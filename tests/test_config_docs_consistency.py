@@ -177,7 +177,7 @@ def test_every_tracked_file_stating_the_live_suite_size_agrees_with_it():
     size and requires all of them to agree with the suite itself. A fourth site added later
     is covered without anyone remembering to add it here.
 
-    `docs/plans/` is excluded because the whole directory is gitignored (`.gitignore:55`) —
+    `docs/plans/` is excluded because the whole directory is gitignored (`.gitignore:58`) —
     a private working plan is not a published claim. `docs/audits/` is excluded because a
     dated audit records what was true on its day and must not be rewritten.
     """

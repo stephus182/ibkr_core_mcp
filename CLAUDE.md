@@ -316,8 +316,8 @@ Create `.env` in any consuming project (not in this repo):
 IBKR_GATEWAY_URL=https://localhost:5055/v1/api
 GOOGLE_DRIVE_FOLDER_ID=1abc...xyz
 IBKR_SQLITE_PATH=~/.ibkr_core/store.db
-GDRIVE_TOKEN_FILE=~/.ibkr_core/token_ibkr_core_mcp.json
-GDRIVE_CREDENTIALS_FILE=~/.ibkr_core/credentials_ibkr_core_mcp.json
+GDRIVE_TOKEN_FILE=~/.ibkr_core/token_core_dedicated.json
+GDRIVE_CREDENTIALS_FILE=~/.ibkr_core/credentials_core_dedicated.json
 ```
 
 **A secret in `.env` never enters the process environment (register F48, 2026-10-16).**
@@ -381,7 +381,7 @@ typo fix.
 `CRAWL4AI_API_URL` pair configured a hosted rung that was removed on 2026-07-28 (§5.1 of
 `docs/web-scraper-reference.md`); either variable is now simply ignored.
 
-Never commit `.env` or any GDrive OAuth credential/token file (e.g. `credentials_ibkr_core_mcp.json`, `token_ibkr_core_mcp.json`). Never print an API key in logs, errors or test output.
+Never commit `.env`, a copy of it (`.env.*` is git-ignored, the template `.env.example` excepted: a backup stays on this machine), or any GDrive OAuth credential/token file (e.g. `credentials_core_dedicated.json`, `token_core_dedicated.json`). Never print an API key in logs, errors or test output.
 
 ---
 

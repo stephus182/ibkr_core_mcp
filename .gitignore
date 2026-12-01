@@ -10,6 +10,9 @@ venv/
 
 # Credentials and secrets
 .env
+# A copy of .env (e.g. .env.bak-<date>) stays on this machine; only the template is tracked.
+.env.*
+!.env.example
 token.json
 credentials.json
 *.json.bak

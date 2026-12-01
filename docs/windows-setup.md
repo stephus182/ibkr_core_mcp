@@ -72,8 +72,8 @@ Create `.env` in your consuming project (same as macOS):
 IBKR_GATEWAY_URL=https://localhost:5055/v1/api
 GOOGLE_DRIVE_FOLDER_ID=1abc...xyz
 IBKR_SQLITE_PATH=~/.ibkr_core/store.db
-GDRIVE_TOKEN_FILE=~/.ibkr_core/token_ibkr_core_mcp.json
-GDRIVE_CREDENTIALS_FILE=~/.ibkr_core/credentials_ibkr_core_mcp.json
+GDRIVE_TOKEN_FILE=~/.ibkr_core/token_core_dedicated.json
+GDRIVE_CREDENTIALS_FILE=~/.ibkr_core/credentials_core_dedicated.json
 ```
 
 Python expands `~` correctly on Windows.

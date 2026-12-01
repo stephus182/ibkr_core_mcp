@@ -24,8 +24,8 @@ Setup (one-time, local only — never commit `.env`):
     # then add/edit these four lines:
     FIRECRAWL_API_KEY=fc-...
     GDRIVE_WEB_DOCS_FOLDER_ID=<existing web_docs/ folder ID in Drive>
-    GDRIVE_TOKEN_FILE=~/.ibkr_core/token_ibkr_core_mcp.json
-    GDRIVE_CREDENTIALS_FILE=~/.ibkr_core/credentials_ibkr_core_mcp.json
+    GDRIVE_TOKEN_FILE=~/.ibkr_core/token_core_dedicated.json
+    GDRIVE_CREDENTIALS_FILE=~/.ibkr_core/credentials_core_dedicated.json
 
 Run:
     pytest tests/test_web_scraper_dev_cache_live.py -v -m integration
