@@ -172,8 +172,8 @@ bearer token:
 
 ```bash
 python -m ibkr_core_mcp.mcp_server --transport sse --port 5174
-# ibkr-core-mcp: SSE bearer token for this launch written to
-#   /Users/<you>/.ibkr_core/mcp_sse_token — clients must send 'Authorization: Bearer <token>'.
+# ibkr-core-mcp: SSE token for this launch written to ~/.ibkr_core/mcp_sse_token — clients
+#   send it in the Authorization header, scheme Bearer. It is replaced on every launch.
 ```
 
 The token is a fresh `secrets.token_urlsafe(32)` per launch, written 0600 and never printed.

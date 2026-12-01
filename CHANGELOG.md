@@ -471,8 +471,9 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   `CacheError`, so code that already catches Drive failures catches it. The entry is under
   *Security* below.
 - **The stock MCP server writes the package's warnings and errors to standard error
-  (2026-11-30).** It used to discard them. One line each, scrubbed; informational records stay
-  off. In the stdio transport, anything other than a protocol message that is written to
+  (2026-11-30).** Until then it discarded the package's records, and Python's last-resort
+  handler printed the server's own (a fired price alert among them) unscrubbed. One line each,
+  scrubbed; informational records stay off. In the stdio transport, anything other than a protocol message that is written to
   standard output is sent to standard error. A host that builds its own server or calls
   `ClaudeToolkit` directly is not affected. The entry is under *Security* below.
 - **An MCP client that sends an argument a tool does not declare is now refused (2026-11-30).**
@@ -1274,6 +1275,16 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   delete.
 
 ### Security
+- **The MCP server's own warnings reach its standard-error handler when it runs as
+  `python -m` (2026-12-01).** The independent review of the 2026-11-30 change below found it,
+  and a fresh interpreter showed it: run as `python -m ibkr_core_mcp.mcp_server`, the server's
+  logger was named `__main__`, outside the package, so the new handler never saw a fired price
+  alert, the SSE token's line or a stream error; Python's last-resort handler printed them,
+  unscrubbed. The logger is now named `ibkr_core_mcp.mcp_server`, held by
+  `tests/security/test_protocol_stream.py`. The SSE token's line is reworded so that the scrub
+  keeps how a client sends the token (it read `clients must send '[redacted]`). And the
+  sentences that said these lines were discarded until 2026-11-30 are corrected: only the
+  package's own records were.
 - **The Google Drive grant stays the whole Drive, and an account used for nothing else is
   recommended for it (2026-12-01; documents only; nothing installed changes).** Gap 3 of the full
   read of 2026-11-30 (`docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`),
@@ -1324,12 +1335,15 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     error "so that log output does not pollute stdout-based transports such as MCP stdio", the
     default before that being standard output, and the floor here is 0.5.0.
   - **The log records.** The package attaches only a `NullHandler` to its logger and the server
-    attached nothing else, so the stock server discarded every record: a fired price alert, a
-    failed write of the audit record and the line saying where the HTTP transport's token was
-    written, all three of them warnings (a package warning printed nothing in a real process,
-    while another logger's did). `mcp_server.main` now puts one handler on the package's logger
-    before it reads the configuration: warnings and errors, one line each, the message through
-    `redact_text` and an attached exception through `redact_error`, no traceback.
+    attached nothing else, so the stock server discarded the package's records, a failed write
+    of the audit record among them. The server's own lines (a fired price alert, the line
+    saying where the HTTP transport's token was written, a stream error) were printed instead,
+    unscrubbed, by Python's last-resort handler: run as `python -m`, the server's logger was
+    `__main__`, outside the package. Both measured in a fresh interpreter on 2026-12-01.
+    `mcp_server.main` now puts one handler on the package's logger before it reads the
+    configuration, and the server logs as `ibkr_core_mcp.mcp_server`: warnings and errors, one
+    line each, the message through `redact_text` and an attached exception through
+    `redact_error`, no traceback.
     **Informational records stay off**; they were never read for what they hold.
   - **Held by tests, each seen failing first:** `tests/security/test_drive_sign_in.py` (16) and
     `tests/security/test_protocol_stream.py` (9). The test that required a revoked token to send

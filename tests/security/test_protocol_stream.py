@@ -15,8 +15,11 @@ Two things were found by reading on 2026-11-30
   the default before that being standard output. This package accepts Crawl4AI from 0.5.0; which
   release made the move was not looked up;
 - the package puts a `NullHandler` on its logger and the server configured no other, so the
-  stock server discarded every record: a fired price alert, a failed write of the audit record
-  and the line that says where the HTTP transport's token was written, all of them warnings.
+  stock server discarded the package's records, a failed write of the audit record among them.
+  The server's own lines (a fired price alert, the line that says where the HTTP transport's
+  token was written) were printed instead, unscrubbed, by Python's last-resort handler: run as
+  `python -m`, the server's logger was `__main__`, outside the package. The first text here
+  said all of them were discarded; the independent review of 2026-11-30 found otherwise.
 
 So the server does two things at its start, and these tests hold them:
 
@@ -34,6 +37,8 @@ import ast
 import contextlib
 import logging
 import os
+import runpy
+import warnings
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -133,8 +138,11 @@ def test_a_warning_of_the_package_is_written_to_standard_error_and_not_to_standa
 
 
 def test_without_the_handler_the_same_warning_reaches_nobody(capsys):
-    """The state before 2026-11-30, and the control for the test above: the package's own
-    `NullHandler` counts as a handler, so Python's last-resort handler stays silent too."""
+    """The control for the test above: without the server's handler, nothing writes a
+    package warning to standard error. Under pytest this holds whatever the package's
+    `NullHandler` does, because pytest keeps handlers of its own on the root logger, so the
+    last-resort handler is never reached here; that the `NullHandler` silenced it in a real
+    process was measured outside the suite, in a fresh interpreter, on 2026-12-01."""
     logging.getLogger("ibkr_core_mcp.mcp_server").warning("PRICE ALERT #%d: %s above %.4f", 7, "ABC", 12.5)
 
     out, err = capsys.readouterr()
@@ -186,6 +194,50 @@ def test_a_record_is_scrubbed_and_is_one_line_with_no_traceback(package_logs, ca
     assert "THE-FLEX-TOKEN" not in err
     assert "Traceback" not in err
     assert len(err.strip().splitlines()) == 1, err
+
+
+def test_the_servers_logger_is_the_packages_whatever_name_the_module_runs_under():
+    """The documents start the server as `python -m ibkr_core_mcp.mcp_server`, which runs the
+    module under the name `__main__`. Named by `__name__`, its logger was then `__main__`,
+    outside the package, so the handler above never saw the server's own lines (a fired price
+    alert, the SSE token's file, a stream error) and Python's last-resort handler printed them
+    unscrubbed: found by the independent review of 2026-11-30, measured in a fresh interpreter
+    on 2026-12-01. Importing the module cannot show it, since an import gives `__name__` the
+    import name; so the module is run here under another name, as `-m` does (not under
+    `__main__` itself, which would start `main()`)."""
+    with warnings.catch_warnings():
+        # runpy warns that the module it is about to run is already imported; expected here.
+        warnings.filterwarnings("ignore", message=".*found in sys.modules.*", category=RuntimeWarning)
+        namespace = runpy.run_module("ibkr_core_mcp.mcp_server", run_name="__run_as_a_script__")
+
+    assert namespace["logger"].name == "ibkr_core_mcp.mcp_server"
+
+
+def test_the_sse_token_line_keeps_its_place_and_its_instruction_through_the_handler(
+    package_logs, capsys, monkeypatch, tmp_path
+):
+    """Every line the handler writes passes the package's redaction, and the line that says
+    where this launch's SSE token is must survive it: where the file is and how a client sends
+    it, and never the token. Worded as it was, the scrub left `clients must send '[redacted]`."""
+    from ibkr_core_mcp.config import Config
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    config = Config(
+        gateway_url="https://localhost:5055/v1/api",
+        gdrive_folder_id="",
+        sqlite_path=tmp_path / ".ibkr_core" / "store.db",
+        gdrive_token_file=tmp_path / ".ibkr_core" / "token.json",
+        gdrive_credentials_file=tmp_path / ".ibkr_core" / "creds.json",
+    )
+
+    token = mcp_server._issue_sse_token(config)
+
+    err = capsys.readouterr().err
+    assert "~/.ibkr_core/mcp_sse_token" in err, err
+    assert "Authorization header" in err, err
+    assert "Bearer" in err, err
+    assert "[redacted]" not in err, err
+    assert token not in err
 
 
 def test_the_server_sets_its_logging_before_it_builds_anything():

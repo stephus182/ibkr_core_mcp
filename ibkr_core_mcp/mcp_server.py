@@ -37,7 +37,10 @@ if TYPE_CHECKING:
     from ibkr_core_mcp.config import Config
     from ibkr_core_mcp.store import SQLiteStore
 
-logger = logging.getLogger(__name__)
+# Named, not `__name__`: the server is started as `python -m ibkr_core_mcp.mcp_server`, where
+# `__name__` is `__main__`, a logger outside the package that `_send_package_logs_to_stderr`'s
+# handler never sees (tests/security/test_protocol_stream.py).
+logger = logging.getLogger("ibkr_core_mcp.mcp_server")
 
 _ADD_ALERT_DEF: dict[str, Any] = {
     "name": "add_price_alert",
@@ -317,10 +320,12 @@ def _send_package_logs_to_stderr() -> None:
     """Put one handler on the package's logger: warnings and errors, to standard error.
 
     The package, as a library should, attaches only a `NullHandler` to its logger, and until
-    2026-11-30 this server attached nothing else, so every record was discarded: a fired price
-    alert, a failed write of the audit record and the line that says where the HTTP
-    transport's token was written, all three of them warnings. (The `NullHandler` counts as a
-    handler, so Python's last-resort handler stayed silent as well.)
+    2026-11-30 this server attached nothing else, so the package's records were discarded, a
+    failed write of the audit record among them (the `NullHandler` counts as a handler, so
+    Python's last-resort handler stayed silent). The server's own lines, a fired price alert
+    and the line that says where the HTTP transport's token was written among them, were not:
+    run as `python -m`, this module's logger was `__main__`, outside the package, and the
+    last-resort handler printed them unscrubbed. It is named for the package now (`logger`).
 
     Warnings and errors only. The informational lines were never read for what they hold, so
     this does not switch them on. Standard error is where the MCP specification lets a stdio
@@ -466,8 +471,10 @@ def _issue_sse_token(config: Config) -> str:
         fh.write(token + "\n")
     os.chmod(path, 0o600)
     logger.warning(
-        "ibkr-core-mcp: SSE bearer token for this launch written to %s — clients must send "
-        "'Authorization: Bearer <token>'. It is replaced on every launch.",
+        # Worded for the scrub every logged line passes (`redaction._SECRET_PATTERNS`): "bearer"
+        # before a word, and "Authorization:" before a value, are taken for a credential.
+        "ibkr-core-mcp: SSE token for this launch written to %s — clients send it in the "
+        "Authorization header, scheme Bearer. It is replaced on every launch.",
         collapse_home(str(path)),
     )
     return token

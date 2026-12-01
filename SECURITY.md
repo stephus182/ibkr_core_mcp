@@ -155,8 +155,11 @@ Two more of that read's gaps were closed the same day, as one change (§ MCP Tra
 *Standard output and the package's log records*). A tool call no longer starts Google's
 sign-in: with no usable token the two Drive classes raise `DriveSignInRequiredError`, and
 signing in is a command the operator runs, `python -m ibkr_core_mcp.gdrive_auth`. The stock
-server no longer discards what the package warns about: warnings and errors go to standard
-error, one line each, through the package's redaction. And in the stdio transport standard
+server sends the package's warnings and errors to standard error, one line each, through the
+package's redaction. (The read above said a fired price alert was discarded too. It was not:
+the server's own lines were printed, unscrubbed, by Python's last-resort handler; only the
+package's records, the failed audit write among them, were discarded. Found by the independent
+review of the fix, measured 2026-12-01.) And in the stdio transport standard
 output is reserved for the protocol, whatever a library or a child process writes.
 
 ---
@@ -812,11 +815,15 @@ starts the flow and that command is its one caller.
 
 **Warnings and errors reach standard error.** The package, as a library should, attaches only
 a `NullHandler` to its logger, and the server attached nothing else, so the stock server
-discarded every record: a fired price alert, a failed write of the audit record and the line
-saying where the HTTP transport's token was written, all three of them warnings. (The
-`NullHandler` counts as a handler, so Python's last-resort handler was silent too; measured in
-a real process that day.) `mcp_server.main` now puts one handler on the package's logger
-before it reads the configuration. Each record leaves as one line through `redact_text`, an
+discarded the package's records, a failed write of the audit record among them (the
+`NullHandler` counts as a handler, so Python's last-resort handler stayed silent for them).
+The server's own lines, a fired price alert and the line saying where the HTTP transport's
+token was written among them, were not discarded: run as `python -m`, the server's logger was
+`__main__`, outside the package, and the last-resort handler printed them unscrubbed. Both
+measured in a fresh interpreter on 2026-12-01; the first text of this paragraph said all three
+were discarded. `mcp_server.main` now puts one handler on the package's logger before it reads
+the configuration, and the server logs as `ibkr_core_mcp.mcp_server` whatever name it runs
+under. Each record leaves as one line through `redact_text`, an
 attached exception through `redact_error`, and no traceback: modules outside the model layer
 log an exception as it comes, a `requests` exception carries the request's address, and the
 Flex token travels in its query string. **Informational records stay off**: the package's

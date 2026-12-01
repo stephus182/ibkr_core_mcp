@@ -262,7 +262,7 @@ def test_the_sse_token_line_logs_the_token_file_without_the_username(monkeypatch
     token: dict[str, str] = {}
     messages = _emitted("ibkr_core_mcp.mcp_server", lambda: token.update(t=_issue_sse_token(config)))
 
-    line = next(m for m in messages if "SSE bearer token" in m)
+    line = next(m for m in messages if "SSE token for this launch" in m)
     assert str(tmp_path) not in line, line
     assert "~/.ibkr_core/mcp_sse_token" in line, line
     assert token["t"] not in line, "the token value itself must never be logged"
