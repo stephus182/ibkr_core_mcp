@@ -1843,6 +1843,7 @@ def _safe_error(tool: str, exc: Exception) -> str:
         BacktestSyntaxError,
         CacheError,
         ConfigError,
+        DriveSignInRequiredError,
         FlexQueryError,
         HumanAuthError,
         IBKRAPIError,
@@ -1850,6 +1851,7 @@ def _safe_error(tool: str, exc: Exception) -> str:
         IBKRRateLimitError,
         StoreError,
     )
+    from ibkr_core_mcp.gdrive_auth import SIGN_IN_COMMAND
 
     if isinstance(exc, IBKRAuthError):
         return f"Tool '{tool}' failed: IBKR session not authenticated. Re-open the gateway and log in."
@@ -1874,6 +1876,11 @@ def _safe_error(tool: str, exc: Exception) -> str:
         return f"Tool '{tool}' failed: IBKR rate limit hit. Wait before retrying."
     if isinstance(exc, IBKRAPIError):
         return f"Tool '{tool}' failed: IBKR gateway returned an error (HTTP {exc.status_code})."
+    if isinstance(exc, DriveSignInRequiredError):
+        return (
+            f"Tool '{tool}' failed: Google Drive is not signed in on this machine. The operator runs"
+            f" `{SIGN_IN_COMMAND}` in a terminal and signs in; then retry."
+        )
     if isinstance(exc, CacheError):
         return f"Tool '{tool}' failed: Google Drive cache error. Check Drive credentials."
     if isinstance(exc, BacktestSyntaxError):

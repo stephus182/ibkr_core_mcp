@@ -25,14 +25,13 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
-from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.http import MediaIoBaseDownload, MediaIoBaseUpload
 
 from ibkr_core_mcp.config import Config
 from ibkr_core_mcp.exceptions import CacheMissError, CacheWriteError
-from ibkr_core_mcp.gdrive_auth import build_drive_service, load_or_refresh_credentials, persist_credentials
+from ibkr_core_mcp.gdrive_auth import DRIVE_SCOPES, build_drive_service, require_credentials
 
-_SCOPES = ["https://www.googleapis.com/auth/drive"]
+_SCOPES = list(DRIVE_SCOPES)
 _MANIFEST_NAME = "manifest.json"
 _MANIFEST_TTL = 60.0
 
@@ -166,21 +165,20 @@ class GDriveCache:
     def _get_service(self) -> Any:
         """Return an authenticated Drive API v3 service object.
 
-        Delegates token loading/refresh to ibkr_core_mcp.gdrive_auth.load_or_refresh_credentials
-        (shared with claudia_ui's GDriveSync). If no valid token exists, runs the interactive
-        first-time bootstrap: InstalledAppFlow opens a local browser flow on port 0
-        (OS-assigned), and the resulting token is persisted via gdrive_auth.persist_credentials
-        with mode 0o600 (user-only read/write).
+        Delegates token loading/refresh to ibkr_core_mcp.gdrive_auth (shared with claudia_ui's
+        GDriveSync). If no usable token exists this raises `DriveSignInRequiredError`, whose
+        message names the command that signs in (`python -m ibkr_core_mcp.gdrive_auth`).
+        Until 2026-11-30 it ran Google's interactive flow here instead, which a model's tool
+        call could reach: a browser window, a local listener and a line on standard output
+        from inside a server (`tests/security/test_drive_sign_in.py`).
 
-        Source: https://developers.google.com/drive/api/quickstart/python
+        Raises:
+            DriveSignInRequiredError: There is no usable token.
+            CacheError: No Drive folder is configured.
         """
         if self._service:
             return self._service
-        creds = load_or_refresh_credentials(self._config.gdrive_token_file, _SCOPES)
-        if creds is None:
-            flow = InstalledAppFlow.from_client_secrets_file(str(self._config.gdrive_credentials_file), _SCOPES)
-            creds = flow.run_local_server(port=0)
-            persist_credentials(self._config.gdrive_token_file, creds)
+        creds = require_credentials(self._config.gdrive_token_file, _SCOPES)
         if not self._config.gdrive_folder_id and not self._config.gdrive_cache_folder_id:
             from ibkr_core_mcp.exceptions import CacheError
 

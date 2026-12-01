@@ -16,7 +16,10 @@ import json
 import logging
 import os
 import secrets
-from typing import TYPE_CHECKING, Any
+import sys
+from collections.abc import Iterator
+from io import TextIOWrapper
+from typing import TYPE_CHECKING, Any, TextIO
 
 from mcp.server import NotificationOptions, Server
 from mcp.server.lowlevel.helper_types import ReadResourceContents
@@ -28,7 +31,7 @@ from ibkr_core_mcp import __version__, audit
 from ibkr_core_mcp.claude_tools import READ_LIKE_CAPABILITIES, TOOL_DEFINITIONS, ClaudeToolkit, _safe_error
 from ibkr_core_mcp.flex_dataset import FlexDataset, FlexExecution
 from ibkr_core_mcp.models import json_default
-from ibkr_core_mcp.redaction import collapse_home, redact_error
+from ibkr_core_mcp.redaction import collapse_home, redact_error, redact_text
 
 if TYPE_CHECKING:
     from ibkr_core_mcp.config import Config
@@ -280,10 +283,98 @@ def build_server(toolkit: ClaudeToolkit, store: SQLiteStore) -> Server:
     return server
 
 
+class _RedactedLine(logging.Formatter):
+    """One line per record, through the package's redaction, with no traceback.
+
+    Modules outside the model layer log an exception as it comes, and one asks for its
+    traceback; a `requests` exception carries the request's address, and the Flex token
+    travels in its query string. Whatever a record holds, what leaves on standard error is
+    one line: the message through `redact_text`, then the exception through `redact_error`.
+    """
+
+    def format(self, record: logging.LogRecord) -> str:
+        """`time LEVEL logger: message [Exception: text]`, scrubbed."""
+        line = redact_text(record.getMessage(), limit=None)
+        exc = record.exc_info[1] if record.exc_info else None
+        if exc is not None:
+            line = f"{line} [{redact_error(exc)}]"
+        return f"{self.formatTime(record)} {record.levelname} {record.name}: {line}"
+
+
+class _ToStandardError(logging.Handler):
+    """Writes each record to whatever `sys.stderr` is at that moment."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """Write one formatted line; like every logging handler, never raise."""
+        try:
+            sys.stderr.write(self.format(record) + "\n")
+            sys.stderr.flush()
+        except Exception:
+            self.handleError(record)
+
+
+def _send_package_logs_to_stderr() -> None:
+    """Put one handler on the package's logger: warnings and errors, to standard error.
+
+    The package, as a library should, attaches only a `NullHandler` to its logger, and until
+    2026-11-30 this server attached nothing else, so every record was discarded: a fired price
+    alert, a failed write of the audit record and the line that says where the HTTP
+    transport's token was written, all three of them warnings. (The `NullHandler` counts as a
+    handler, so Python's last-resort handler stayed silent as well.)
+
+    Warnings and errors only. The informational lines were never read for what they hold, so
+    this does not switch them on. Standard error is where the MCP specification lets a stdio
+    server log; standard output belongs to the protocol (`_stdout_reserved_for_the_protocol`).
+    Asking twice adds nothing.
+    """
+    package = logging.getLogger("ibkr_core_mcp")
+    if any(isinstance(handler, _ToStandardError) for handler in package.handlers):
+        return
+    handler = _ToStandardError(logging.WARNING)
+    handler.setFormatter(_RedactedLine())
+    package.addHandler(handler)
+
+
+@contextlib.contextmanager
+def _stdout_reserved_for_the_protocol() -> Iterator[TextIO]:
+    """Keep the real standard output for the transport; send every other write to standard error.
+
+    MCP specification, stdio transport: "The server **MUST NOT** write anything to its `stdout`
+    that is not a valid MCP message." This package can keep its own code from printing; it
+    cannot keep every library at every version from doing so, nor a child process that
+    inherits the descriptor. So for as long as the transport runs, file descriptor 1 and
+    `sys.stdout` both point where standard error points, and the stream yielded here, a
+    duplicate of the descriptor taken first, is the only way to the real standard output.
+
+    Yields:
+        A UTF-8 text stream on the process's real standard output, for the transport alone.
+    """
+    sys.stdout.flush()
+    real = os.dup(1)
+    python_stdout = sys.stdout
+    protocol = TextIOWrapper(os.fdopen(real, "wb"), encoding="utf-8")
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
+    try:
+        yield protocol
+    finally:
+        protocol.flush()
+        sys.stderr.flush()
+        os.dup2(real, 1)
+        sys.stdout = python_stdout
+        protocol.close()
+
+
 async def _run_stdio(server: Server) -> None:
+    import anyio
     from mcp.server.stdio import stdio_server
 
-    async with stdio_server() as (read_stream, write_stream):
+    with _stdout_reserved_for_the_protocol() as protocol:
+        await _serve_stdio(server, stdio_server(stdout=anyio.wrap_file(protocol)))
+
+
+async def _serve_stdio(server: Server, transport: Any) -> None:
+    async with transport as (read_stream, write_stream):
         await server.run(
             read_stream,
             write_stream,
@@ -615,6 +706,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=5174, help="Port for SSE transport")
     parser.add_argument("--stream", action="store_true", help="Enable WebSocket live streaming")
     args = parser.parse_args()
+    _send_package_logs_to_stderr()  # first: reading the configuration can already warn
 
     from ibkr_core_mcp import ClaudeToolkit, Config, GDriveCache, IBKRClient, SQLiteStore
 

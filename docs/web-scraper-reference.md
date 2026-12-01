@@ -187,8 +187,9 @@ crawl4ai-setup                 # installs the Playwright browser
 configured" and never touch Drive. To exercise Drive caching while working on `ibkr_core_mcp` in
 isolation, a local `.env` in this repo is fine — it is gitignored. Only four vars are needed, and
 `GOOGLE_DRIVE_FOLDER_ID` is not among them: `FIRECRAWL_API_KEY`, `GDRIVE_WEB_DOCS_FOLDER_ID` (an
-existing `web_docs/` folder ID), `GDRIVE_TOKEN_FILE`, and `GDRIVE_CREDENTIALS_FILE` (reuse an
-already-authenticated token to skip interactive OAuth). Verify with:
+existing `web_docs/` folder ID), `GDRIVE_TOKEN_FILE`, and `GDRIVE_CREDENTIALS_FILE` (a token made
+by `python -m ibkr_core_mcp.gdrive_auth`, or one already made; since 2026-11-30 no Drive call
+signs in by itself, it raises `DriveSignInRequiredError` naming that command). Verify with:
 
 ```bash
 pytest tests/test_web_scraper_dev_cache_live.py -v -m integration

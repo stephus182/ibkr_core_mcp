@@ -39,15 +39,14 @@ from datetime import UTC, datetime
 from typing import Any, ClassVar
 
 import requests
-from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.http import MediaIoBaseDownload, MediaIoBaseUpload
 
 from ibkr_core_mcp.config import Config
-from ibkr_core_mcp.gdrive_auth import build_drive_service, load_or_refresh_credentials, persist_credentials
+from ibkr_core_mcp.gdrive_auth import DRIVE_SCOPES, build_drive_service, require_credentials
 
 log = logging.getLogger(__name__)
 
-_SCOPES = ["https://www.googleapis.com/auth/drive"]
+_SCOPES = list(DRIVE_SCOPES)
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 
 # Firecrawl's own documented retry guidance (https://docs.firecrawl.dev/api-reference/errors,
@@ -357,7 +356,7 @@ class WebDocsStore:
                 gdrive_web_docs_folder_id.
     """
 
-    _SCOPES: ClassVar[list[str]] = ["https://www.googleapis.com/auth/drive"]
+    _SCOPES: ClassVar[list[str]] = list(DRIVE_SCOPES)
 
     def __init__(self, config: Config) -> None:
         """Prepare the store without contacting Drive.
@@ -373,31 +372,30 @@ class WebDocsStore:
         self._svc: Any = None
 
     def _get_service(self) -> Any:
-        """Return a cached Google Drive API v3 service, running the OAuth flow if needed.
+        """Return a cached Google Drive API v3 service, or say that a sign-in is needed.
 
-        Delegates token loading/refresh to `gdrive_auth.load_or_refresh_credentials`, the
-        same helper `GDriveCache._get_service` uses. If it returns None — no token file,
-        expired with no refresh token, or a refresh that failed — the interactive
-        `InstalledAppFlow` bootstrap runs and the result is persisted by
-        `gdrive_auth.persist_credentials` at mode 0o600.
+        Delegates token loading/refresh to `gdrive_auth.require_credentials`, the same helper
+        `GDriveCache._get_service` uses. With no usable token — no token file, expired with no
+        refresh token, or a refresh that failed — it raises `DriveSignInRequiredError`, whose
+        message names the command that signs in (`python -m ibkr_core_mcp.gdrive_auth`).
 
-        This used to be a third, independent copy of the OAuth dance, and it called
-        `creds.refresh(Request())` with no handler. `RefreshError` — what Google raises for
-        a revoked or expired refresh token — therefore propagated out of every Drive-backed
-        web tool instead of re-authenticating. The handling was added to `gdrive_auth.py`
-        in `b1a4efb` (2026-07-13) after a live run hit it; `cache.py` delegates and
-        recovered, this file kept its copy and did not (audit finding WEB-03, 2026-09-16).
+        Two earlier states, for the record. This used to be a third, independent copy of the
+        OAuth dance, and it called `creds.refresh(Request())` with no handler: `RefreshError` —
+        what Google raises for a revoked or expired refresh token — propagated out of every
+        Drive-backed web tool. The handling was added to `gdrive_auth.py` in `b1a4efb`
+        (2026-07-13) after a live run hit it; `cache.py` delegates and recovered, this file
+        kept its copy and did not (audit finding WEB-03, 2026-09-16). From then until
+        2026-11-30 both classes answered a missing token by running Google's interactive flow
+        where the call stood, which a model's tool call could reach: a browser window, a local
+        listener and a line on standard output from inside a server
+        (`tests/security/test_drive_sign_in.py`).
 
-        Source: https://developers.google.com/drive/api/quickstart/python
+        Raises:
+            DriveSignInRequiredError: There is no usable token.
         """
         if self._svc is not None:
             return self._svc
-        creds = load_or_refresh_credentials(self._cfg.gdrive_token_file, self._SCOPES)
-        if creds is None:
-            flow = InstalledAppFlow.from_client_secrets_file(str(self._cfg.gdrive_credentials_file), self._SCOPES)
-            creds = flow.run_local_server(port=0)
-            persist_credentials(self._cfg.gdrive_token_file, creds)
-        self._svc = build_drive_service(creds)
+        self._svc = build_drive_service(require_credentials(self._cfg.gdrive_token_file, self._SCOPES))
         return self._svc
 
     def _find_or_create_folder(self, name: str, parent_id: str) -> str:

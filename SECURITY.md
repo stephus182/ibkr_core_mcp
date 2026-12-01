@@ -151,6 +151,14 @@ operator's word to resolve the package's own gaps): every one of the 46 sets
 transport before a handler runs (§ Inputs below). That is one half of the cheat sheet's second
 practice. The other half, a `pattern` on string fields, is not done.
 
+Two more of that read's gaps were closed the same day, as one change (§ MCP Transports,
+*Standard output and the package's log records*). A tool call no longer starts Google's
+sign-in: with no usable token the two Drive classes raise `DriveSignInRequiredError`, and
+signing in is a command the operator runs, `python -m ibkr_core_mcp.gdrive_auth`. The stock
+server no longer discards what the package warns about: warnings and errors go to standard
+error, one line each, through the package's redaction. And in the stdio transport standard
+output is reserved for the protocol, whatever a library or a child process writes.
+
 ---
 
 ## Order Execution Security — Two-Gate System
@@ -771,6 +779,60 @@ allowing only loopback `Host` and `Origin` values on any port; a foreign `Host` 
 foreign `Origin` 403. `tests/security/test_transport_security.py` drives the Starlette app both
 ways; the SDK applies the same check to the `GET /sse` handshake and to `POST /messages/`.
 
+### Standard output and the package's log records (2026-11-30)
+
+The MCP specification, revision `2026-07-28`, stdio transport: "The server **MUST NOT** write
+anything to its `stdout` that is not a valid MCP message." And: "The server **MAY** write UTF-8
+strings to `stderr` for any logging purposes including informational, debug, and error
+messages." Until 2026-11-30 nothing held the first sentence and the package made no use of
+the second (`docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`, gaps 14
+and 18, both found by reading). Three things changed, in one commit.
+
+**Standard output is the transport's.** `mcp_server._stdout_reserved_for_the_protocol` keeps
+a duplicate of the real standard output for the transport and, for as long as the transport
+runs, points file descriptor 1 and `sys.stdout` where standard error points. A stray `print`,
+a library's banner and a child process that inherits descriptor 1 all land on standard
+error. This package can keep its own code from printing; it cannot keep every library at
+every version from doing so. One example, by reading: Crawl4AI 0.9.2's logger defaults to
+standard error "so that log output does not pollute stdout-based transports such as MCP
+stdio", the default before that being standard output, and this package accepts Crawl4AI
+from 0.5.0 (which release made the move was not looked up).
+
+**Google's sign-in is a command, never a side effect.** `GDriveCache._get_service` and
+`WebDocsStore._get_service` used to answer "no usable token" by running Google's interactive
+flow where the call stood. Both are reached from tool handlers, so a model's tool call could
+open a browser on the operator's machine, start a listener on a local port and block until
+somebody signed in; and by its source (google-auth-oauthlib 1.5.0, `flow.py`) the flow prints
+its prompt to standard output. Read in the source, not run. Both classes now call
+`gdrive_auth.require_credentials`, which raises `DriveSignInRequiredError` (a `CacheError`).
+The tool layer answers with one sentence naming the command; the operator runs
+`python -m ibkr_core_mcp.gdrive_auth`, which opens the browser, writes the token with mode
+0600 and never prints it. `gdrive_auth.sign_in` is the one function of the package that
+starts the flow and that command is its one caller.
+
+**Warnings and errors reach standard error.** The package, as a library should, attaches only
+a `NullHandler` to its logger, and the server attached nothing else, so the stock server
+discarded every record: a fired price alert, a failed write of the audit record and the line
+saying where the HTTP transport's token was written, all three of them warnings. (The
+`NullHandler` counts as a handler, so Python's last-resort handler was silent too; measured in
+a real process that day.) `mcp_server.main` now puts one handler on the package's logger
+before it reads the configuration. Each record leaves as one line through `redact_text`, an
+attached exception through `redact_error`, and no traceback: modules outside the model layer
+log an exception as it comes, a `requests` exception carries the request's address, and the
+Flex token travels in its query string. **Informational records stay off**: the package's
+informational lines were never read for what they hold, so this change does not switch them
+on. A host that builds its own server or calls `ClaudeToolkit` directly configures logging
+itself, as before.
+
+Held by `tests/security/test_protocol_stream.py` and `tests/security/test_drive_sign_in.py`,
+each test seen failing before the change.
+
+**Not held.** That each library the server loads keeps quiet on standard error is not this
+package's to hold. The warning lines themselves are not reviewed one by one here: one carries
+an account id (`claude_tools`, a P&L partition that is not numeric) and one carries IBKR's
+answer to an order that did not attach (`client`). They go to the operator's own standard
+error, which by the specification a client "**MAY** capture, forward, or ignore".
+
 ### The per-launch bearer token (2026-09-14)
 
 Host/Origin validation keeps out the browser and the LAN. It does nothing about another
@@ -855,6 +917,8 @@ the rest from the 2026-09-13 audit:
 | `test_transport_security.py` | The SSE transport rejects foreign `Host`/`Origin` and accepts loopback, with or without a port; it answers 401 to an absent, wrong, prefix, case-altered or scheme-altered bearer credential on both routes, and lets the real token through |
 | `test_tool_input_validation.py` | On the MCP transport an argument set that fails the tool's `inputSchema` never reaches `_dispatch`; a well-formed one does; no call in the package passes `validate_input=False`; every name the dispatcher routes is a listed tool (the SDK validates no other); the probe reaches the handler for all seven sets with validation off. Three of the seven carry an argument the schema does not declare (2026-11-30) |
 | `test_tool_schema_strictness.py` | Every object in every one of the 46 tool schemas sets `additionalProperties` to false, at any depth; no handler reads an argument its schema does not declare, followed into the helpers it hands its arguments to, and a use the probe cannot follow fails the test rather than passing it; the walk and the read probe are each shown to see what they look for (2026-11-30). Not held: a `pattern` on string fields |
+| `test_drive_sign_in.py` | Google's interactive sign-in starts only from the command `python -m ibkr_core_mcp.gdrive_auth`: neither Drive class starts it for a token that is absent or refused on refresh, each raises `DriveSignInRequiredError` instead; a tool call answers with a sentence naming the command, starts no flow and leaves standard output empty; the command writes the token with mode 0600 and never prints it; by reading the source, `run_local_server` is called in one function of the package, that function only by the command, and one module imports the flow; the stand-in flow is shown to print and to be recorded when something does start it (2026-11-30) |
+| `test_protocol_stream.py` | In the stdio transport a stray `print` and a write to file descriptor 1 land on standard error while the transport's stream alone reaches standard output, which is given back when the transport ends, and `_run_stdio` hands the SDK that stream; a warning of the package reaches standard error through the server's handler and not standard output, once however often the handler is asked for, as one scrubbed line with no traceback; informational records stay off; `main` sets this before it reads the configuration; without the handler the same warning reaches nobody (2026-11-30) |
 
 Each structural file also feeds its checker a deliberately-violating snippet, so the guard is
 proven able to fire. The properties, as a constitution: **(1)** no order reaches IBKR except
@@ -1506,8 +1570,12 @@ with os.fdopen(fd, "w") as fh:
 os.chmod(token_path, 0o600)   # O_CREAT's mode applies only on creation; the chmod covers an existing file
 ```
 
-(`gdrive_auth.persist_credentials` — **the one place it exists.** `cache.GDriveCache` and
-`web_scraper.WebDocsStore` both delegate to it.)
+(`gdrive_auth.persist_credentials` — **the one place it exists.** Since 2026-11-30 it has two
+callers, both in `gdrive_auth`: the refresh of an expired token, and `sign_in`, the function
+behind the command `python -m ibkr_core_mcp.gdrive_auth`. `cache.GDriveCache` and
+`web_scraper.WebDocsStore` read the token through `gdrive_auth.require_credentials` and write
+none; until that day each of them could start Google's sign-in and wrote the token it
+returned.)
 
 The same `O_CREAT … 0o600` idiom writes two other files, each its own control and none a
 copy of this one: `mcp_server._issue_sse_token` (the per-launch SSE token, § Transport

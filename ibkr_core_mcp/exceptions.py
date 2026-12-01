@@ -86,6 +86,18 @@ class CacheWriteError(CacheError):
     """Failed to write to Drive cache."""
 
 
+class DriveSignInRequiredError(CacheError):
+    """There is no usable Google Drive token, and an operator has to sign in.
+
+    Raised by `gdrive_auth.require_credentials` when the token file is absent, expired with
+    nothing to refresh it, or refused on refresh. Until 2026-11-30 the two Drive classes
+    answered that by running Google's interactive flow where the call stood, which a model's
+    tool call could reach. Nothing does that now: the message names the command to run,
+    `python -m ibkr_core_mcp.gdrive_auth`. A `CacheError`, so a caller that already catches
+    Drive failures catches this one.
+    """
+
+
 class StoreError(IBKRCoreError):
     """SQLite store error."""
 

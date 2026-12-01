@@ -32,6 +32,14 @@ audit record for every session write; then the documents. The entries live in th
 below. The consumer's half — importing the owner, deleting its own copies — waits for the pin.
 
 ### Added
+- **`python -m ibkr_core_mcp.gdrive_auth`, the one way to sign in to Google Drive, and
+  `DriveSignInRequiredError` (2026-11-30).** The command runs Google's interactive flow with the
+  client file in `GDRIVE_CREDENTIALS_FILE` and writes the token to `GDRIVE_TOKEN_FILE` with mode
+  0600; it does nothing when that token is already usable (remove the file to sign in again, as
+  another account or for another scope) and exits 2 when the client file is missing.
+  `gdrive_auth` also gains `require_credentials`, `sign_in`, `DRIVE_SCOPES` (the scope, named
+  once for the command and both Drive classes) and `SIGN_IN_COMMAND`. The exception is exported
+  from the package. Why: the entry under *Security* below.
 - **`docs/gateway-auth-reference.md` says what IBKR ships in the gateway zip (2026-11-29;
   documentation only, nothing installed changes).** New § "What IBKR ships in the gateway zip".
   IBKR has published no gateway build since 24 April 2023: its download server's `Last-Modified`
@@ -453,6 +461,20 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   exits rc 0 and the running instance opens the window, out of the handle's reach).
 
 ### Changed
+- **Google Drive no longer signs in by itself: a Drive call without a usable token raises
+  `DriveSignInRequiredError` (2026-11-30). BREAKING for a first sign-in.** Until now
+  `GDriveCache` and `WebDocsStore` opened a browser at the first call that found no token, or a
+  revoked one. They raise instead, and the message names the command to run once in a terminal:
+  `python -m ibkr_core_mcp.gdrive_auth` (it reads `GDRIVE_CREDENTIALS_FILE` and
+  `GDRIVE_TOKEN_FILE`, and takes `--env-file`). A machine that already holds a usable token sees
+  no difference, and a refresh still happens by itself. `DriveSignInRequiredError` is a
+  `CacheError`, so code that already catches Drive failures catches it. The entry is under
+  *Security* below.
+- **The stock MCP server writes the package's warnings and errors to standard error
+  (2026-11-30).** It used to discard them. One line each, scrubbed; informational records stay
+  off. In the stdio transport, anything other than a protocol message that is written to
+  standard output is sent to standard error. A host that builds its own server or calls
+  `ClaudeToolkit` directly is not affected. The entry is under *Security* below.
 - **An MCP client that sends an argument a tool does not declare is now refused (2026-11-30).**
   It used to be ignored. The answer is `Input validation error: Additional properties are not
   allowed ('<name>' was unexpected)`, and the handler does not run. Every tool schema now sets
@@ -1272,6 +1294,54 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     Nothing makes a user take a dedicated account: it is a recommendation.
   - Sources: https://developers.google.com/workspace/drive/api/guides/api-specific-auth and
     https://support.google.com/cloud/answer/15549945
+- **A tool call can no longer start Google's sign-in; in the stdio transport standard output is
+  reserved for the protocol; and the server's warnings reach standard error (2026-11-30).** The
+  second fix after the full read of that day
+  (`docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`, gaps 14 and 18, both
+  found by reading), on the operator's word: "I propose we adress these and resolve".
+  - **What is asked.** MCP specification, revision `2026-07-28`, stdio transport: "The server
+    **MUST NOT** write anything to its `stdout` that is not a valid MCP message." And: "The
+    server **MAY** write UTF-8 strings to `stderr` for any logging purposes including
+    informational, debug, and error messages."
+    https://modelcontextprotocol.io/specification/2026-07-28
+  - **The sign-in.** With no usable token, `GDriveCache._get_service` and
+    `WebDocsStore._get_service` ran Google's interactive flow where the call stood. Tool handlers
+    reach both, so a model's tool call could open a browser on the operator's machine, start a
+    listener on a local port and block until somebody signed in; by its source
+    (google-auth-oauthlib 1.5.0, `flow.py`) the flow also prints its prompt to standard output.
+    Read, not run. Both classes now raise `DriveSignInRequiredError`, and the tool layer answers
+    `Tool '<name>' failed: Google Drive is not signed in on this machine. The operator runs
+    `python -m ibkr_core_mcp.gdrive_auth` in a terminal and signs in; then retry.` That command
+    is new: it opens the browser, writes the token with mode 0600 and never prints it.
+    `gdrive_auth.sign_in` is the one function of the package that starts the flow, and the
+    command is its one caller.
+  - **Standard output.** For as long as the stdio transport runs, file descriptor 1 and
+    `sys.stdout` point where standard error points, and the transport writes through a duplicate
+    of the real standard output taken first (`mcp_server._stdout_reserved_for_the_protocol`). A
+    stray `print`, a library's banner and a child process that inherits the descriptor land on
+    standard error. Checking this package's own `print` calls would not have held the sentence
+    above: libraries print too, and by version. Crawl4AI 0.9.2's logger defaults to standard
+    error "so that log output does not pollute stdout-based transports such as MCP stdio", the
+    default before that being standard output, and the floor here is 0.5.0.
+  - **The log records.** The package attaches only a `NullHandler` to its logger and the server
+    attached nothing else, so the stock server discarded every record: a fired price alert, a
+    failed write of the audit record and the line saying where the HTTP transport's token was
+    written, all three of them warnings (a package warning printed nothing in a real process,
+    while another logger's did). `mcp_server.main` now puts one handler on the package's logger
+    before it reads the configuration: warnings and errors, one line each, the message through
+    `redact_text` and an attached exception through `redact_error`, no traceback.
+    **Informational records stay off**; they were never read for what they hold.
+  - **Held by tests, each seen failing first:** `tests/security/test_drive_sign_in.py` (16) and
+    `tests/security/test_protocol_stream.py` (9). The test that required a revoked token to send
+    the operator through the browser (audit finding WEB-03, 2026-09-16) now requires the
+    sign-in error instead; what WEB-03 was about, that the refusal is caught and not
+    propagated, is kept.
+  - **Not held.** Whether each library keeps quiet on standard error. And the warning lines are
+    not reviewed one by one: one carries an account id and one IBKR's answer to an order that
+    did not attach. They go to the operator's own standard error.
+  - Package files changed: `gdrive_auth.py`, `cache.py`, `web_scraper.py`, `mcp_server.py`,
+    `claude_tools.py` (one sentence in `_safe_error`), `exceptions.py`, `__init__.py`, and a
+    comment in `flex_query.py`. No module added.
 - **Every tool's input schema is closed: on the MCP transport an argument a tool does not declare
   is refused before a handler runs (2026-11-30).** The first fix after the full read of that day
   (`docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`, gap 4), on the operator's

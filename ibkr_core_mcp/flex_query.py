@@ -441,10 +441,11 @@ class FlexQueryClient:
         """Whether a Drive folder for account data is configured at all.
 
         Without one there is no backup to make, and asking Drive anyway is worse than
-        useless: without a token `GDriveCache._get_service` runs the interactive OAuth flow
-        (`InstalledAppFlow.run_local_server`) before it checks that a folder is set, then
-        raises — a browser window, then a warning, on every pull, about a feature nobody set
-        up. The two settings that name the account folder are the ones
+        useless: `GDriveCache._get_service` looks for a token before it checks that a folder
+        is set, so every pull would end in a warning about a feature nobody set up. (Until
+        2026-11-30 it was worse: without a token that method ran the interactive OAuth flow,
+        a browser window on every pull. It now raises `DriveSignInRequiredError` instead.)
+        The two settings that name the account folder are the ones
         `GDriveCache._resolve_account_folder` reads.
         """
         cfg = self._config

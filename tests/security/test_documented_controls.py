@@ -178,12 +178,16 @@ def test_the_documented_0600_token_write_lives_where_security_md_says():
 
     # The property that matters for the Drive token: ONE implementation, and neither of the
     # two consumers carries a copy. Both did once; the copy in web_scraper.py is what missed
-    # b1a4efb's RefreshError fix.
+    # b1a4efb's RefreshError fix. Since 2026-11-30 the two delegate through
+    # `require_credentials`, which wraps `load_or_refresh_credentials` and raises where they
+    # used to start a sign-in; neither calls the token write at all now, only the sign-in
+    # command and a refresh do (`test_drive_sign_in.py`).
     for consumer in ("cache.py", "web_scraper.py"):
         assert sequence not in (package / consumer).read_text(), f"{consumer} has its own copy of the token write again"
-        assert "load_or_refresh_credentials" in (package / consumer).read_text(), (
+        assert "require_credentials" in (package / consumer).read_text(), (
             f"{consumer} no longer delegates to gdrive_auth"
         )
+        assert "persist_credentials" not in (package / consumer).read_text(), f"{consumer} writes a token again"
 
     security_md = (_ROOT / "SECURITY.md").read_text()
     section = security_md[security_md.index("### OAuth Token File Permissions") :][:2000]

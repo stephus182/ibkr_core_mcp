@@ -42,6 +42,21 @@ shares the limit without sharing the pacer, and breaking it earns HTTP 429 plus 
 penalty box on the IP for every endpoint — all 46 tools included. Details and the practical rule:
 [`gateway-auth-reference.md`](gateway-auth-reference.md) § Rate limits.
 
+### What the server writes where (2026-11-30)
+
+- **Standard output carries protocol messages only.** For as long as the stdio transport
+  runs, anything else written to standard output, by this package, a library it loads or a
+  child process, is sent to standard error instead.
+- **Standard error carries the package's warnings and errors**, one line each
+  (`time LEVEL logger: message`), scrubbed of secrets and of the home directory, with no
+  traceback. A fired price alert is one of these lines. Informational records are not
+  written. What becomes of a server's standard error is the client's choice: by the
+  specification it "**MAY** capture, forward, or ignore" it.
+- **Google Drive must be signed in beforehand.** A tool that needs Drive and finds no usable
+  token answers `Google Drive is not signed in on this machine` and names the command to
+  run in a terminal: `python -m ibkr_core_mcp.gdrive_auth`. The server never opens a browser
+  for it.
+
 ## HTTP/SSE — dashboard and chatbots
 
 ```bash

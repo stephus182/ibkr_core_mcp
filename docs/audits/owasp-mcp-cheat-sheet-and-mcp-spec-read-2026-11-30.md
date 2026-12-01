@@ -371,6 +371,31 @@ or a real date.
 
 The other twenty-four gaps are as § D lists them.
 
+## Addendum, 2026-11-30, later the same day: gaps 14 and 18 are closed
+
+Everything above is left as written. This records the second thing done afterwards, on the same
+word of the operator.
+
+**Gap 14** (a tool's path can start Google's interactive sign-in, which prints to standard
+output) and **gap 18** (the stock server discards the package's log records) were dealt with as
+one change:
+
+- with no usable token the two Drive classes raise `DriveSignInRequiredError`; signing in is
+  the command `python -m ibkr_core_mcp.gdrive_auth`, and no call path starts the flow;
+- in the stdio transport, standard output is reserved for the protocol: file descriptor 1 and
+  `sys.stdout` point at standard error while the transport runs, so the specification's
+  sentence no longer rests on what this package or a library it loads happens to print;
+- the server sends the package's warnings and errors to standard error, one scrubbed line
+  each. Informational records are still discarded, on purpose.
+
+Held by `tests/security/test_drive_sign_in.py` and `tests/security/test_protocol_stream.py`.
+
+The line of § B that answers **NO** to "The server **MUST NOT** write anything to its `stdout`
+that is not a valid MCP message" would now be answered **YES** for this package's own process,
+by construction and by test. It was read and tested, not run against a client.
+
+Still as § D lists them: the other twenty-two gaps, and the `pattern` half of gap 4.
+
 ## Addendum, 2026-12-01: gap 3 is decided, not changed
 
 Everything above is left as written. **Gap 3** (the Drive grant is the whole Drive) is decided by

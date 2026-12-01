@@ -338,7 +338,9 @@ ibkr_core_mcp in isolation (not inside a consuming project), a local `.env` **in
 repo** is fine — it's gitignored and never committed. Only 4 vars are needed (no
 `GOOGLE_DRIVE_FOLDER_ID` required): `FIRECRAWL_API_KEY`, `GDRIVE_WEB_DOCS_FOLDER_ID`
 (an existing `web_docs/` folder ID), `GDRIVE_TOKEN_FILE`, `GDRIVE_CREDENTIALS_FILE`
-(reuse an already-authenticated token to skip interactive OAuth). Verify with:
+(a token made by `python -m ibkr_core_mcp.gdrive_auth`, or one already made: since 2026-11-30
+nothing in the package signs in by itself, and a Drive call without a usable token raises
+`DriveSignInRequiredError` naming that command). Verify with:
 
 ```bash
 set -a; source ./.env; set +a
@@ -419,7 +421,7 @@ ibkr_core_mcp/
 ├── rate_limiter.py       # Proactive per-endpoint pacing (sliding window) + backoff on 429
 ├── config.py             # Config dataclass loaded from environment variables
 ├── secret_store.py       # The OS keychain behind the one loader — a secret is read env → keychain → .env (checklist 7.1)
-├── gdrive_auth.py        # Shared Google OAuth token/refresh helper (used by cache + web_scraper)
+├── gdrive_auth.py        # Shared Google OAuth token/refresh helper (used by cache + web_scraper); `python -m ibkr_core_mcp.gdrive_auth` is the one sign-in
 └── gateway/
     ├── __init__.py
     ├── manager.py        # GatewayManager — Docker lifecycle; start() guarded by restart_refusal; read_login_events; KeepAwake (F45)
