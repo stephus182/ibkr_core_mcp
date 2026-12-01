@@ -715,6 +715,11 @@ The IBKR Client Portal Gateway must run on the **same machine** as the browser u
      `tests/security/test_tool_capabilities.py` fails; `ORDER_EXECUTION` cannot be declared at all.
      If the tool mutates state, add it to that test's frozen mutating-tool list and to `SECURITY.md`'s
      capability table.
+   - Close the schema: `"additionalProperties": False` in `input_schema` (and in any object nested in
+     it), and declare every argument the handler reads, including one read by a helper it hands its
+     arguments to. `tests/security/test_tool_schema_strictness.py` fails on an open object and on a key
+     read but not declared (2026-11-30). On the MCP transport an undeclared argument is refused before
+     the handler runs; `ClaudeToolkit.execute` has no schema step.
    - If the handler needs an account ID, use `self._first_account_id()` (single) or `self._all_account_ids()` (all). Do **not** inline `get_accounts()` — the helpers centralise the `"accountId"` / `"id"` key fallback.
    - If the handler needs a `conid`, use `contracts[0].get("conid") or contracts[0].get("con_id")` to match `_fetch_market_data`.
    - Register the handler in the `execute()` dispatch dict.

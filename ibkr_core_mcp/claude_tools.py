@@ -643,6 +643,7 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["symbol", "period"],
+            "additionalProperties": False,
         },
     },
     {
@@ -669,13 +670,14 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["symbol", "timeframe", "period", "end"],
+            "additionalProperties": False,
         },
     },
     {
         "name": "list_cache",
         "capabilities": frozenset({"READ_ONLY"}),
         "description": "List all datasets currently cached in Google Drive.",
-        "input_schema": {"type": "object", "properties": {}, "required": []},
+        "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
     },
     {
         "name": "get_account_summary",
@@ -687,7 +689,7 @@ TOOL_DEFINITIONS = [
             "unrealized P&L use get_ledger (per-currency) or get_pnl (per account "
             "partition, no realized figure); for per-position detail use get_positions."
         ),
-        "input_schema": {"type": "object", "properties": {}, "required": []},
+        "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
     },
     {
         "name": "get_positions",
@@ -698,7 +700,7 @@ TOOL_DEFINITIONS = [
             "daily/unrealized P&L (not per-position) use get_pnl; for account "
             "totals (net liq, cash, buying power) use get_account_summary."
         ),
-        "input_schema": {"type": "object", "properties": {}, "required": []},
+        "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
     },
     {
         "name": "get_trades",
@@ -735,6 +737,7 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": [],
+            "additionalProperties": False,
         },
     },
     {
@@ -746,7 +749,7 @@ TOOL_DEFINITIONS = [
             "upload year-by-year XML files to Drive first, then run this once. "
             "Duplicates are handled automatically. Runs check_flex_coverage at the end."
         ),
-        "input_schema": {"type": "object", "properties": {}, "required": []},
+        "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
     },
     {
         "name": "import_flex_file",
@@ -764,6 +767,7 @@ TOOL_DEFINITIONS = [
                 "path": {"type": "string", "description": "Absolute path to the Flex XML file"},
             },
             "required": ["path"],
+            "additionalProperties": False,
         },
     },
     {
@@ -775,7 +779,7 @@ TOOL_DEFINITIONS = [
             "with no recorded executions (which may reflect genuine inactivity or missing imports — "
             "use verify_flex_import to distinguish). Does not verify completeness against source."
         ),
-        "input_schema": {"type": "object", "properties": {}, "required": []},
+        "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
     },
     {
         "name": "verify_flex_import",
@@ -788,7 +792,7 @@ TOOL_DEFINITIONS = [
             "summary. A missing tradeID means that execution was not imported. "
             "Does not touch the trade data. It does write to the import manifest (flex_import_log): a first-encounter entry, and verified_at on each successful check."
         ),
-        "input_schema": {"type": "object", "properties": {}, "required": []},
+        "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
     },
     {
         "name": "sync_flex_trades",
@@ -810,6 +814,7 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": [],
+            "additionalProperties": False,
         },
     },
     {
@@ -833,7 +838,7 @@ TOOL_DEFINITIONS = [
             "Each line quotes IBKR's own description of the order, which states its time in force "
             "in words (', Day', ', GTC'); for the typed value use get_order_status."
         ),
-        "input_schema": {"type": "object", "properties": {}, "required": []},
+        "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
     },
     {
         "name": "diagnose_orders",
@@ -844,7 +849,7 @@ TOOL_DEFINITIONS = [
             "Shows ALL orders regardless of status, plus the raw response shape, "
             "so you can identify whether orders are present but filtered, or genuinely absent."
         ),
-        "input_schema": {"type": "object", "properties": {}, "required": []},
+        "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
     },
     {
         "name": "get_ledger",
@@ -854,7 +859,7 @@ TOOL_DEFINITIONS = [
             "the IBKR account — differs from get_account_summary's single "
             "aggregate figure."
         ),
-        "input_schema": {"type": "object", "properties": {}, "required": []},
+        "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
     },
     {
         "name": "get_allocation",
@@ -864,13 +869,13 @@ TOOL_DEFINITIONS = [
             "category (aggregated percentages, not per-position detail — for "
             "individual holdings use get_positions)."
         ),
-        "input_schema": {"type": "object", "properties": {}, "required": []},
+        "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
     },
     {
         "name": "get_pa_periods",
         "capabilities": frozenset({"READ_ONLY"}),
         "description": "Get the list of valid period strings for get_pa_performance queries. Call this first if unsure which period to use.",
-        "input_schema": {"type": "object", "properties": {}, "required": []},
+        "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
     },
     {
         "name": "get_pa_performance",
@@ -890,6 +895,7 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["period"],
+            "additionalProperties": False,
         },
     },
     {
@@ -915,6 +921,7 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["symbol"],
+            "additionalProperties": False,
         },
     },
     {
@@ -937,6 +944,7 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["symbol"],
+            "additionalProperties": False,
         },
     },
     {
@@ -959,6 +967,7 @@ TOOL_DEFINITIONS = [
                 "exchange": {"type": "string", "default": "SMART"},
             },
             "required": ["symbol"],
+            "additionalProperties": False,
         },
     },
     {
@@ -988,6 +997,7 @@ TOOL_DEFINITIONS = [
                 "max_results": {"type": "integer", "default": 25},
             },
             "required": ["scan_code"],
+            "additionalProperties": False,
         },
     },
     {
@@ -1004,6 +1014,7 @@ TOOL_DEFINITIONS = [
                 "max_results": {"type": "integer", "default": 10},
             },
             "required": [],
+            "additionalProperties": False,
         },
     },
     {
@@ -1097,6 +1108,7 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["symbol", "timeframe", "period", "end"],
+            "additionalProperties": False,
         },
     },
     {
@@ -1126,6 +1138,7 @@ TOOL_DEFINITIONS = [
                 "strategy_name": {"type": "string", "description": "Human-readable name", "default": ""},
             },
             "required": ["code", "symbol", "timeframe", "period", "end"],
+            "additionalProperties": False,
         },
     },
     {
@@ -1169,6 +1182,7 @@ TOOL_DEFINITIONS = [
                 "end": {"type": "string", "description": "For source='backtest': cache end-date key (optional)"},
             },
             "required": ["symbol"],
+            "additionalProperties": False,
         },
     },
     {
@@ -1200,6 +1214,7 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["symbol", "timeframe", "period", "end"],
+            "additionalProperties": False,
         },
     },
     {
@@ -1256,6 +1271,7 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["symbol", "action", "quantity"],
+            "additionalProperties": False,
         },
     },
     {
@@ -1277,7 +1293,7 @@ TOOL_DEFINITIONS = [
             "get_positions; for account totals (net liq, cash, buying power) use "
             "get_account_summary."
         ),
-        "input_schema": {"type": "object", "properties": {}, "required": []},
+        "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
     },
     {
         "name": "search_contract",
@@ -1310,6 +1326,7 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["symbol"],
+            "additionalProperties": False,
         },
     },
     {
@@ -1334,6 +1351,7 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["symbols"],
+            "additionalProperties": False,
         },
     },
     {
@@ -1408,6 +1426,7 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["symbols"],
+            "additionalProperties": False,
         },
     },
     {
@@ -1437,13 +1456,14 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["symbol"],
+            "additionalProperties": False,
         },
     },
     {
         "name": "get_alerts",
         "capabilities": frozenset({"READ_ONLY"}),
         "description": "List all IBKR price alerts configured on the account.",
-        "input_schema": {"type": "object", "properties": {}, "required": []},
+        "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
     },
     {
         "name": "create_price_alert",
@@ -1508,6 +1528,7 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["symbol", "operator", "price"],
+            "additionalProperties": False,
         },
     },
     {
@@ -1520,6 +1541,7 @@ TOOL_DEFINITIONS = [
                 "alert_id": {"type": "string", "description": "Alert ID from get_alerts"},
             },
             "required": ["alert_id"],
+            "additionalProperties": False,
         },
     },
     {
@@ -1536,6 +1558,7 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["alert_id"],
+            "additionalProperties": False,
         },
     },
     {
@@ -1583,13 +1606,14 @@ TOOL_DEFINITIONS = [
                 "name": {"type": "string", "description": "New alert name"},
             },
             "required": ["alert_id"],
+            "additionalProperties": False,
         },
     },
     {
         "name": "get_watchlists",
         "capabilities": frozenset({"READ_ONLY"}),
         "description": "List all IBKR watchlists and their contents.",
-        "input_schema": {"type": "object", "properties": {}, "required": []},
+        "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
     },
     {
         "name": "get_order_status",
@@ -1601,6 +1625,7 @@ TOOL_DEFINITIONS = [
                 "order_id": {"type": "string", "description": "IBKR order ID"},
             },
             "required": ["order_id"],
+            "additionalProperties": False,
         },
     },
     {
@@ -1626,6 +1651,7 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["symbol", "timeframe", "period", "end"],
+            "additionalProperties": False,
         },
     },
     {
@@ -1673,6 +1699,7 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["query"],
+            "additionalProperties": False,
         },
     },
     {
@@ -1710,6 +1737,7 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["url"],
+            "additionalProperties": False,
         },
     },
     {
@@ -1752,6 +1780,7 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["domain", "query"],
+            "additionalProperties": False,
         },
     },
     {
@@ -1780,6 +1809,7 @@ TOOL_DEFINITIONS = [
                 },
             },
             "required": ["url"],
+            "additionalProperties": False,
         },
     },
 ]

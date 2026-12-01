@@ -52,6 +52,21 @@ MALFORMED = [
         {"conid": "one", "symbol": "X", "threshold": 1.0, "direction": "above"},
         id="wrong-type-server-local",
     ),
+    # An argument the schema does not declare, beside arguments that are all valid: refused
+    # since 2026-11-30, when every schema was closed with `additionalProperties: false`
+    # (`test_tool_schema_strictness.py`). One case per shape the definitions are written in:
+    # a toolkit tool with properties, one that declares none, and a server-local one.
+    pytest.param(
+        "fetch_page",
+        {"url": "https://example.com/", "also_fetch": "https://example.org/"},
+        id="undeclared-argument",
+    ),
+    pytest.param("get_positions", {"account": "all"}, id="undeclared-argument-no-properties"),
+    pytest.param(
+        "get_price_alerts",
+        {"active_only": True, "symbol": "X"},
+        id="undeclared-argument-server-local",
+    ),
 ]
 
 

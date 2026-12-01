@@ -145,6 +145,12 @@ as a commit message: the Google Drive grant is the whole Drive, widened from `dr
 records the narrow scope as a pass. Nothing is changed for any of them in this commit: the
 operator asked for the full assessment before any plan of fixes.
 
+**Since that read.** The tool schemas are closed (2026-11-30, later the same day, on the
+operator's word to resolve the package's own gaps): every one of the 46 sets
+`additionalProperties` to false, so an argument a tool does not declare is refused on the MCP
+transport before a handler runs (§ Inputs below). That is one half of the cheat sheet's second
+practice. The other half, a `pattern` on string fields, is not done.
+
 ---
 
 ## Order Execution Security — Two-Gate System
@@ -493,14 +499,31 @@ inheriting it. Until 2026-09-14 the property was the SDK's default and nothing m
 sent a malformed argument — which matters because `mcp` is the one dependency with a hard
 ceiling (`mcp<2`: 2.0 removed the decorator carrying that default), so a port could drop the
 check while every existing test stayed green.
-`tests/security/test_tool_input_validation.py` now drives four malformed sets (wrong type,
-missing required, enum violation, and the same on a server-local tool) through the real
+`tests/security/test_tool_input_validation.py` now drives seven malformed sets (wrong type,
+missing required, enum violation, the same on a server-local tool, and since 2026-11-30 an
+argument the schema does not declare, on a tool with properties, on one with none and on a
+server-local one) through the real
 request handler and asserts `_dispatch` — the single funnel behind every tool call — is never
 reached; that no call anywhere in the package passes `validate_input=False`; and, because the
 SDK validates only tools it has listed, that every name `_dispatch` routes is a listed tool.
-A probe proves all four cases reach the handler once validation is switched off.
+A probe proves all seven cases reach the handler once validation is switched off.
 On the Anthropic-API path (`ClaudeToolkit.execute`) there is no schema step: handlers coerce
 what they read and any exception becomes one fixed `_safe_error` sentence.
+
+**The schemas are closed (2026-11-30).** JSON Schema admits what it does not forbid, and until
+that day no schema here forbade anything: `fetch_market_data` validated with an argument nobody
+had declared (measured in-process;
+`docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`, gap 4). Every one of the 46
+schemas now sets `additionalProperties` to false, written out in each definition, and a client
+that sends an undeclared argument is told `Input validation error: Additional properties are not
+allowed ('<name>' was unexpected)`. `tests/security/test_tool_schema_strictness.py` holds two
+properties: every object in every schema is closed, at any depth; and no handler reads an
+argument its schema does not declare, followed through the helpers a handler hands its
+arguments to, since such an argument would now be unreachable over MCP while still working for a
+host that calls `execute`. Six planted breaks were each caught. OWASP's *MCP Security Cheat
+Sheet*, practice 2, asks for this and for a `pattern` on string fields; **the `pattern` half is
+not done**: a wrong pattern refuses a real symbol or date, and it wants a pass of its own, field
+by field.
 
 **Outputs.** All 46 tools return unstructured text; none declares an `outputSchema`, so there
 is nothing to validate and none was invented. Rule: a future tool that returns structured
@@ -830,7 +853,8 @@ the rest from the 2026-09-13 audit:
 | `test_path_identifier_validation.py` | Every value interpolated into a URL path in `client.py` is itself passed to a validator, or listed with a reason; the checker fires on an unguarded snippet, ignores prose that merely begins with a path, and holds no exemption for an interpolation that no longer exists |
 | `test_published_identifiers.py` | No tracked file in this PUBLIC repository carries the account holder's real account number, and the live-shape fixture carries no owner-scoped value at all — every scalar in it is a placeholder, a flag, or sits under a named structural exemption; the scan is proven non-vacuous against the placeholders it must find, and against the specific values that were once published |
 | `test_transport_security.py` | The SSE transport rejects foreign `Host`/`Origin` and accepts loopback, with or without a port; it answers 401 to an absent, wrong, prefix, case-altered or scheme-altered bearer credential on both routes, and lets the real token through |
-| `test_tool_input_validation.py` | On the MCP transport an argument set that fails the tool's `inputSchema` never reaches `_dispatch`; a well-formed one does; no call in the package passes `validate_input=False`; every name the dispatcher routes is a listed tool (the SDK validates no other); the probe reaches the handler for all four sets with validation off |
+| `test_tool_input_validation.py` | On the MCP transport an argument set that fails the tool's `inputSchema` never reaches `_dispatch`; a well-formed one does; no call in the package passes `validate_input=False`; every name the dispatcher routes is a listed tool (the SDK validates no other); the probe reaches the handler for all seven sets with validation off. Three of the seven carry an argument the schema does not declare (2026-11-30) |
+| `test_tool_schema_strictness.py` | Every object in every one of the 46 tool schemas sets `additionalProperties` to false, at any depth; no handler reads an argument its schema does not declare, followed into the helpers it hands its arguments to, and a use the probe cannot follow fails the test rather than passing it; the walk and the read probe are each shown to see what they look for (2026-11-30). Not held: a `pattern` on string fields |
 
 Each structural file also feeds its checker a deliberately-violating snippet, so the guard is
 proven able to fire. The properties, as a constitution: **(1)** no order reaches IBKR except
@@ -1768,7 +1792,7 @@ No single control is the sole barrier. Each threat has layered mitigations:
 | Browser tab drives the MCP server (DNS rebinding) | SSE transport bound to `127.0.0.1` | `TransportSecuritySettings`: foreign `Host` → 421, foreign `Origin` → 403 |
 | Another local process drives the SSE server | `_BearerTokenGate`: every request to `/sse` and `/messages/` presents this launch's token or gets 401, checked with `hmac.compare_digest` before Host/Origin | stdio is the default and has no HTTP surface at all; SSE is opt-in and loopback-only; order execution and credentials stay unreachable through this server whatever the caller. The gateway's own port is another matter: § Residual risk — Docker bridge-network sibling containers |
 | A fetched page instructs the model to send account data to an attacker's host | No credential or order capability is reachable by any chain (`test_tool_capabilities.py`, `test_order_write_boundary.py`) | Every fetch tool carries `openWorldHint=true` for clients that confirm outbound calls; the URL is visible in the transcript — accepted composition risk (§ Tool composition) |
-| Malformed tool arguments reach a handler over MCP | `inputSchema` validation before `_dispatch`, `validate_input=True` stated explicitly and held by `test_tool_input_validation.py`, which also holds that every routed name is a listed one | Handlers coerce what they read and `_safe_error` bounds any failure |
+| Malformed tool arguments reach a handler over MCP | `inputSchema` validation before `_dispatch`, `validate_input=True` stated explicitly and held by `test_tool_input_validation.py`, which also holds that every routed name is a listed one; every schema closed with `additionalProperties: false` since 2026-11-30, so an undeclared argument is malformed too (`test_tool_schema_strictness.py`). String formats are not constrained by a `pattern` | Handlers coerce what they read and `_safe_error` bounds any failure |
 | Sandbox DoS (infinite loop / large allocation) | 10-second execution timeout | 4,096-character code length cap |
 | SSRF via Flex URL field | Domain allowlist prefix check | HTTPS enforced on all external connections |
 | SSRF via the local browser (`fetch_page` / `crawl_site`) or the seeder (`search_site`) | `_validate_public_url` blocks private/loopback/link-local/reserved/shared-range hosts before anything is constructed, parsing decimal/hex/octal literals locally; the validate-before-reach order is asserted by `test_ssrf_boundary.py` | `_reject_private_requests` re-checks every request Chromium actually makes (navigation, redirects, subresources) at the Playwright level; `_reject_private_httpx_request` does the same on the seeder's httpx client for `search_site`. Crawl4AI is also an opt-in extra (`pip install ibkr_core_mcp[scraper]`) — base install has no local-fetch surface at all |
@@ -1803,7 +1827,7 @@ The following rules are enforced at PR review. Any PR that violates them will be
 9. **Never widen the sandbox by accident** — a name added to `backtest._PANDAS_ALLOWED_ATTRS` / `_NUMPY_ALLOWED_ATTRS`, or an object added to `build_sandbox()`, is a security change: check it accepts no path, buffer, callable or string resolved as a name, and update the frozen sets in `tests/security/test_sandbox_boundary.py` in the same commit. The same holds for a name added to `backtest._SANDBOX_BUILTIN_NAMES`, pinned in `tests/security/test_sandbox_boundary.py`, for a module added to `backtest._PRELOADED_FOR_C_CODE`, pinned in `tests/security/test_sandbox_cold_path.py`, and for lowering `RestrictedPython>=9.0` in `pyproject.toml`; and a test of what a strategy *can* do runs in a fresh child, not in the pytest process.
 10. **Never spawn a process outside `order_confirm`, `gateway/manager` and `backtest`** without adding the module to `tests/security/test_subprocess_boundary.py` with the reason; never `shell=True`.
 11. **Never let a fetch reach a model-supplied host before `_validate_public_url`**, and install `_install_ssrf_guard` on every browser this package opens.
-12. **Never register the MCP call handler with `validate_input=False`**, and add every new server-local tool to `_ALL_TOOL_DEFS` as well as to `_dispatch` — the SDK validates only tools it has listed. Give any future tool that returns structured content an `outputSchema`. `tests/security/test_tool_input_validation.py` holds the first two; the third is a rule until a structured tool exists.
+12. **Never register the MCP call handler with `validate_input=False`**, and add every new server-local tool to `_ALL_TOOL_DEFS` as well as to `_dispatch` — the SDK validates only tools it has listed. Give any future tool that returns structured content an `outputSchema`. `tests/security/test_tool_input_validation.py` holds the first two; the third is a rule until a structured tool exists. **Close every schema** — `"additionalProperties": False` on the schema and on any object nested in it — **and declare every argument the handler reads** (2026-11-30): `tests/security/test_tool_schema_strictness.py` fails on an open object and on a key read but not declared.
 13. **Never give `build_sse_app`'s `token` a default, and never print the token** — a default makes an unauthenticated server reachable by forgetting an argument, and a terminal is not a secret store. The file is 0600 under `~/.ibkr_core/`; only its path is logged.
 14. **Never show the model an absolute path built from `Path.home()`** — pass it through `redaction.collapse_home` so the message names the root, not the account.
 15. **Never add a gated write without `@_audited_write("<its name>")`, and never record a result's text or an unredacted parameter** — a record passes `redaction.redact_text` on every string; `tests/security/test_order_write_boundary.py` and `tests/test_audit.py` hold both.

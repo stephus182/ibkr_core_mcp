@@ -453,6 +453,12 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   exits rc 0 and the running instance opens the window, out of the handle's reach).
 
 ### Changed
+- **An MCP client that sends an argument a tool does not declare is now refused (2026-11-30).**
+  It used to be ignored. The answer is `Input validation error: Additional properties are not
+  allowed ('<name>' was unexpected)`, and the handler does not run. Every tool schema now sets
+  `additionalProperties` to false; the entry is under *Security* below. A client that adds keys
+  of its own inside a call's arguments is refused too. A host that calls
+  `ClaudeToolkit.execute` directly is not affected.
 - **A backtest strategy that holds an `import` statement is refused before it runs, in a sentence
   (2026-11-17).**
   - **What a strategy sees:** `Strategy syntax error: Line 1: import statements are not available
@@ -1232,6 +1238,48 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   delete.
 
 ### Security
+- **Every tool's input schema is closed: on the MCP transport an argument a tool does not declare
+  is refused before a handler runs (2026-11-30).** The first fix after the full read of that day
+  (`docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`, gap 4), on the operator's
+  word: "I propose we adress these and resolve".
+  - **What a client of the server sees:** a call that carries an argument the tool's schema does
+    not name is answered `Input validation error: Additional properties are not allowed ('<name>'
+    was unexpected)`, and the handler does not run. Until now the argument passed validation and
+    was ignored: `fetch_market_data` validated with an argument nobody had declared (measured
+    in-process that day).
+  - **What is asked.** OWASP, *MCP Security Cheat Sheet*, practice 2: "Use strict JSON Schema for
+    tool parameters: set `additionalProperties: false` and use `pattern` (or similar) on string
+    fields so only declared parameters and valid formats are accepted."
+    https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html
+  - **What changed:** `"additionalProperties": False`, written out in each of the 46 schemas: the
+    44 of `claude_tools.TOOL_DEFINITIONS` and the server's own two in `mcp_server.py`. Schema
+    literals only; no handler changed.
+  - **Held by tests.** `tests/security/test_tool_input_validation.py` drives three more
+    malformed sets through the server's real request handler: an undeclared argument on a tool
+    with properties, on one with none, and on a server-local one. Its existing probe shows each
+    reaches the handler once validation is off. New `tests/security/test_tool_schema_strictness.py`
+    holds two properties. Every object in every schema is closed, at any depth. And no handler
+    reads an argument its schema does not declare, followed into the helpers it hands its
+    arguments to, because with the schemas closed such an argument could no longer arrive over
+    MCP; none was found, and a use of the arguments the probe cannot follow fails the test
+    rather than passing it.
+  - **How the tests were checked.** Four of the 21 new tests were seen failing before the
+    change, for the behaviour: the three undeclared-argument sets and the test that every
+    schema is closed. The test that no handler reads an undeclared argument passes on the code
+    as it is, because none does; it is held by six planted breaks, run through
+    `scripts/audit/mutation_battery.py` and each caught, three of them a planted read or a use
+    the probe cannot follow. The other new tests check the two probes themselves. The probes'
+    limits, none of which occurs in the code today, are listed in the test's docstring.
+  - **Not done: the `pattern` half.** No string field carries a `pattern`. A wrong pattern
+    refuses a real symbol or a real date, and the formats differ by instrument, so it is a pass
+    of its own, field by field.
+  - **Who is affected:** a client of the MCP server that sends an argument a tool does not
+    declare, including one that adds keys of its own inside a call's arguments; it is now
+    refused where it was ignored. The MCP SDK carries `_meta` beside a call's arguments, not
+    inside them, so that key is not affected.
+  - **Who is not affected:** a host that calls `ClaudeToolkit.execute` directly. That path has no
+    schema step, before or after. The schema such a host shows a model now carries the key.
+  - Package files changed: `ibkr_core_mcp/claude_tools.py` and `ibkr_core_mcp/mcp_server.py`.
 - **The gateway image scan's findings are decided one by one, and the scan stops for anything new
   (2026-11-29; CI, documents and one test file — nothing installed changes).** The
   `gateway-image-scan` job had been red on every run since its first: 85 findings (15 critical,

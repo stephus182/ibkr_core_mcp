@@ -349,3 +349,24 @@ The corrections were not read a second time.
 | MCP specification `2026-07-28`: index; base protocol; tools; resources; stdio; Streamable HTTP; authorization; versioning; logging; deprecated features; changelog | https://modelcontextprotocol.io/specification/2026-07-28 and the pages beneath it | plain HTTP, each page's `.md` form, with a made-up page in the same batch whose body read "Page Not Found" |
 | The MCP SDK 1.30.0; `google-auth-oauthlib` 1.5.0 | the installed packages | read on disk |
 | The tool schemas | `ibkr_core_mcp/claude_tools.py` at `d9ad00a` | validated in-process with `jsonschema`; a missing required argument was the control, and was refused |
+
+## Addendum, 2026-11-30, later the same day: gap 4 is closed in part
+
+Everything above is left as written, the answers and the counts included. This addendum records
+what was done afterwards, on the operator's word for the package's own gaps: "I propose we
+adress these and resolve".
+
+**Gap 4, "Tool schemas are not strict".** Every one of the 46 tool schemas now sets
+`additionalProperties` to false, and on the MCP transport an argument a tool does not declare is
+refused before a handler runs, with `Input validation error: Additional properties are not
+allowed ('<name>' was unexpected)`. Held by three more malformed sets in
+`tests/security/test_tool_input_validation.py` and by the new
+`tests/security/test_tool_schema_strictness.py`, which also holds that no handler reads an
+argument its schema does not declare (none did).
+
+The bullet of practice 2 that § A answers **NO** would now be answered **PARTIAL**: its first
+half is held and its second, a `pattern` on string fields, is not. No string field carries one.
+That is left for a pass of its own, field by field, because a wrong pattern refuses a real symbol
+or a real date.
+
+The other twenty-four gaps are as § D lists them.

@@ -51,6 +51,7 @@ _ADD_ALERT_DEF: dict[str, Any] = {
             "direction": {"type": "string", "enum": ["above", "below"]},
         },
         "required": ["conid", "symbol", "threshold", "direction"],
+        "additionalProperties": False,
     },
 }
 
@@ -63,6 +64,7 @@ _GET_ALERTS_DEF: dict[str, Any] = {
         "properties": {
             "active_only": {"type": "boolean", "default": True},
         },
+        "additionalProperties": False,
     },
 }
 
