@@ -138,8 +138,9 @@ class GDriveCache:
 
     Source: https://developers.google.com/drive/api/reference/rest/v3
     SDK: google-api-python-client, built by `gdrive_auth.build_drive_service`
-    Auth: google-auth-oauthlib.flow.InstalledAppFlow for initial authorization,
-          google.oauth2.credentials.Credentials for token refresh.
+    Auth: a token made by the sign-in command, `python -m ibkr_core_mcp.gdrive_auth`;
+          google.oauth2.credentials.Credentials loads and refreshes it
+          (`gdrive_auth.require_credentials`). This class never signs in.
     """
 
     def __init__(self, config: Config) -> None:

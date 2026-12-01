@@ -408,3 +408,45 @@ reaches only files the application created or was given, and the package reads f
 places by hand; a service account cannot own files on a personal account. What § D says gap 3
 could lead to now reaches every file of an account that holds nothing else. The bullet of
 practice 1 that § A answers **NO** is unchanged: the scope is not narrow; what it reaches is.
+
+## Addendum, 2026-12-01: what the independent review of the gaps 14 and 18 change corrected
+
+Everything above is left as written, the two addenda of 2026-11-30 included. The change the
+second addendum records (`5688290`) was read by an independent reviewer before it was pushed.
+Its findings were reproduced in a fresh interpreter before any edit, and the operator chose to
+correct the sentences rather than build code to make them true, except where the code was wrong:
+"I prefer this aproach that buildong on top : fixing the sentence rather than building code to
+make it true".
+
+**Corrected in the code** (`1a2374e`, `6d33436`). Run as `python -m`, the server's logger was
+`__main__`, outside the package, so the handler the change added never saw the server's own
+lines; it is named for the package now. The sign-in command built a whole `Config`, which
+exported a host `.env`'s other lines into the browser it starts; it crashed on a token file that
+is not a token; and the message did not name `--env-file`. All three are fixed.
+
+**Corrected in this document.**
+
+- § B's note and § D's gap 18 say a fired price alert, a failed audit write and the SSE token's
+  path reached nobody. Only the audit write did: it was on the package's logger, whose
+  `NullHandler` silenced it. The other two were on the server's own logger, `__main__` under
+  `-m`, and Python's last-resort handler printed them, unscrubbed. Measured 2026-12-01.
+- The second addendum says the stdio line of § B "would now be answered **YES** for this
+  package's own process, by construction and by test". That is stronger than what holds. While
+  the transport runs, descriptor 1 and `sys.stdout` point at standard error and the transport
+  writes through a duplicate of the real one, by construction. Outside it nothing holds the
+  line: start-up before the transport and shutdown after it are not covered (by reading, nothing
+  of this package prints there); output buffered before the transport started is sent to the
+  real standard output first; and a write to `sys.__stdout__` during the transport reaches it
+  when the process ends (those two measured 2026-12-01). The tests run in-process and none
+  drives a real client. So the line is answered **PARTIAL**, not YES.
+
+**Left as limits, on the operator's choice not to build code for them:** the cases above that
+the reservation does not cover; a client that starts the server with standard error closed (the
+reservation then does nothing, measured); a client that pipes standard error and never reads it;
+a token granted for another scope, which loads as usable and is refused by Google at the first
+call; and, on a machine with no Drive folder configured, one warning line on standard error per
+Flex sync run through the server (before the change the stock server discarded that warning,
+and with a client file present the sync opened a browser).
+
+Gaps 14 and 18 stay closed. Still as § D lists them: the other twenty-two gaps, and the
+`pattern` half of gap 4.

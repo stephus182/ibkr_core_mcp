@@ -159,8 +159,9 @@ server sends the package's warnings and errors to standard error, one line each,
 package's redaction. (The read above said a fired price alert was discarded too. It was not:
 the server's own lines were printed, unscrubbed, by Python's last-resort handler; only the
 package's records, the failed audit write among them, were discarded. Found by the independent
-review of the fix, measured 2026-12-01.) And in the stdio transport standard
-output is reserved for the protocol, whatever a library or a child process writes.
+review of the fix, measured 2026-12-01.) And while the stdio transport runs, standard output
+is reserved for the protocol, whatever a library or a child process writes; start-up before
+the transport and shutdown after it are outside that.
 
 ---
 
@@ -789,7 +790,8 @@ anything to its `stdout` that is not a valid MCP message." And: "The server **MA
 strings to `stderr` for any logging purposes including informational, debug, and error
 messages." Until 2026-11-30 nothing held the first sentence and the package made no use of
 the second (`docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`, gaps 14
-and 18, both found by reading). Three things changed, in one commit.
+and 18, both found by reading). Three things changed (`5688290`, with corrections after its
+independent review, 2026-12-01).
 
 **Standard output is the transport's.** `mcp_server._stdout_reserved_for_the_protocol` keeps
 a duplicate of the real standard output for the transport and, for as long as the transport
@@ -799,7 +801,12 @@ error. This package can keep its own code from printing; it cannot keep every li
 every version from doing so. One example, by reading: Crawl4AI 0.9.2's logger defaults to
 standard error "so that log output does not pollute stdout-based transports such as MCP
 stdio", the default before that being standard output, and this package accepts Crawl4AI
-from 0.5.0 (which release made the move was not looked up).
+from 0.5.0 (which release made the move was not looked up). **Not covered:** what is written
+before the transport starts or after it ends, the server's start-up included (by reading,
+nothing of this package prints there); output a library had buffered before the transport
+started, which is sent to the real standard output first; and a write to `sys.__stdout__`
+during the transport, which reaches the real standard output when the process ends (those two
+measured 2026-12-01). The tests run in-process; none drives a real client.
 
 **Google's sign-in is a command, never a side effect.** `GDriveCache._get_service` and
 `WebDocsStore._get_service` used to answer "no usable token" by running Google's interactive
@@ -812,8 +819,8 @@ The tool layer answers with one sentence naming the command; the operator runs
 `python -m ibkr_core_mcp.gdrive_auth` (with `--env-file` when the application reads its own
 `.env`), which opens the browser, writes the token with mode 0600 and never prints it. It
 reads its two settings one by one rather than loading the `.env`, so a host's other lines
-are not exported to the browser it starts (2026-12-01). `gdrive_auth.sign_in` is the one function of the package that
-starts the flow and that command is its one caller.
+are not exported to the browser it starts (2026-12-01). `gdrive_auth.sign_in` is the one
+function of the package that starts the flow and that command is its one caller.
 
 **Warnings and errors reach standard error.** The package, as a library should, attaches only
 a `NullHandler` to its logger, and the server attached nothing else, so the stock server
@@ -833,14 +840,19 @@ informational lines were never read for what they hold, so this change does not 
 on. A host that builds its own server or calls `ClaudeToolkit` directly configures logging
 itself, as before.
 
-Held by `tests/security/test_protocol_stream.py` and `tests/security/test_drive_sign_in.py`,
-each test seen failing before the change.
+Held by `tests/security/test_protocol_stream.py` and `tests/security/test_drive_sign_in.py`.
+Each test was run before the change and failed, but most of the tracebacks the saved run keeps
+show a name that did not exist yet rather than the behaviour; the planted breaks are what show
+the tests hold the behaviour. (This said "each test seen failing before the change" until
+2026-12-01.)
 
 **Not held.** That each library the server loads keeps quiet on standard error is not this
-package's to hold. The warning lines themselves are not reviewed one by one here: one carries
-an account id (`claude_tools`, a P&L partition that is not numeric) and one carries IBKR's
-answer to an order that did not attach (`client`). They go to the operator's own standard
-error, which by the specification a client "**MAY** capture, forward, or ignore".
+package's to hold. The warning and error lines themselves are not reviewed one by one here;
+among them, a warning carries an account id (`claude_tools`, a P&L partition that is not
+numeric), an error carries IBKR's answer to an order that did not attach (`client`), and a
+warning carries up to five skipped Flex trade records (`flex_query`). They go to the
+operator's own standard error, which by the specification a client "**MAY** capture, forward,
+or ignore".
 
 ### The per-launch bearer token (2026-09-14)
 

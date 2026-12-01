@@ -293,6 +293,9 @@ class _RedactedLine(logging.Formatter):
     traceback; a `requests` exception carries the request's address, and the Flex token
     travels in its query string. Whatever a record holds, what leaves on standard error is
     one line: the message through `redact_text`, then the exception through `redact_error`.
+    One exception: a record whose own formatting fails (arguments that do not fit its format)
+    is reported by Python's logging as it always is, raw and on several lines. No such call
+    is known in the package.
     """
 
     def format(self, record: logging.LogRecord) -> str:
@@ -348,8 +351,15 @@ def _stdout_reserved_for_the_protocol() -> Iterator[TextIO]:
     that is not a valid MCP message." This package can keep its own code from printing; it
     cannot keep every library at every version from doing so, nor a child process that
     inherits the descriptor. So for as long as the transport runs, file descriptor 1 and
-    `sys.stdout` both point where standard error points, and the stream yielded here, a
-    duplicate of the descriptor taken first, is the only way to the real standard output.
+    `sys.stdout` both point where standard error points, and the transport writes through the
+    stream yielded here, a duplicate of the descriptor taken first.
+
+    Not covered (the independent review of 2026-11-30; the buffered output and the
+    `sys.__stdout__` write measured on 2026-12-01): what is written before the transport starts or after it ends, the server's
+    start-up included (by reading, nothing of this package prints there); output already
+    buffered in `sys.stdout` when this is entered, which the first flush sends to the real
+    standard output; and a write to `sys.__stdout__`, or into a C library's own buffer, that is
+    flushed after the descriptor is given back.
 
     Yields:
         A UTF-8 text stream on the process's real standard output, for the transport alone.

@@ -10,6 +10,30 @@
 
 ## Changes consumers should know about
 
+### Unreleased — Google Drive signs in by a command, never by itself; a broken token file is "no token"
+
+**What a host sees.** `GDriveCache` and `WebDocsStore` no longer open a browser when they find
+no usable token. They raise `DriveSignInRequiredError` (a `CacheError`, exported from the
+package), whose message names the command `python -m ibkr_core_mcp.gdrive_auth`. A machine that
+already holds a usable token sees no difference, and a refresh still happens by itself.
+**Breaking for a first sign-in.**
+
+**What a host does.**
+
+- **Sign in once with the command.** A host that reads its own `.env` passes it:
+  `python -m ibkr_core_mcp.gdrive_auth --env-file <the host's .env>`. Without it the command
+  reads this package's `.env` and signs in to the token file that one names. It reads only
+  `GDRIVE_TOKEN_FILE` and `GDRIVE_CREDENTIALS_FILE` from the file and exports nothing.
+- **Replace any text that tells the operator to authenticate "via `GDriveCache` first":**
+  `GDriveCache` no longer signs in.
+- **`gdrive_auth.load_or_refresh_credentials`** returns `None` for a token file that cannot be
+  read as a token (empty, not JSON, missing a field), where it raised `ValueError`. A host that
+  already handles `None` needs nothing more.
+
+**Nothing else.** No public name was removed; `gdrive_auth` gains `require_credentials`,
+`sign_in`, `DRIVE_SCOPES` and `SIGN_IN_COMMAND`. `cache` and `web_scraper` no longer import
+`InstalledAppFlow`, so a test that patched it there has nothing left to patch.
+
 ### Unreleased — a gated write is sent once; after which answers a host must not say "not placed"
 
 **What a host sees.** After one Touch ID and one dialog, a gated write's own request — the

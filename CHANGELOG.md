@@ -473,9 +473,10 @@ below. The consumer's half — importing the owner, deleting its own copies — 
 - **The stock MCP server writes the package's warnings and errors to standard error
   (2026-11-30).** Until then it discarded the package's records, and Python's last-resort
   handler printed the server's own (a fired price alert among them) unscrubbed. One line each,
-  scrubbed; informational records stay off. In the stdio transport, anything other than a protocol message that is written to
-  standard output is sent to standard error. A host that builds its own server or calls
-  `ClaudeToolkit` directly is not affected. The entry is under *Security* below.
+  scrubbed; informational records stay off. While the stdio transport runs, anything other
+  than a protocol message that is written to standard output is sent to standard error. A host
+  that builds its own server or calls `ClaudeToolkit` directly is not affected. The entry is
+  under *Security* below.
 - **An MCP client that sends an argument a tool does not declare is now refused (2026-11-30).**
   It used to be ignored. The answer is `Input validation error: Additional properties are not
   allowed ('<name>' was unexpected)`, and the handler does not run. Every tool schema now sets
@@ -1275,6 +1276,23 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   delete.
 
 ### Security
+- **The records of the 2026-11-30 sign-in and protocol-stream change, corrected after its
+  independent review (2026-12-01; documents, docstrings and comments only; nothing installed
+  behaves differently).** On the operator's word: "fixing the sentence rather than building
+  code to make it true".
+  - **Standard output** was said to be reserved for the protocol "by construction and by
+    test". It is while the stdio transport runs. Start-up before it and shutdown after it are
+    not covered, nor output buffered before it started, nor a write to `sys.__stdout__` that is
+    flushed after it ends (those two measured); the tests run in-process. A new addendum to
+    the full read answers its stdio line **PARTIAL**, not YES, and lists what is left as limits.
+  - **Also corrected:** which tools say "not signed in" (`firecrawl_search` does not); which
+    warning and error lines carry account data; "each test seen failing first"; a comment that
+    said the readers refuse a token granted for another scope (Google does, at the first call);
+    the Crawl4AI fact in the decision log, now attributed to its docstring; stale texts in
+    `docs/windows-setup.md` and in the `cache.py` and `web_scraper.py` docstrings.
+  - **Added:** the `RuntimeWarning` Python prints before the sign-in command starts is named as
+    harmless in `docs/mcp-server-reference.md`; `docs/consumers.md` has the entry for the
+    sign-in change.
 - **The Drive sign-in command reads only its two settings and signs in over a broken token
   file; the "not signed in" messages name `--env-file` (2026-12-01).** From the same
   independent review of the 2026-11-30 change, each reproduced first.
@@ -1338,11 +1356,13 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     reach both, so a model's tool call could open a browser on the operator's machine, start a
     listener on a local port and block until somebody signed in; by its source
     (google-auth-oauthlib 1.5.0, `flow.py`) the flow also prints its prompt to standard output.
-    Read, not run. Both classes now raise `DriveSignInRequiredError`, and the tool layer answers
-    `Tool '<name>' failed: Google Drive is not signed in on this machine. The operator runs
-    `python -m ibkr_core_mcp.gdrive_auth` in a terminal (with `--env-file <path>` if this
-    application reads its own .env) and signs in; then retry.` That command is new: it opens
-    the browser, writes the token with mode 0600 and never prints it.
+    Read, not run. Both classes now raise `DriveSignInRequiredError`, and a tool that reads the
+    Drive cache answers `Tool '<name>' failed: Google Drive is not signed in on this machine.
+    The operator runs `python -m ibkr_core_mcp.gdrive_auth` in a terminal (with
+    `--env-file <path>` if this application reads its own .env) and signs in; then retry.`
+    (`crawl_site` and the Flex sync's backup line carry the error's own text, which names the
+    command; `firecrawl_search` notes only that its Drive snapshot failed.) That command is
+    new: it opens the browser, writes the token with mode 0600 and never prints it.
     `gdrive_auth.sign_in` is the one function of the package that starts the flow, and the
     command is its one caller.
   - **Standard output.** For as long as the stdio transport runs, file descriptor 1 and
@@ -1352,7 +1372,11 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     standard error. Checking this package's own `print` calls would not have held the sentence
     above: libraries print too, and by version. Crawl4AI 0.9.2's logger defaults to standard
     error "so that log output does not pollute stdout-based transports such as MCP stdio", the
-    default before that being standard output, and the floor here is 0.5.0.
+    default before that being standard output, and the floor here is 0.5.0. **Not covered:**
+    start-up before the transport and shutdown after it (by reading, nothing of this package
+    prints there), output a library had buffered before the transport started, and a write to
+    `sys.__stdout__` during it, which reaches the real standard output when the process ends
+    (those two measured 2026-12-01). The tests run in-process; none drives a real client.
   - **The log records.** The package attaches only a `NullHandler` to its logger and the server
     attached nothing else, so the stock server discarded the package's records, a failed write
     of the audit record among them. The server's own lines (a fired price alert, the line
@@ -1364,14 +1388,18 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     line each, the message through `redact_text` and an attached exception through
     `redact_error`, no traceback.
     **Informational records stay off**; they were never read for what they hold.
-  - **Held by tests, each seen failing first:** `tests/security/test_drive_sign_in.py` (16) and
-    `tests/security/test_protocol_stream.py` (9). The test that required a revoked token to send
+  - **Held by tests:** `tests/security/test_drive_sign_in.py` (16) and
+    `tests/security/test_protocol_stream.py` (9). Each was run before the change and failed,
+    but most of the tracebacks the saved run keeps show a name that did not exist yet rather
+    than the behaviour; sixteen planted breaks are what show the tests hold the behaviour (this
+    said "each seen failing first" until 2026-12-01). The test that required a revoked token to send
     the operator through the browser (audit finding WEB-03, 2026-09-16) now requires the
     sign-in error instead; what WEB-03 was about, that the refusal is caught and not
     propagated, is kept.
   - **Not held.** Whether each library keeps quiet on standard error. And the warning lines are
-    not reviewed one by one: one carries an account id and one IBKR's answer to an order that
-    did not attach. They go to the operator's own standard error.
+    not reviewed one by one; among them, a warning carries an account id, an error carries
+    IBKR's answer to an order that did not attach, and a warning carries up to five skipped
+    Flex trade records. They go to the operator's own standard error.
   - Package files changed: `gdrive_auth.py`, `cache.py`, `web_scraper.py`, `mcp_server.py`,
     `claude_tools.py` (one sentence in `_safe_error`), `exceptions.py`, `__init__.py`, and a
     comment in `flex_query.py`. No module added.
@@ -1672,7 +1700,8 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     its source it prints to standard output, which in stdio mode is the protocol stream, opens a
     browser and listens on a local port (read, not run). The stock server discards the package's
     own log records, because the package's logger has only a `NullHandler` and `main()`
-    configures none: a fired price alert and a failed audit write reach nobody. No tool schema
+    configures none: a fired price alert and a failed audit write reach nobody (corrected
+    2026-12-01: only the audit write did; the alert was printed unscrubbed). No tool schema
     sets `additionalProperties` to false or a `pattern`: measured in-process on the 44
     definitions, an argument a schema does not declare passes validation, while a missing
     required argument is refused. The server is what the specification calls a legacy one, at

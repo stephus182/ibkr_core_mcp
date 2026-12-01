@@ -352,8 +352,7 @@ class WebDocsStore:
 
     Args:
         config: ibkr_core_mcp Config instance. Uses gdrive_token_file,
-                gdrive_credentials_file, gdrive_folder_id, and
-                gdrive_web_docs_folder_id.
+                gdrive_folder_id, and gdrive_web_docs_folder_id.
     """
 
     _SCOPES: ClassVar[list[str]] = list(DRIVE_SCOPES)
@@ -365,8 +364,8 @@ class WebDocsStore:
         no OAuth and no network I/O.
 
         Args:
-            config: Supplies `gdrive_web_docs_folder_id` and the credential/token
-                paths used by the OAuth flow.
+            config: Supplies `gdrive_web_docs_folder_id` and the token file's path
+                (`gdrive_token_file`); this class never signs in.
         """
         self._cfg = config
         self._svc: Any = None

@@ -44,8 +44,9 @@ from googleapiclient.http import HttpRequest
 from ibkr_core_mcp.exceptions import DriveSignInRequiredError
 
 #: The one scope this package asks Google Drive for, named once. The sign-in command asks for
-#: it and both Drive classes load the token under it; a token granted for another scope would
-#: be refused by the readers.
+#: it and both Drive classes load the token under it. Nothing compares it with the scope a
+#: token file was granted for: such a token loads as usable and Google refuses it at the first
+#: call (the review of 2026-11-30; this comment said the readers refuse it).
 DRIVE_SCOPES: Final[tuple[str, ...]] = ("https://www.googleapis.com/auth/drive",)
 
 #: What an operator types to sign in. It is in every message that says a sign-in is needed.
