@@ -354,12 +354,14 @@ def _stdout_reserved_for_the_protocol() -> Iterator[TextIO]:
     `sys.stdout` both point where standard error points, and the transport writes through the
     stream yielded here, a duplicate of the descriptor taken first.
 
-    Not covered (the independent review of 2026-11-30; the buffered output and the
-    `sys.__stdout__` write measured on 2026-12-01): what is written before the transport starts or after it ends, the server's
-    start-up included (by reading, nothing of this package prints there); output already
-    buffered in `sys.stdout` when this is entered, which the first flush sends to the real
-    standard output; and a write to `sys.__stdout__`, or into a C library's own buffer, that is
-    flushed after the descriptor is given back.
+    Not covered (the independent review of 2026-11-30; the buffered output, the
+    `sys.__stdout__` write and the closed descriptor 2 measured on 2026-12-01): what is
+    written before the transport starts or after it ends, the server's start-up included (by
+    reading, nothing of this package prints there); output already buffered in `sys.stdout`
+    when this is entered, which the first flush sends to the real standard output; a write to
+    `sys.__stdout__`, or into a C library's own buffer, that is flushed after the descriptor is
+    given back; and a server started with descriptor 2 closed, where the duplicate takes
+    descriptor 2 and nothing is redirected.
 
     Yields:
         A UTF-8 text stream on the process's real standard output, for the transport alone.

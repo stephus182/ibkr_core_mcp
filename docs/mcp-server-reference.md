@@ -47,20 +47,27 @@ penalty box on the IP for every endpoint — all 46 tools included. Details and 
 - **While the stdio transport runs, standard output carries protocol messages only.**
   Anything else written to standard output then, by this package, a library it loads or a
   child process, is sent to standard error instead. Not covered: start-up before the
-  transport and shutdown after it (by reading, nothing of this package prints there), and
-  output a library had buffered before the transport started.
+  transport and shutdown after it (by reading, nothing of this package prints there);
+  output a library had buffered before the transport started; a write to `sys.__stdout__`
+  during the transport, which reaches the client when the process ends; and a server started
+  with standard error closed, where nothing is redirected (those three measured).
 - **Standard error carries the package's warnings and errors**, one line each
   (`time LEVEL logger: message`), scrubbed of secrets and of the home directory, with no
-  traceback. A fired price alert is one of these lines. Informational records are not
+  traceback. (One exception: a record whose own formatting fails is reported raw by Python's
+  logging, on several lines; no such call is known in the package.) A fired price alert is
+  one of these lines. Informational records are not
   written. What becomes of a server's standard error is the client's choice: by the
   specification it "**MAY** capture, forward, or ignore" it.
 - **Google Drive must be signed in beforehand.** A tool that reads the Drive cache and finds
   no usable token answers `Google Drive is not signed in on this machine` and names the
-  command to run in a terminal: `python -m ibkr_core_mcp.gdrive_auth`, adding
-  `--env-file <path>` when the application reads its own `.env` (otherwise the command signs
-  in to the token file this package's `.env` names). `crawl_site` and the Flex sync's backup
-  line carry the same error's text; `firecrawl_search` notes only that its Drive snapshot
-  failed. The server never opens a browser for it. Python prints a `RuntimeWarning`
+  command to run in a terminal: `python -m ibkr_core_mcp.gdrive_auth`. Run it with the same
+  `GDRIVE_TOKEN_FILE` and `GDRIVE_CREDENTIALS_FILE` the server has. The command takes each
+  from its own environment first, then from the `.env` that `--env-file <path>` names (or the
+  one it finds by search), then the defaults; a server configured in a client's `env` block,
+  as above, needs the two exported in that terminal or written to a `.env` given with
+  `--env-file`. Otherwise it signs in to another token file. `crawl_site` and the Flex sync's
+  backup line carry the same error's text; `firecrawl_search` notes only that its Drive
+  snapshot failed. The server never opens a browser for it. Python prints a `RuntimeWarning`
   (`'ibkr_core_mcp.gdrive_auth' found in sys.modules …`) before the command starts: the
   package imports that module before running it as the command, and the warning is harmless.
 

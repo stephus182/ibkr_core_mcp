@@ -160,8 +160,10 @@ package's redaction. (The read above said a fired price alert was discarded too.
 the server's own lines were printed, unscrubbed, by Python's last-resort handler; only the
 package's records, the failed audit write among them, were discarded. Found by the independent
 review of the fix, measured 2026-12-01.) And while the stdio transport runs, standard output
-is reserved for the protocol, whatever a library or a child process writes; start-up before
-the transport and shutdown after it are outside that.
+is reserved for the protocol: what a library or a child process writes then goes to standard
+error. The exceptions are listed in § MCP Transports: start-up and shutdown, output buffered
+before the transport, a write to `sys.__stdout__`, and a server started with standard error
+closed.
 
 ---
 
@@ -804,9 +806,11 @@ stdio", the default before that being standard output, and this package accepts 
 from 0.5.0 (which release made the move was not looked up). **Not covered:** what is written
 before the transport starts or after it ends, the server's start-up included (by reading,
 nothing of this package prints there); output a library had buffered before the transport
-started, which is sent to the real standard output first; and a write to `sys.__stdout__`
-during the transport, which reaches the real standard output when the process ends (those two
-measured 2026-12-01). The tests run in-process; none drives a real client.
+started, which is sent to the real standard output first; a write to `sys.__stdout__`
+during the transport, which reaches the real standard output when the process ends; and a
+server started with standard error closed, where the duplicate takes descriptor 2 and nothing
+is redirected (those three measured 2026-12-01). A C library's own buffer flushed at exit is
+outside it too, by reading. The tests run in-process; none drives a real client.
 
 **Google's sign-in is a command, never a side effect.** `GDriveCache._get_service` and
 `WebDocsStore._get_service` used to answer "no usable token" by running Google's interactive
@@ -816,9 +820,10 @@ somebody signed in; and by its source (google-auth-oauthlib 1.5.0, `flow.py`) th
 its prompt to standard output. Read in the source, not run. Both classes now call
 `gdrive_auth.require_credentials`, which raises `DriveSignInRequiredError` (a `CacheError`).
 The tool layer answers with one sentence naming the command; the operator runs
-`python -m ibkr_core_mcp.gdrive_auth` (with `--env-file` when the application reads its own
-`.env`), which opens the browser, writes the token with mode 0600 and never prints it. It
-reads its two settings one by one rather than loading the `.env`, so a host's other lines
+`python -m ibkr_core_mcp.gdrive_auth` with the server's own `GDRIVE_*` settings (from its
+environment, or from a `.env` named with `--env-file`), which opens the browser, writes the
+token with mode 0600 and never prints it. It reads its two settings one by one rather than
+loading the `.env`, so a host's other lines
 are not exported to the browser it starts (2026-12-01). `gdrive_auth.sign_in` is the one
 function of the package that starts the flow and that command is its one caller.
 
@@ -835,16 +840,20 @@ the configuration, and the server logs as `ibkr_core_mcp.mcp_server` whatever na
 under. Each record leaves as one line through `redact_text`, an
 attached exception through `redact_error`, and no traceback: modules outside the model layer
 log an exception as it comes, a `requests` exception carries the request's address, and the
-Flex token travels in its query string. **Informational records stay off**: the package's
+Flex token travels in its query string. (One exception: a record whose own formatting fails
+is reported raw by Python's logging, on several lines; no such call is known in the package.)
+**Informational records stay off**: the package's
 informational lines were never read for what they hold, so this change does not switch them
 on. A host that builds its own server or calls `ClaudeToolkit` directly configures logging
 itself, as before.
 
 Held by `tests/security/test_protocol_stream.py` and `tests/security/test_drive_sign_in.py`.
-Each test was run before the change and failed, but most of the tracebacks the saved run keeps
-show a name that did not exist yet rather than the behaviour; the planted breaks are what show
-the tests hold the behaviour. (This said "each test seen failing before the change" until
-2026-12-01.)
+Before the change, 23 of the 26 new or rewritten tests went red (19 failed, 4 errors); the
+three that passed are controls. Most of the tracebacks the saved run keeps show a name that
+did not exist yet rather than the behaviour. Sixteen planted breaks were each caught by the
+suite; which test caught each was not recorded. (This said "each test seen failing before the
+change" until 2026-12-01.) The follow-up tests of 2026-12-01 were each seen failing for the
+behaviour, and their planted breaks record which test caught each.
 
 **Not held.** That each library the server loads keeps quiet on standard error is not this
 package's to hold. The warning and error lines themselves are not reviewed one by one here;
@@ -938,8 +947,8 @@ the rest from the 2026-09-13 audit:
 | `test_transport_security.py` | The SSE transport rejects foreign `Host`/`Origin` and accepts loopback, with or without a port; it answers 401 to an absent, wrong, prefix, case-altered or scheme-altered bearer credential on both routes, and lets the real token through |
 | `test_tool_input_validation.py` | On the MCP transport an argument set that fails the tool's `inputSchema` never reaches `_dispatch`; a well-formed one does; no call in the package passes `validate_input=False`; every name the dispatcher routes is a listed tool (the SDK validates no other); the probe reaches the handler for all seven sets with validation off. Three of the seven carry an argument the schema does not declare (2026-11-30) |
 | `test_tool_schema_strictness.py` | Every object in every one of the 46 tool schemas sets `additionalProperties` to false, at any depth; no handler reads an argument its schema does not declare, followed into the helpers it hands its arguments to, and a use the probe cannot follow fails the test rather than passing it; the walk and the read probe are each shown to see what they look for (2026-11-30). Not held: a `pattern` on string fields |
-| `test_drive_sign_in.py` | Google's interactive sign-in starts only from the command `python -m ibkr_core_mcp.gdrive_auth`: neither Drive class starts it for a token that is absent or refused on refresh, each raises `DriveSignInRequiredError` instead; a tool call answers with a sentence naming the command, starts no flow and leaves standard output empty; the command writes the token with mode 0600 and never prints it; by reading the source, `run_local_server` is called in one function of the package, that function only by the command, and one module imports the flow; the stand-in flow is shown to print and to be recorded when something does start it (2026-11-30) |
-| `test_protocol_stream.py` | In the stdio transport a stray `print` and a write to file descriptor 1 land on standard error while the transport's stream alone reaches standard output, which is given back when the transport ends, and `_run_stdio` hands the SDK that stream; a warning of the package reaches standard error through the server's handler and not standard output, once however often the handler is asked for, as one scrubbed line with no traceback; informational records stay off; `main` sets this before it reads the configuration; without the handler the same warning reaches nobody (2026-11-30) |
+| `test_drive_sign_in.py` | Google's interactive sign-in starts only from the command `python -m ibkr_core_mcp.gdrive_auth`: neither Drive class starts it for a token that is absent or refused on refresh, each raises `DriveSignInRequiredError` instead; a tool call answers with a sentence naming the command, starts no flow and leaves standard output empty; the command writes the token with mode 0600 and never prints it; by reading the source, `run_local_server` is called in one function of the package, that function only by the command, and one module imports the flow; the stand-in flow is shown to print and to be recorded when something does start it (2026-11-30); a token file that cannot be read as a token (not JSON, or an object missing a field) is no usable token in both classes, and the command signs in over one; the command exports nothing of the `.env` it is given but reads its two settings; both messages name `--env-file`, and the library's survives the 300-character cap whole (2026-12-01) |
+| `test_protocol_stream.py` | In the stdio transport a stray `print` and a write to file descriptor 1 land on standard error while the transport's stream alone reaches standard output, which is given back when the transport ends, and `_run_stdio` hands the SDK that stream; a warning of the package reaches standard error through the server's handler and not standard output, once however often the handler is asked for, as one scrubbed line with no traceback; informational records stay off; `main` sets this before it reads the configuration; without the handler no other handler writes the same warning, which under pytest is all it shows (2026-11-30; that the package's `NullHandler` silenced it in a real process was measured outside the suite on 2026-12-01); the server's logger is the package's whatever name the module runs under, and the SSE token's line keeps its place and its instruction through the handler (2026-12-01) |
 
 Each structural file also feeds its checker a deliberately-violating snippet, so the guard is
 proven able to fire. The properties, as a constitution: **(1)** no order reaches IBKR except

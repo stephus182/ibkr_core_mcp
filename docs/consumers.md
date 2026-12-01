@@ -20,19 +20,23 @@ already holds a usable token sees no difference, and a refresh still happens by 
 
 **What a host does.**
 
-- **Sign in once with the command.** A host that reads its own `.env` passes it:
-  `python -m ibkr_core_mcp.gdrive_auth --env-file <the host's .env>`. Without it the command
-  reads this package's `.env` and signs in to the token file that one names. It reads only
-  `GDRIVE_TOKEN_FILE` and `GDRIVE_CREDENTIALS_FILE` from the file and exports nothing.
+- **Sign in once with the command, with the host's own settings.** The command takes
+  `GDRIVE_TOKEN_FILE` and `GDRIVE_CREDENTIALS_FILE` from its environment first, then from the
+  `.env` that `--env-file` names (or the one it finds by search), then the defaults. A host
+  that keeps them in its own `.env` runs
+  `python -m ibkr_core_mcp.gdrive_auth --env-file <the host's .env>`; otherwise the command
+  can sign in to another token file. It reads only those two settings and exports nothing.
 - **Replace any text that tells the operator to authenticate "via `GDriveCache` first":**
   `GDriveCache` no longer signs in.
-- **`gdrive_auth.load_or_refresh_credentials`** returns `None` for a token file that cannot be
-  read as a token (empty, not JSON, missing a field), where it raised `ValueError`. A host that
-  already handles `None` needs nothing more.
+- **`gdrive_auth.load_or_refresh_credentials`** returns `None` for a token file that is empty,
+  not JSON, or a JSON object missing a field, where it raised `ValueError`. A host that already
+  handles `None` needs nothing more. Other malformed files (JSON that is not an object; an
+  `expiry` that is not a string) still raise google-auth's `AttributeError`, as before.
 
 **Nothing else.** No public name was removed; `gdrive_auth` gains `require_credentials`,
-`sign_in`, `DRIVE_SCOPES` and `SIGN_IN_COMMAND`. `cache` and `web_scraper` no longer import
-`InstalledAppFlow`, so a test that patched it there has nothing left to patch.
+`sign_in`, `main`, `DRIVE_SCOPES` and `SIGN_IN_COMMAND`. `cache` and `web_scraper` no longer
+import `InstalledAppFlow`, `load_or_refresh_credentials` or `persist_credentials`, so a test that
+patched any of them there has nothing left to patch.
 
 ### Unreleased — a gated write is sent once; after which answers a host must not say "not placed"
 

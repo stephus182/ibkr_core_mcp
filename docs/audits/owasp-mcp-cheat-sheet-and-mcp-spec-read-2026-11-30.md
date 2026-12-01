@@ -413,8 +413,10 @@ practice 1 that § A answers **NO** is unchanged: the scope is not narrow; what 
 
 Everything above is left as written, the two addenda of 2026-11-30 included. The change the
 second addendum records (`5688290`) was read by an independent reviewer before it was pushed.
-Its findings were reproduced in a fresh interpreter before any edit, and the operator chose to
-correct the sentences rather than build code to make them true, except where the code was wrong:
+Before any edit, each finding a run could show was reproduced in a fresh interpreter, and the
+others were checked by reading (one point, a client that never reads standard error, was not
+run). The operator chose to correct the sentences rather than build code to make them true,
+except where the code was wrong:
 "I prefer this aproach that buildong on top : fixing the sentence rather than building code to
 make it true".
 
@@ -442,9 +444,14 @@ is not a token; and the message did not name `--env-file`. All three are fixed.
 
 **Left as limits, on the operator's choice not to build code for them:** the cases above that
 the reservation does not cover; a client that starts the server with standard error closed (the
-reservation then does nothing, measured); a client that pipes standard error and never reads it;
-a token granted for another scope, which loads as usable and is refused by Google at the first
-call; and, on a machine with no Drive folder configured, one warning line on standard error per
+reservation then does nothing, measured); a client that goes away while the transport's last
+write is still buffered (the flush error then replaces any exception in flight and descriptor 1
+is not given back, measured); a server started with `sys.stdout` set to `None`, which does not
+start (measured); a client that pipes standard error and never reads it (not run); a token
+granted for another scope, which loads as usable (measured; what Google then answers was not);
+token files that are JSON but not an object, or carry an `expiry` that is not a string, which
+still raise google-auth's own `AttributeError` (measured); and, on a machine with no Drive
+folder configured, one warning line on standard error per
 Flex sync run through the server (before the change the stock server discarded that warning,
 and with a client file present the sync opened a browser).
 

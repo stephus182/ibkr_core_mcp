@@ -773,9 +773,9 @@ Dated, so a future reader can tell a decision from a default.
     protocol stream, opens a browser and listens on a local port (read, not run). Both now
     raise `DriveSignInRequiredError`; signing in is the command
     `python -m ibkr_core_mcp.gdrive_auth`; and while the stdio transport runs, standard output
-    is reserved for the protocol whatever else writes to it. Start-up before the transport and
-    shutdown after it are outside that, and so is output buffered before it started
-    (SECURITY.md § MCP Transports);
+    is reserved for the protocol, with exceptions: start-up before the transport and shutdown
+    after it, output buffered before it started, a write to `sys.__stdout__`, and a server
+    started with standard error closed (SECURITY.md § MCP Transports);
   - **closed 2026-11-30, for warnings and errors:** the package puts a `NullHandler` on its
     logger and `mcp_server.main()` configured none, so the stock server discarded the
     package's log records, a failed audit write among them. (The read also named a fired price

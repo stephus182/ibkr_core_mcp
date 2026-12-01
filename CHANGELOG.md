@@ -474,7 +474,8 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   (2026-11-30).** Until then it discarded the package's records, and Python's last-resort
   handler printed the server's own (a fired price alert among them) unscrubbed. One line each,
   scrubbed; informational records stay off. While the stdio transport runs, anything other
-  than a protocol message that is written to standard output is sent to standard error. A host
+  than a protocol message that is written to standard output is sent to standard error, with
+  the exceptions the entry under *Security* lists. A host
   that builds its own server or calls `ClaudeToolkit` directly is not affected. The entry is
   under *Security* below.
 - **An MCP client that sends an argument a tool does not declare is now refused (2026-11-30).**
@@ -1276,6 +1277,21 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   delete.
 
 ### Security
+- **The 2026-12-01 corrections below, corrected after their own independent review
+  (2026-12-01). The wording of the two "not signed in" messages is the one installed change;
+  the rest is documents, docstrings and comments.**
+  - **The messages** said to add `--env-file` when the application reads its own `.env`. A
+    server set up in a client's `env` block, as `docs/mcp-server-reference.md` shows, has no
+    `.env`, so that advice sent its operator to sign in to another token file. They now say to
+    run the command with the application's own `GDRIVE_*` settings, `--env-file` naming a
+    `.env` that holds them. The library's still fits the 300-character cap whole.
+  - **Sentences:** the standard-output ones each name their exceptions, a server started with
+    standard error closed among them (measured); "each was run before the change and failed"
+    is replaced by the record (23 of 26 red, three controls passed; which test caught each
+    planted break was not recorded); what Google answers for a token granted for another
+    scope is no longer stated (not measured); token files that still raise `AttributeError`
+    are named; the full read's addendum lists every limit left and says which findings were
+    run and which read; the security-suite table rows and the logging sentences follow.
 - **The records of the 2026-11-30 sign-in and protocol-stream change, corrected after its
   independent review (2026-12-01; documents, docstrings and comments only; nothing installed
   behaves differently).** On the operator's word: "fixing the sentence rather than building
@@ -1287,7 +1303,8 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     the full read answers its stdio line **PARTIAL**, not YES, and lists what is left as limits.
   - **Also corrected:** which tools say "not signed in" (`firecrawl_search` does not); which
     warning and error lines carry account data; "each test seen failing first"; a comment that
-    said the readers refuse a token granted for another scope (Google does, at the first call);
+    said the readers refuse a token granted for another scope (such a token loads as usable;
+    what Google then answers was not measured);
     the Crawl4AI fact in the decision log, now attributed to its docstring; stale texts in
     `docs/windows-setup.md` and in the `cache.py` and `web_scraper.py` docstrings.
   - **Added:** the `RuntimeWarning` Python prints before the sign-in command starts is named as
@@ -1306,9 +1323,11 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     sentence. Such a file now counts as no usable token, which that function's docstring had
     always promised ("never raises", corrected: it still raises when a refresh cannot reach
     Google). The command signs in over it. **A consumer that calls the function gets `None`
-    for such a file** where it got the exception.
-  - Both messages now say to add `--env-file` when the application reads its own `.env`;
-    without it the command signs in to the token file this package's `.env` names.
+    for such a file** where it got the exception. Other malformed files (JSON that is not an
+    object; an `expiry` that is not a string) still raise google-auth's `AttributeError`.
+  - Both messages now say to run the command with the application's own `GDRIVE_*` settings,
+    `--env-file` naming a `.env` that holds them; run with other settings, it signs in to
+    another token file.
   - Held by `tests/security/test_drive_sign_in.py`. Package files changed: `gdrive_auth.py`,
     and one sentence in `claude_tools.py`.
 - **The MCP server's own warnings reach its standard-error handler when it runs as
@@ -1358,8 +1377,9 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     (google-auth-oauthlib 1.5.0, `flow.py`) the flow also prints its prompt to standard output.
     Read, not run. Both classes now raise `DriveSignInRequiredError`, and a tool that reads the
     Drive cache answers `Tool '<name>' failed: Google Drive is not signed in on this machine.
-    The operator runs `python -m ibkr_core_mcp.gdrive_auth` in a terminal (with
-    `--env-file <path>` if this application reads its own .env) and signs in; then retry.`
+    The operator runs `python -m ibkr_core_mcp.gdrive_auth` in a terminal with this
+    application's GDRIVE_* settings (`--env-file <path>` reads them from a .env) and signs in;
+    then retry.`
     (`crawl_site` and the Flex sync's backup line carry the error's own text, which names the
     command; `firecrawl_search` notes only that its Drive snapshot failed.) That command is
     new: it opens the browser, writes the token with mode 0600 and never prints it.
@@ -1374,9 +1394,10 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     error "so that log output does not pollute stdout-based transports such as MCP stdio", the
     default before that being standard output, and the floor here is 0.5.0. **Not covered:**
     start-up before the transport and shutdown after it (by reading, nothing of this package
-    prints there), output a library had buffered before the transport started, and a write to
-    `sys.__stdout__` during it, which reaches the real standard output when the process ends
-    (those two measured 2026-12-01). The tests run in-process; none drives a real client.
+    prints there), output a library had buffered before the transport started, a write to
+    `sys.__stdout__` during it, which reaches the real standard output when the process ends,
+    and a server started with standard error closed, where nothing is redirected (those three
+    measured 2026-12-01). The tests run in-process; none drives a real client.
   - **The log records.** The package attaches only a `NullHandler` to its logger and the server
     attached nothing else, so the stock server discarded the package's records, a failed write
     of the audit record among them. The server's own lines (a fired price alert, the line
@@ -1389,10 +1410,12 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     `redact_error`, no traceback.
     **Informational records stay off**; they were never read for what they hold.
   - **Held by tests:** `tests/security/test_drive_sign_in.py` (16) and
-    `tests/security/test_protocol_stream.py` (9). Each was run before the change and failed,
-    but most of the tracebacks the saved run keeps show a name that did not exist yet rather
-    than the behaviour; sixteen planted breaks are what show the tests hold the behaviour (this
-    said "each seen failing first" until 2026-12-01). The test that required a revoked token to send
+    `tests/security/test_protocol_stream.py` (9). Before the change 23 of the 26 new or
+    rewritten tests went red (19 failed, 4 errors) and the three that passed are controls; most
+    of the tracebacks the saved run keeps show a name that did not exist yet rather than the
+    behaviour. Sixteen planted breaks were each caught by the suite; which test caught each was
+    not recorded (this said "each seen failing first" until 2026-12-01). The test that required
+    a revoked token to send
     the operator through the browser (audit finding WEB-03, 2026-09-16) now requires the
     sign-in error instead; what WEB-03 was about, that the refusal is caught and not
     propagated, is kept.

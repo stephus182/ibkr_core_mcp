@@ -45,8 +45,10 @@ from ibkr_core_mcp.exceptions import DriveSignInRequiredError
 
 #: The one scope this package asks Google Drive for, named once. The sign-in command asks for
 #: it and both Drive classes load the token under it. Nothing compares it with the scope a
-#: token file was granted for: such a token loads as usable and Google refuses it at the first
-#: call (the review of 2026-11-30; this comment said the readers refuse it).
+#: token file was granted for: such a token loads as usable (measured 2026-12-01; this comment
+#: said the readers refuse it). What Google then answers was not measured; for `drive.file`
+#: the repository's record is that it sees only files the application made, so a call may
+#: come back short rather than refused.
 DRIVE_SCOPES: Final[tuple[str, ...]] = ("https://www.googleapis.com/auth/drive",)
 
 #: What an operator types to sign in. It is in every message that says a sign-in is needed.
@@ -59,13 +61,15 @@ def load_or_refresh_credentials(token_file: Path, scopes: list[str]) -> Credenti
     Returns the credentials unchanged if still valid. If expired but refreshable (has a
     refresh_token), refreshes via google.auth.transport.requests.Request, persists the
     refreshed token via persist_credentials, and returns it. Returns None when there is no
-    usable token: the file doesn't exist, cannot be read as a token (empty, not JSON, or
-    missing a field Google's parser requires), holds credentials expired with no
-    refresh_token, or a refresh attempt is refused (e.g. the refresh token was revoked).
-    Callers decide what that means for them. It does raise when a refresh cannot reach
-    Google (`google.auth.exceptions.TransportError`) or the file cannot be opened
-    (`OSError`): signing in again would cure neither. (Until 2026-12-01 this said "never
-    raises", and a file that was not a token raised `ValueError` through every caller.)
+    usable token: the file doesn't exist, is empty, is not JSON, or is a JSON object missing a
+    field Google's parser requires (each a `ValueError` from that parser), holds credentials
+    expired with no refresh_token, or a refresh attempt is refused (e.g. the refresh token
+    was revoked). Callers decide what that means for them. It does raise when a refresh
+    cannot reach Google (`google.auth.exceptions.TransportError`) or the file cannot be opened
+    (`OSError`): signing in again would cure neither. Other malformed files still raise
+    google-auth's own `AttributeError`, measured 2026-12-01: JSON that is not an object, and
+    an `expiry` that is not a string. (Until 2026-12-01 this said "never raises", and every
+    file that was not a token raised through every caller.)
     """
     if not token_file.exists():
         return None
@@ -95,13 +99,17 @@ def require_credentials(token_file: Path, scopes: list[str]) -> Credentials:
 
     Raises:
         DriveSignInRequiredError: There is no usable token.
+
+    What `load_or_refresh_credentials` raises passes through unchanged: a refresh that cannot
+    reach Google, a file that cannot be opened, and the malformed files it names.
     """
     creds = load_or_refresh_credentials(token_file, scopes)
     if creds is None:
         raise DriveSignInRequiredError(
-            "Google Drive is not signed in on this machine: the file GDRIVE_TOKEN_FILE names holds "
-            f"no usable token. Run `{SIGN_IN_COMMAND}` in a terminal, with `--env-file <path>` if "
-            "this application reads its own .env, and sign in in the browser it opens."
+            "Google Drive is not signed in on this machine: no usable token in the file "
+            f"GDRIVE_TOKEN_FILE names. Run `{SIGN_IN_COMMAND}` in a terminal with this "
+            "application's GDRIVE_* settings (`--env-file <path>` reads them from a .env), then "
+            "sign in in the browser."
         )
     return creds
 

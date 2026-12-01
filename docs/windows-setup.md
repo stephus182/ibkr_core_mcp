@@ -138,7 +138,7 @@ ClaudIA is designed to restore itself automatically on any machine. All persiste
 
 `claudia.db` (conversation history) is downloaded automatically at session start. `store.db` rebuilds from the Flex XML archives in `account_data/` via `sync_flex_archive`.
 
-**OAuth2 sign-in** is browser-based and works the same way on Windows. Run `python -m ibkr_core_mcp.gdrive_auth` once (with `--env-file <path>` when an application reads its own `.env`): a browser window opens for Google sign-in and the token is saved to `GDRIVE_TOKEN_FILE`. A Drive call without a usable token opens nothing; it raises `DriveSignInRequiredError`, naming that command.
+**OAuth2 sign-in** is browser-based. Run `python -m ibkr_core_mcp.gdrive_auth` once with the application's own `GDRIVE_TOKEN_FILE` and `GDRIVE_CREDENTIALS_FILE` (set in that terminal, or in a `.env` named with `--env-file <path>`): a browser window opens for Google sign-in and the token is saved to `GDRIVE_TOKEN_FILE`. In this package a Drive call without a usable token opens nothing: `GDriveCache` and `WebDocsStore` raise `DriveSignInRequiredError`, naming that command.
 
 ---
 
