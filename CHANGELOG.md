@@ -1238,6 +1238,26 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   delete.
 
 ### Security
+- **The Google Drive grant stays the whole Drive, and an account used for nothing else is
+  recommended for it (2026-12-01; documents only; nothing installed changes).** Gap 3 of the full
+  read of 2026-11-30 (`docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`),
+  decided by the operator: "I want to migrate out of my personla Goog drive to a dedicated on with
+  more space and no contraints. We will add also to a readme that is is recommended to use a
+  dedicated good acc for it."
+  - **Why the scope is not narrowed.** Google publishes no OAuth scope limited to one folder.
+    `drive.file` reaches only files the application created or was given, so it cannot see the
+    Flex statements the operator places in Drive by hand; that is why `f036b9b` widened it on
+    2026-06-23. A service account cannot own files on a personal Google account. With the grant
+    wide, what it reaches is made small by the account instead. Researched 2026-11-30 against
+    Google's own pages and nine open-source projects.
+  - **What changed:** the README (a paragraph above the settings table, and the two Drive
+    credential rows); `SECURITY.md` § Google Drive Parquet Cache; `docs/security-architecture.md`
+    (a decision-log row; the known limit says the grant is kept and why); a dated addendum to the
+    full read.
+  - **Not changed:** the scope in the code (`auth/drive`, in `cache.py` and `web_scraper.py`).
+    Nothing makes a user take a dedicated account: it is a recommendation.
+  - Sources: https://developers.google.com/workspace/drive/api/guides/api-specific-auth and
+    https://support.google.com/cloud/answer/15549945
 - **Every tool's input schema is closed: on the MCP transport an argument a tool does not declare
   is refused before a handler runs (2026-11-30).** The first fix after the full read of that day
   (`docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`, gap 4), on the operator's

@@ -428,6 +428,14 @@ Full detail, including the credit model and per-host notes:
 
 ## Environment variables
 
+**Use a Google account of its own for Drive.** The Drive features ask Google for access to the
+whole Drive of the account that signs in (`https://www.googleapis.com/auth/drive`): the package
+reads files you place in its folder by hand (Flex statements, for one), and Google offers no
+permission limited to one folder. Sign in with an account used for nothing else, so that what this
+package can reach holds nothing personal. For a single user, create its OAuth client in Google's
+*Personal mode* (Google Auth Platform, application type *Desktop app*): such a client needs no app
+verification and is not subject to the seven-day token expiry of a client in testing.
+
 Copy `.env.example` to `.env` if you want to override any default — nothing is required for a local gateway:
 
 | Variable | Required | Description |
@@ -437,8 +445,8 @@ Copy `.env.example` to `.env` if you want to override any default — nothing is
 | `GOOGLE_DRIVE_FOLDER_ID` | for GDrive | Root Drive folder — parent of `db/` and `market_data/` subfolders |
 | `GDRIVE_DB_FOLDER_ID` | optional | Explicit folder for claudia.db. If unset, auto-created as `db/` inside `GOOGLE_DRIVE_FOLDER_ID` |
 | `GDRIVE_CACHE_FOLDER_ID` | optional | Explicit Drive folder for Parquet cache. If unset, auto-created as `market_data/` inside `GOOGLE_DRIVE_FOLDER_ID` |
-| `GDRIVE_TOKEN_FILE` | for GDrive | OAuth2 token path |
-| `GDRIVE_CREDENTIALS_FILE` | for GDrive | OAuth2 credentials path |
+| `GDRIVE_TOKEN_FILE` | for GDrive | OAuth2 token path: the token of the account used for Drive (see above) |
+| `GDRIVE_CREDENTIALS_FILE` | for GDrive | OAuth2 client file (Desktop app) from that account's Google Cloud project |
 | `IBKR_FLEX_TOKEN` | for Flex sync | Flex Web Service token — a secret: read from the OS keychain (`python -m ibkr_core_mcp.secret_store set <NAME>`) or from `.env` into the `Config` as a `SecretStr`, never placed in the environment |
 | `IBKR_FLEX_QUERY_ID` | for Flex sync | Flex query ID |
 | `FIRECRAWL_API_KEY` | for whole-web search only | Firecrawl API key. If unset, only `firecrawl_search` returns a "not available" message rather than raising — a secret: read from the OS keychain (`python -m ibkr_core_mcp.secret_store set <NAME>`) or from `.env` into the `Config` as a `SecretStr`, never placed in the environment |

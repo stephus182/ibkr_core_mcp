@@ -370,3 +370,16 @@ That is left for a pass of its own, field by field, because a wrong pattern refu
 or a real date.
 
 The other twenty-four gaps are as § D lists them.
+
+## Addendum, 2026-12-01: gap 3 is decided, not changed
+
+Everything above is left as written. **Gap 3** (the Drive grant is the whole Drive) is decided by
+the operator: the grant stays `https://www.googleapis.com/auth/drive`, and the package recommends,
+in its README, a Google account used for nothing else. The operator moves both projects to such an
+account. The operator: "I want to migrate out of my personla Goog drive to a dedicated on with more space and no contraints. We will add also to a readme that is is recommended to use a dedicated good acc for it".
+
+Why it is not narrowed: Google publishes no OAuth scope limited to one folder; `drive.file`
+reaches only files the application created or was given, and the package reads files the operator
+places by hand; a service account cannot own files on a personal account. What § D says gap 3
+could lead to now reaches every file of an account that holds nothing else. The bullet of
+practice 1 that § A answers **NO** is unchanged: the scope is not narrow; what it reaches is.

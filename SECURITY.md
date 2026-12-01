@@ -1777,6 +1777,12 @@ Guarded by four tests in `tests/test_store.py` (`test_database_file_is_not_world
 
 Market data parquet files are stored in a user-specified Google Drive folder. The OAuth token file is `chmod 0o600` after write. `GDRIVE_TOKEN_FILE` and `GDRIVE_CREDENTIALS_FILE` paths must never be committed to version control.
 
+The OAuth grant is `https://www.googleapis.com/auth/drive`, the whole Drive of the account that
+signs in: the package reads files the operator places in its folder by hand, and Google offers no
+permission limited to one folder. **Use a Google account for nothing else** (decided 2026-12-01;
+the README, and the decision log of `docs/security-architecture.md`): the grant then reaches
+nothing personal.
+
 ---
 
 ## Security Architecture — Defense in Depth
