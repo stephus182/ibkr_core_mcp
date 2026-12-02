@@ -1299,6 +1299,23 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   older argument shape). Tests: 27 new in `tests/security/test_tool_input_validation.py`; five
   existing tests that sent a schema-invalid value now send a valid one or expect the schema's
   sentence.
+- **Every string parameter of the 46 tools carries a format (2.2.0; the open half of gap 4:
+  OWASP *MCP Security Cheat Sheet*, practice 2, "`pattern` (or similar) on string fields").**
+  74 fields take one of 15 kinds defined once in `claude_tools.py` (`_STRING_KINDS`, an anchored
+  `pattern` and a `maxLength`), 12 keep their `enum`, and 7 free-text and code fields carry a
+  `maxLength` alone (the queries 1,000, the names 256, `code` the sandbox's 4,096). A kind is the
+  format, never the policy: it accepts every value the handler-side check accepts, case variants
+  included, and a value a handler refuses in its own words still reaches it (`ytd`, `1S`,
+  `TRAIL`, `localhost`, a path outside `~/.ibkr_core`). Every pattern is anchored
+  `^…(?![\s\S])`, so a trailing newline is refused, and is ECMA-262 (compiled in Node, with and
+  without `u`). **Breaking, narrowly:** narrower than the handlers where the operator decided it
+  on 2026-12-02 (whitespace around a value, non-ASCII outside URLs and paths, a date other than
+  `YYYY-MM-DD`, an id over 19 digits), refused with the schema's sentence. ClaudIA's 471
+  recorded calls: no new refusal, no value near a limit. **The tools must be sent to the
+  Messages API non-strict**: Anthropic's strict tool use supports neither `maxLength` nor
+  lookahead (`docs/consumers.md`). The tool list grows by 5,084 characters (11.6%). SECURITY.md
+  § Tool inputs and outputs, *String kinds*. Tests: 65 new in
+  `tests/security/test_tool_schema_strictness.py`.
 - **The 2026-12-01 corrections below, corrected after their own independent review
   (2026-12-01). The wording of the two "not signed in" messages is the one installed change;
   the rest is documents, docstrings and comments.**
@@ -1480,9 +1497,10 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     `scripts/audit/mutation_battery.py` and each caught, three of them a planted read or a use
     the probe cannot follow. The other new tests check the two probes themselves. The probes'
     limits, none of which occurs in the code today, are listed in the test's docstring.
-  - **Not done: the `pattern` half.** No string field carries a `pattern`. A wrong pattern
+  - **Not done here: the `pattern` half.** No string field carries a `pattern`. A wrong pattern
     refuses a real symbol or a real date, and the formats differ by instrument, so it is a pass
-    of its own, field by field.
+    of its own, field by field. It followed later in 2.2.0 (*Every string parameter of the 46
+    tools carries a format*, above).
   - **Who is affected:** a client of the MCP server that sends an argument a tool does not
     declare, including one that adds keys of its own inside a call's arguments; it is now
     refused where it was ignored. The MCP SDK carries `_meta` beside a call's arguments, not

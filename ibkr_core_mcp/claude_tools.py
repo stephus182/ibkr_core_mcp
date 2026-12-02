@@ -40,7 +40,7 @@ from ibkr_core_mcp import analytics as _analytics
 from ibkr_core_mcp import audit
 from ibkr_core_mcp import indicators as _indicators
 from ibkr_core_mcp import pinescript as _pinescript
-from ibkr_core_mcp.backtest import BacktestResult
+from ibkr_core_mcp.backtest import _MAX_CODE_LEN, BacktestResult
 from ibkr_core_mcp.backtest import run_backtest as _run_backtest
 from ibkr_core_mcp.cache import GDriveCache
 from ibkr_core_mcp.client import (
@@ -582,6 +582,81 @@ CAPABILITIES: frozenset[str] = frozenset(
 #: Capabilities that change nothing outside the process (LOCAL_IO reads only).
 READ_LIKE_CAPABILITIES: frozenset[str] = frozenset({"READ_ONLY", "COMPUTE", "LOCAL_IO"})
 
+# ── The kinds of string a tool parameter takes (2.2.0) ─────────────────────────────────────────
+#
+# OWASP, *MCP Security Cheat Sheet*, practice 2: "use `pattern` (or similar) on string fields so
+# only declared parameters and valid formats are accepted." Every string parameter below is built
+# from a kind (`**_STRING_KINDS["…"]`), carries an `enum`, or is free text or code with a
+# `maxLength` only; `tests/security/test_tool_schema_strictness.py` refuses one that is none of
+# these. Which field takes which kind, and how to add one: `SECURITY.md` § Tool inputs and outputs.
+#
+# A kind is the FORMAT, never the policy. It accepts every value the handler-side check accepts,
+# case variants included, and the handler keeps its own refusal in its own words: `ytd` still
+# reaches the period grammar, `1S` the second-bar sentence, `TRAIL` "Invalid order_type",
+# `localhost` and a path outside the root `Blocked:`. A kind is narrower than its handler only
+# where the operator decided it (2026-12-02): no whitespace around a value, ASCII only (`url` and
+# `file_path` excepted), dates as `YYYY-MM-DD`, and an id of at most 19 digits.
+#
+# Every pattern is anchored `^…(?![\s\S])`, never `^…$`: jsonschema applies `pattern` with
+# `re.search`, where `$` matches before a trailing newline, so `"AAPL\n"` would pass. `[0-9]`, never
+# `\d`, which takes any Unicode digit. No nested quantifiers: jsonschema evaluates `pattern` even
+# when `maxLength` has already failed. The patterns are ECMA-262, as JSON Schema requires, so an MCP
+# client reads them as this package does. Anthropic's strict tool use supports neither lookahead
+# nor `maxLength`, so these tools are sent to the Messages API non-strict.
+_STRING_KINDS: dict[str, dict[str, Any]] = {
+    # A ticker or contract symbol that IBKR, or the trade store, looks up; nothing in the package
+    # checks it. The space: share classes, and the Flex statement's symbols of options.
+    "symbol": {"type": "string", "pattern": r"^[A-Za-z0-9.\-][A-Za-z0-9. \-]{0,31}(?![\s\S])", "maxLength": 32},
+    # A symbol that becomes a cache key: `cache._SAFE_SYMBOL_RE`'s characters and length, either case.
+    "cache_symbol": {"type": "string", "pattern": r"^[A-Za-z0-9.\-]{1,20}(?![\s\S])", "maxLength": 20},
+    # A bar size, a period or a cache key: one envelope over four grammars that stay in their
+    # handlers — IBKR's period (`_period_problem`), the step table (`_bar_problem`), the cache key
+    # (`cache._SAFE_PERIOD_RE`) and Portfolio Analyst's periods (1D, 7D, MTD, 1M, YTD, 1Y). Blank:
+    # `generate_pinescript` reads it as absent; every other handler refuses it in its own words.
+    "short_code": {"type": "string", "pattern": r"^[A-Za-z0-9]{0,10}(?![\s\S])", "maxLength": 10},
+    # `YYYY-MM-DD`, or blank where the handler reads blank as absent (`fetch_market_data`'s end is
+    # then today). `cache._SAFE_DATE_RE`'s shape, written with `[0-9]`.
+    "date": {"type": "string", "pattern": r"^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})?(?![\s\S])", "maxLength": 10},
+    # An IB security type or asset class code: STK, FUT, CASH, FX, IOPT.
+    "sec_type": {"type": "string", "pattern": r"^[A-Za-z]{2,8}(?![\s\S])", "maxLength": 8},
+    # An IBKR exchange code, or blank for no filter. The live capture's codes use letters, digits, `_`.
+    "exchange": {"type": "string", "pattern": r"^[A-Za-z0-9_]{0,20}(?![\s\S])", "maxLength": 20},
+    # A currency code as IBKR writes one: USD, or BASE in a ledger.
+    "currency": {"type": "string", "pattern": r"^[A-Za-z]{3,8}(?![\s\S])", "maxLength": 8},
+    # An order or alert id: `client._NUMERIC_PATH_SEGMENT_RE`'s characters, at most 19 digits (a
+    # signed 64-bit integer; IBKR documents `alertId` as "int").
+    "numeric_id": {"type": "string", "pattern": r"^[0-9]{1,19}(?![\s\S])", "maxLength": 19},
+    # An account id as `_ACCOUNT_ID_RE` takes one (upper case only, as the handler does), or blank
+    # for the account resolved from the session.
+    "account_id": {"type": "string", "pattern": r"^(?:[A-Z0-9]{4,12})?(?![\s\S])", "maxLength": 12},
+    # An option expiry month as IBKR lists one (JAN26), or blank for the nearest.
+    "option_month": {"type": "string", "pattern": r"^(?:[A-Za-z]{3}[0-9]{2})?(?![\s\S])", "maxLength": 5},
+    # An alert's expiry in IBKR's "YYYYMMDD-HH:mm:ss" (its Create Alert page), or blank.
+    "alert_time": {
+        "type": "string",
+        "pattern": r"^(?:[0-9]{8}-[0-9]{2}:[0-9]{2}:[0-9]{2})?(?![\s\S])",
+        "maxLength": 17,
+    },
+    # A code the handler or IBKR defines: a source, an indicator, an action, an order type, a
+    # scanner's code, instrument or location (STK.US.MAJOR, ETF.EQ.US).
+    "ib_code": {"type": "string", "pattern": r"^[A-Za-z0-9_.]{1,64}(?![\s\S])", "maxLength": 64},
+    # A web address: no whitespace, no control character. The scheme and the host are the
+    # handler's (`_validate_public_url`, `Blocked:`). The sitemap protocol has a page's address be
+    # "less than 2,048 characters" (sitemaps.org/protocol.html).
+    "url": {"type": "string", "pattern": r"^[^\x00-\x20\x7f]{1,2048}(?![\s\S])", "maxLength": 2048},
+    # A bare host name, or an IPv4 or IPv6 literal, so that one reaches `Blocked:`. 253 is a DNS
+    # name in text form; an IDN host is written in its `xn--` form.
+    "host": {"type": "string", "pattern": r"^[A-Za-z0-9.:\[\]\-]{1,253}(?![\s\S])", "maxLength": 253},
+    # A file path: no control character. Where it may point is the handler's (`Blocked:`).
+    "file_path": {"type": "string", "pattern": r"^[^\x00-\x1f\x7f]{1,4096}(?![\s\S])", "maxLength": 4096},
+}
+
+#: The `maxLength` of the free-text fields, which have no format. The fields, each with its reason,
+#: are listed in `tests/security/test_tool_schema_strictness.py` (`_MAX_LENGTH_ONLY`); `code` is
+#: capped at `backtest._MAX_CODE_LEN`, where the sandbox caps it.
+_QUERY_MAX_LENGTH = 1000
+_NAME_MAX_LENGTH = 256
+
 TOOL_DEFINITIONS = [
     {
         "name": "fetch_market_data",
@@ -614,7 +689,7 @@ TOOL_DEFINITIONS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "symbol": {"type": "string", "description": "Ticker (AAPL) or futures root (ES)"},
+                "symbol": {**_STRING_KINDS["cache_symbol"], "description": "Ticker (AAPL) or futures root (ES)"},
                 "sec_type": {
                     "type": "string",
                     "enum": ["STK", "FUT"],
@@ -625,7 +700,7 @@ TOOL_DEFINITIONS = [
                     "description": "FUT only: the exact contract to fetch (from get_futures, a position or a trade); skips the front-month rule",
                 },
                 "period": {
-                    "type": "string",
+                    **_STRING_KINDS["short_code"],
                     "description": (
                         "History period in IBKR's grammar: a whole number and a unit — min, h, d, w, "
                         "m (months), y — e.g. '30d', '6m', '1y'. Anything else ('ytd', '6 months') is "
@@ -633,12 +708,12 @@ TOOL_DEFINITIONS = [
                     ),
                 },
                 "bar": {
-                    "type": "string",
+                    **_STRING_KINDS["short_code"],
                     "description": "Bar size, one of IBKR's step table: 1min, 2min, 3min, 5min, 10min, 15min, 30min, 1h, 2h, 3h, 4h, 8h, 1d, 1w, 1m. This tool refuses second bars (1S): IBKR does return them, but stamps them 60 seconds apart, and no stamp is changed here",
                     "default": "1d",
                 },
                 "end": {
-                    "type": "string",
+                    **_STRING_KINDS["date"],
                     "description": "End date YYYY-MM-DD; defaults to today, and the result states which was used",
                 },
                 "outside_rth": {
@@ -662,12 +737,12 @@ TOOL_DEFINITIONS = [
             "type": "object",
             "properties": {
                 "symbol": {
-                    "type": "string",
+                    **_STRING_KINDS["cache_symbol"],
                     "description": "The symbol fetch_market_data reported — a ticker (AAPL) or, for a future, the contract's own symbol (ESZ6), never the root",
                 },
-                "timeframe": {"type": "string", "description": "e.g. '1D'"},
-                "period": {"type": "string", "description": "e.g. '1Y'"},
-                "end": {"type": "string", "description": "End date YYYY-MM-DD"},
+                "timeframe": {**_STRING_KINDS["short_code"], "description": "e.g. '1D'"},
+                "period": {**_STRING_KINDS["short_code"], "description": "e.g. '1Y'"},
+                "end": {**_STRING_KINDS["date"], "description": "End date YYYY-MM-DD"},
                 "outside_rth": {
                     "type": "boolean",
                     "description": "The hours the cached series covers, as fetch_market_data reported: false = regular trading hours (default), true = all hours",
@@ -720,23 +795,23 @@ TOOL_DEFINITIONS = [
             "type": "object",
             "properties": {
                 "symbol": {
-                    "type": "string",
+                    **_STRING_KINDS["symbol"],
                     "description": (
                         "Filter by symbol (optional). For source='store' this is the statement's symbol, matched "
                         "exactly: a future is listed under its contract symbol (ESU6), not its root (ES)"
                     ),
                 },
                 "source": {
-                    "type": "string",
+                    **_STRING_KINDS["ib_code"],
                     "description": "'live' (IBKR API, last 7 days max) or 'store' (Flex statements, unlimited history, T+1)",
                     "default": "store",
                 },
                 "start": {
-                    "type": "string",
+                    **_STRING_KINDS["date"],
                     "description": "First trade date YYYY-MM-DD, inclusive (store source only, optional)",
                 },
                 "end": {
-                    "type": "string",
+                    **_STRING_KINDS["date"],
                     "description": "Last trade date YYYY-MM-DD, inclusive (store source only, optional)",
                 },
             },
@@ -768,7 +843,7 @@ TOOL_DEFINITIONS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "Absolute path to the Flex XML file"},
+                "path": {**_STRING_KINDS["file_path"], "description": "Absolute path to the Flex XML file"},
             },
             "required": ["path"],
             "additionalProperties": False,
@@ -813,7 +888,7 @@ TOOL_DEFINITIONS = [
             "type": "object",
             "properties": {
                 "account_id": {
-                    "type": "string",
+                    **_STRING_KINDS["account_id"],
                     "description": "IBKR account ID (optional — resolved automatically if omitted)",
                 },
             },
@@ -894,7 +969,7 @@ TOOL_DEFINITIONS = [
             "type": "object",
             "properties": {
                 "period": {
-                    "type": "string",
+                    **_STRING_KINDS["short_code"],
                     "description": "Valid period string from get_pa_periods, e.g. '1D', '7D', 'MTD', '1M', 'YTD', '1Y'",
                 },
             },
@@ -913,12 +988,15 @@ TOOL_DEFINITIONS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "symbol": {"type": "string", "description": "Ticker symbol to fetch transactions for"},
+                "symbol": {**_STRING_KINDS["symbol"], "description": "Ticker symbol to fetch transactions for"},
                 "sec_type": {
-                    "type": "string",
+                    **_STRING_KINDS["sec_type"],
                     "description": "Security type for conid resolution: 'STK' (default), 'IND', 'BOND', 'FUT', or 'CASH'",
                 },
-                "currency": {"type": "string", "description": "Currency code for the request (default 'USD')"},
+                "currency": {
+                    **_STRING_KINDS["currency"],
+                    "description": "Currency code for the request (default 'USD')",
+                },
                 "days": {
                     "type": "integer",
                     "description": "Optional lookback window in days; omit for IBKR's default range",
@@ -940,9 +1018,9 @@ TOOL_DEFINITIONS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "symbol": {"type": "string", "description": "Ticker symbol"},
+                "symbol": {**_STRING_KINDS["symbol"], "description": "Ticker symbol"},
                 "sec_type": {
-                    "type": "string",
+                    **_STRING_KINDS["sec_type"],
                     "description": "Security type: STK, IND, BOND, or FUT (default STK)",
                     "default": "STK",
                 },
@@ -963,12 +1041,12 @@ TOOL_DEFINITIONS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "symbol": {"type": "string", "description": "Underlying ticker, e.g. AAPL"},
+                "symbol": {**_STRING_KINDS["symbol"], "description": "Underlying ticker, e.g. AAPL"},
                 "month": {
-                    "type": "string",
+                    **_STRING_KINDS["option_month"],
                     "description": "Expiry month as 3-letter month + 2-digit year, e.g. 'JAN26' (default: nearest expiry; the response's 'months' field lists all)",
                 },
-                "exchange": {"type": "string", "default": "SMART"},
+                "exchange": {**_STRING_KINDS["exchange"], "default": "SMART"},
             },
             "required": ["symbol"],
             "additionalProperties": False,
@@ -987,10 +1065,10 @@ TOOL_DEFINITIONS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "scan_code": {"type": "string", "description": "Scanner type, e.g. 'TOP_PERC_GAIN'"},
-                "instrument": {"type": "string", "description": "e.g. 'STK', 'FUT'", "default": "STK"},
+                "scan_code": {**_STRING_KINDS["ib_code"], "description": "Scanner type, e.g. 'TOP_PERC_GAIN'"},
+                "instrument": {**_STRING_KINDS["ib_code"], "description": "e.g. 'STK', 'FUT'", "default": "STK"},
                 "location_code": {
-                    "type": "string",
+                    **_STRING_KINDS["ib_code"],
                     "description": (
                         "Defaults to 'STK.US.MAJOR' — override this when instrument "
                         "isn't STK, or it silently scans US equities regardless of "
@@ -1049,12 +1127,12 @@ TOOL_DEFINITIONS = [
             "type": "object",
             "properties": {
                 "symbol": {
-                    "type": "string",
+                    **_STRING_KINDS["cache_symbol"],
                     "description": "The symbol fetch_market_data reported — a ticker (AAPL) or, for a future, the contract's own symbol (ESZ6), never the root",
                 },
-                "timeframe": {"type": "string", "description": "e.g. '1D'"},
-                "period": {"type": "string", "description": "e.g. '1Y'"},
-                "end": {"type": "string", "description": "End date YYYY-MM-DD"},
+                "timeframe": {**_STRING_KINDS["short_code"], "description": "e.g. '1D'"},
+                "period": {**_STRING_KINDS["short_code"], "description": "e.g. '1Y'"},
+                "end": {**_STRING_KINDS["date"], "description": "End date YYYY-MM-DD"},
                 "outside_rth": {
                     "type": "boolean",
                     "description": "The hours the cached series covers, as fetch_market_data reported: false = regular trading hours (default), true = all hours",
@@ -1127,19 +1205,24 @@ TOOL_DEFINITIONS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "code": {"type": "string", "description": "Python strategy code string"},
+                "code": {"type": "string", "maxLength": _MAX_CODE_LEN, "description": "Python strategy code string"},
                 "symbol": {
-                    "type": "string",
+                    **_STRING_KINDS["cache_symbol"],
                     "description": "The symbol fetch_market_data reported — a ticker (AAPL) or, for a future, the contract's own symbol (ESZ6), never the root",
                 },
-                "timeframe": {"type": "string", "description": "e.g. '1D'"},
-                "period": {"type": "string", "description": "e.g. '1Y'"},
-                "end": {"type": "string", "description": "End date YYYY-MM-DD"},
+                "timeframe": {**_STRING_KINDS["short_code"], "description": "e.g. '1D'"},
+                "period": {**_STRING_KINDS["short_code"], "description": "e.g. '1Y'"},
+                "end": {**_STRING_KINDS["date"], "description": "End date YYYY-MM-DD"},
                 "outside_rth": {
                     "type": "boolean",
                     "description": "The hours the cached series covers, as fetch_market_data reported: false = regular trading hours (default), true = all hours",
                 },
-                "strategy_name": {"type": "string", "description": "Human-readable name", "default": ""},
+                "strategy_name": {
+                    "type": "string",
+                    "maxLength": _NAME_MAX_LENGTH,
+                    "description": "Human-readable name",
+                    "default": "",
+                },
             },
             "required": ["code", "symbol", "timeframe", "period", "end"],
             "additionalProperties": False,
@@ -1162,28 +1245,32 @@ TOOL_DEFINITIONS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "symbol": {"type": "string", "description": "Ticker symbol"},
+                "symbol": {**_STRING_KINDS["symbol"], "description": "Ticker symbol"},
                 "source": {
-                    "type": "string",
+                    **_STRING_KINDS["ib_code"],
                     "description": "'indicators' (indicator study) or 'backtest' (strategy script from the latest stored run_backtest result)",
                     "default": "indicators",
                 },
                 "indicators": {
                     "type": "array",
-                    "items": {"type": "string"},
+                    "items": {**_STRING_KINDS["ib_code"]},
                     "description": "For source='indicators': list of indicators: 'rsi', 'macd', 'bollinger_bands', 'ema', 'sma', 'atr'",
                 },
                 "strategy_name": {
                     "type": "string",
+                    "maxLength": _NAME_MAX_LENGTH,
                     "description": "Script name; for source='backtest' also filters which stored run to use (default: most recent for the symbol)",
                     "default": "",
                 },
                 "timeframe": {
-                    "type": "string",
+                    **_STRING_KINDS["short_code"],
                     "description": "For source='backtest': cache timeframe of the backtested bars (for chart-timeframe inference; optional)",
                 },
-                "period": {"type": "string", "description": "For source='backtest': cache period key (optional)"},
-                "end": {"type": "string", "description": "For source='backtest': cache end-date key (optional)"},
+                "period": {
+                    **_STRING_KINDS["short_code"],
+                    "description": "For source='backtest': cache period key (optional)",
+                },
+                "end": {**_STRING_KINDS["date"], "description": "For source='backtest': cache end-date key (optional)"},
             },
             "required": ["symbol"],
             "additionalProperties": False,
@@ -1206,12 +1293,12 @@ TOOL_DEFINITIONS = [
             "type": "object",
             "properties": {
                 "symbol": {
-                    "type": "string",
+                    **_STRING_KINDS["cache_symbol"],
                     "description": "The symbol fetch_market_data reported — a ticker (AAPL) or, for a future, the contract's own symbol (ESZ6), never the root",
                 },
-                "timeframe": {"type": "string", "description": "e.g. '1D'"},
-                "period": {"type": "string", "description": "e.g. '1Y'"},
-                "end": {"type": "string", "description": "End date YYYY-MM-DD"},
+                "timeframe": {**_STRING_KINDS["short_code"], "description": "e.g. '1D'"},
+                "period": {**_STRING_KINDS["short_code"], "description": "e.g. '1Y'"},
+                "end": {**_STRING_KINDS["date"], "description": "End date YYYY-MM-DD"},
                 "outside_rth": {
                     "type": "boolean",
                     "description": "The hours the cached series covers, as fetch_market_data reported: false = regular trading hours (default), true = all hours",
@@ -1235,8 +1322,8 @@ TOOL_DEFINITIONS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "symbol": {"type": "string", "description": "Ticker symbol, e.g. AAPL"},
-                "action": {"type": "string", "description": "'BUY' or 'SELL'"},
+                "symbol": {**_STRING_KINDS["symbol"], "description": "Ticker symbol, e.g. AAPL"},
+                "action": {**_STRING_KINDS["ib_code"], "description": "'BUY' or 'SELL'"},
                 "quantity": {
                     "type": "number",
                     "description": (
@@ -1246,7 +1333,7 @@ TOOL_DEFINITIONS = [
                     ),
                 },
                 "order_type": {
-                    "type": "string",
+                    **_STRING_KINDS["ib_code"],
                     "description": "'MKT', 'LMT', 'STP' (stop-market), 'STOP_LIMIT', or 'MIDPRICE'. Trailing types (TRAIL/TRAILLMT) are not supported by this tool.",
                     "default": "MKT",
                 },
@@ -1259,7 +1346,7 @@ TOOL_DEFINITIONS = [
                     "description": "Stop trigger price (required for order_type='STP' and 'STOP_LIMIT')",
                 },
                 "sec_type": {
-                    "type": "string",
+                    **_STRING_KINDS["sec_type"],
                     "description": "Security type of the symbol: STK (default), IND, BOND, FUT (resolves front month), or CASH (FX pair like 'EUR.USD')",
                     "default": "STK",
                 },
@@ -1319,13 +1406,13 @@ TOOL_DEFINITIONS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "symbol": {"type": "string", "description": "Ticker symbol, e.g. CL, AAPL, SPY"},
+                "symbol": {**_STRING_KINDS["symbol"], "description": "Ticker symbol, e.g. CL, AAPL, SPY"},
                 "sec_type": {
-                    "type": "string",
+                    **_STRING_KINDS["sec_type"],
                     "description": "Security type: STK, IND, or BOND (default: STK) — the only values /iserver/secdef/search supports. For futures use get_futures; for FX use get_market_snapshot; for option strikes use get_option_chain.",
                 },
                 "exchange": {
-                    "type": "string",
+                    **_STRING_KINDS["exchange"],
                     "description": "STK only. Exchange code that pins the listing (e.g. 'BATS', 'MEXI', 'LSE'). Omit for the US listing. Use this to answer the tool's own ambiguity question — never to override a resolved US listing the user did not ask to change.",
                 },
             },
@@ -1350,7 +1437,7 @@ TOOL_DEFINITIONS = [
             "properties": {
                 "symbols": {
                     "type": "array",
-                    "items": {"type": "string"},
+                    "items": {**_STRING_KINDS["symbol"]},
                     "description": "List of root symbols, e.g. ['CL', 'ES']",
                 },
             },
@@ -1407,7 +1494,7 @@ TOOL_DEFINITIONS = [
             "properties": {
                 "symbols": {
                     "type": "array",
-                    "items": {"type": "string"},
+                    "items": {**_STRING_KINDS["symbol"]},
                     "description": (
                         "Ticker symbols. For FX: 'EUR.USD' format. "
                         "For FUT: root symbol only ('ES', not 'ESH25'). "
@@ -1415,11 +1502,11 @@ TOOL_DEFINITIONS = [
                     ),
                 },
                 "sec_type": {
-                    "type": "string",
+                    **_STRING_KINDS["sec_type"],
                     "description": "Security type: STK (default), IND, FUT, CASH, BOND",
                 },
                 "exchange": {
-                    "type": "string",
+                    **_STRING_KINDS["exchange"],
                     "description": (
                         "Optional. Filter to a specific exchange listing for STK/IND. "
                         "IBKR exchange codes: AMS (Euronext Amsterdam), ETR (Xetra), "
@@ -1446,13 +1533,13 @@ TOOL_DEFINITIONS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "symbol": {"type": "string", "description": "Ticker symbol, e.g. CL, AAPL"},
+                "symbol": {**_STRING_KINDS["symbol"], "description": "Ticker symbol, e.g. CL, AAPL"},
                 "asset_class": {
-                    "type": "string",
+                    **_STRING_KINDS["sec_type"],
                     "description": "Asset class: STK, FUT, OPT, FX (default: STK)",
                 },
                 "exchange": {
-                    "type": "string",
+                    **_STRING_KINDS["exchange"],
                     "description": (
                         "Optional venue, e.g. NYMEX, ISLAND. Omit for all venues "
                         "(the fullest answer). SMART returns nothing."
@@ -1486,9 +1573,12 @@ TOOL_DEFINITIONS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "symbol": {"type": "string", "description": "Ticker symbol, e.g. AAPL, CL, or 'EUR.USD' for CASH"},
+                "symbol": {
+                    **_STRING_KINDS["symbol"],
+                    "description": "Ticker symbol, e.g. AAPL, CL, or 'EUR.USD' for CASH",
+                },
                 "sec_type": {
-                    "type": "string",
+                    **_STRING_KINDS["sec_type"],
                     "description": (
                         "Security type: STK, IND, or BOND (default: STK) — resolved via "
                         "contract search; FUT — resolved to the front-month contract; "
@@ -1512,7 +1602,7 @@ TOOL_DEFINITIONS = [
                     ),
                 },
                 "expire_time": {
-                    "type": "string",
+                    **_STRING_KINDS["alert_time"],
                     "description": (
                         "Required when tif is 'GTD': when the alert terminates if never triggered. "
                         "Format 'YYYYMMDD-HH:mm:ss', e.g. '20270101-12:00:00'. Ignored for GTC."
@@ -1524,6 +1614,7 @@ TOOL_DEFINITIONS = [
                 },
                 "name": {
                     "type": "string",
+                    "maxLength": _NAME_MAX_LENGTH,
                     "description": "Human-readable alert name (default: auto-generated from symbol and price)",
                 },
                 "repeat": {
@@ -1542,7 +1633,7 @@ TOOL_DEFINITIONS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "alert_id": {"type": "string", "description": "Alert ID from get_alerts"},
+                "alert_id": {**_STRING_KINDS["numeric_id"], "description": "Alert ID from get_alerts"},
             },
             "required": ["alert_id"],
             "additionalProperties": False,
@@ -1555,7 +1646,7 @@ TOOL_DEFINITIONS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "alert_id": {"type": "string", "description": "Alert ID from get_alerts"},
+                "alert_id": {**_STRING_KINDS["numeric_id"], "description": "Alert ID from get_alerts"},
                 "activate": {
                     "type": "boolean",
                     "description": "true to activate, false to deactivate (default: true)",
@@ -1579,7 +1670,7 @@ TOOL_DEFINITIONS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "alert_id": {"type": "string", "description": "Alert ID from get_alerts"},
+                "alert_id": {**_STRING_KINDS["numeric_id"], "description": "Alert ID from get_alerts"},
                 "price": {"type": "number", "description": "New price threshold"},
                 "operator": {
                     "type": "string",
@@ -1597,7 +1688,7 @@ TOOL_DEFINITIONS = [
                     ),
                 },
                 "expire_time": {
-                    "type": "string",
+                    **_STRING_KINDS["alert_time"],
                     "description": (
                         "Required when tif becomes 'GTD' and the alert has no expiry yet: when the alert "
                         "terminates if never triggered. Format 'YYYYMMDD-HH:mm:ss'."
@@ -1607,7 +1698,7 @@ TOOL_DEFINITIONS = [
                     "type": "boolean",
                     "description": "New session scope: true = extended hours, false = regular hours only",
                 },
-                "name": {"type": "string", "description": "New alert name"},
+                "name": {"type": "string", "maxLength": _NAME_MAX_LENGTH, "description": "New alert name"},
             },
             "required": ["alert_id"],
             "additionalProperties": False,
@@ -1626,7 +1717,7 @@ TOOL_DEFINITIONS = [
         "input_schema": {
             "type": "object",
             "properties": {
-                "order_id": {"type": "string", "description": "IBKR order ID"},
+                "order_id": {**_STRING_KINDS["numeric_id"], "description": "IBKR order ID"},
             },
             "required": ["order_id"],
             "additionalProperties": False,
@@ -1643,12 +1734,12 @@ TOOL_DEFINITIONS = [
             "type": "object",
             "properties": {
                 "symbol": {
-                    "type": "string",
+                    **_STRING_KINDS["cache_symbol"],
                     "description": "The cached symbol — a ticker (AAPL) or a futures contract's own symbol (ESZ6)",
                 },
-                "timeframe": {"type": "string", "description": "Bar size, e.g. 1D, 1H"},
-                "period": {"type": "string", "description": "Lookback period, e.g. 1Y, 6M"},
-                "end": {"type": "string", "description": "End date YYYY-MM-DD"},
+                "timeframe": {**_STRING_KINDS["short_code"], "description": "Bar size, e.g. 1D, 1H"},
+                "period": {**_STRING_KINDS["short_code"], "description": "Lookback period, e.g. 1Y, 6M"},
+                "end": {**_STRING_KINDS["date"], "description": "End date YYYY-MM-DD"},
                 "outside_rth": {
                     "type": "boolean",
                     "description": "The hours of the entry to delete: false = regular trading hours (default), true = all hours",
@@ -1672,6 +1763,7 @@ TOOL_DEFINITIONS = [
             "properties": {
                 "query": {
                     "type": "string",
+                    "maxLength": _QUERY_MAX_LENGTH,
                     "description": "Search query",
                 },
                 "limit": {
@@ -1721,7 +1813,7 @@ TOOL_DEFINITIONS = [
             "type": "object",
             "properties": {
                 "url": {
-                    "type": "string",
+                    **_STRING_KINDS["url"],
                     "description": "Root URL to crawl from (public http/https only)",
                 },
                 "max_pages": {
@@ -1762,11 +1854,12 @@ TOOL_DEFINITIONS = [
             "type": "object",
             "properties": {
                 "domain": {
-                    "type": "string",
+                    **_STRING_KINDS["host"],
                     "description": "Bare hostname to search, e.g. 'docs.crawl4ai.com' (no scheme, no path)",
                 },
                 "query": {
                     "type": "string",
+                    "maxLength": _QUERY_MAX_LENGTH,
                     "description": "What to look for on that site. Must be non-empty.",
                 },
                 "limit": {
@@ -1808,7 +1901,7 @@ TOOL_DEFINITIONS = [
             "type": "object",
             "properties": {
                 "url": {
-                    "type": "string",
+                    **_STRING_KINDS["url"],
                     "description": "Page URL to fetch (public http/https only)",
                 },
             },

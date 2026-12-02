@@ -149,7 +149,8 @@ operator asked for the full assessment before any plan of fixes.
 operator's word to resolve the package's own gaps): every one of the 46 sets
 `additionalProperties` to false, so an argument a tool does not declare is refused on the MCP
 transport before a handler runs (§ Inputs below). That is one half of the cheat sheet's second
-practice. The other half, a `pattern` on string fields, is not done.
+practice. The other half, a `pattern` on string fields, followed in 2.2.0 (§ Tool inputs
+and outputs, *String kinds*).
 
 Two more of that read's gaps were closed the same day, as one change (§ MCP Transports,
 *Standard output and the package's log records*). A tool call no longer starts Google's
@@ -547,9 +548,91 @@ properties: every object in every schema is closed, at any depth; and no handler
 argument its schema does not declare, followed through the helpers a handler hands its
 arguments to, since such an argument would now be unreachable over MCP while still working for a
 host that calls `execute`. Six planted breaks were each caught. OWASP's *MCP Security Cheat
-Sheet*, practice 2, asks for this and for a `pattern` on string fields; **the `pattern` half is
-not done**: a wrong pattern refuses a real symbol or date, and it wants a pass of its own, field
-by field.
+Sheet*, practice 2, asks for this and for a `pattern` on string fields; the `pattern` half
+followed in 2.2.0, next.
+
+**String kinds (2.2.0).** Every string parameter of the 46 tools, array items included, now
+carries one of three things:
+
+- an `enum` (12 fields, unchanged);
+- one of 15 *kinds*, an anchored `pattern` with a `maxLength`, defined once in `claude_tools.py`
+  as `_STRING_KINDS` (74 fields);
+- for free text and code, which have no format, a `maxLength` alone (7 fields: the two queries
+  1,000; the alert and strategy names 256; `code` at `backtest._MAX_CODE_LEN`, 4,096).
+
+| Kind | Takes | `maxLength` | Fields |
+|---|---|---|---|
+| `symbol` | a ticker or contract symbol that IBKR or the trade store looks up; a space inside (share classes, the Flex statement's option symbols) | 32 | 12 |
+| `cache_symbol` | a symbol that becomes a cache key: `cache._SAFE_SYMBOL_RE`'s characters, either case | 20 | 6 |
+| `short_code` | a bar size, a period or a cache key, or blank | 10 | 15 |
+| `date` | `YYYY-MM-DD`, or blank where blank means absent | 10 | 9 |
+| `sec_type` | an IB security type or asset class | 8 | 7 |
+| `exchange` | an exchange code, or blank | 20 | 4 |
+| `currency` | three to eight letters | 8 | 1 |
+| `numeric_id` | an order or alert id | 19 | 4 |
+| `account_id` | `_ACCOUNT_ID_RE`'s form, upper case, or blank | 12 | 1 |
+| `option_month` | `JAN26`, or blank | 5 | 1 |
+| `alert_time` | IBKR's `YYYYMMDD-HH:mm:ss`, or blank | 17 | 2 |
+| `ib_code` | a code the handler or IBKR defines: an action, an order type, a source, a scanner's codes | 64 | 8 |
+| `url` | anything without whitespace or a control character | 2,048 | 2 |
+| `host` | a host name, or an IPv4 or IPv6 literal | 253 | 1 |
+| `file_path` | anything without a control character | 4,096 | 1 |
+
+**A kind is the format, never the policy.** It accepts every value the handler-side check
+accepts, case variants included, and the handler keeps its refusal in its own words:
+
+- `ytd` still reaches the period grammar, `1S` the second-bar sentence, `TRAIL` "Invalid order_type";
+- `localhost`, an IP literal, a non-http scheme and a path outside `~/.ibkr_core` still reach
+  `Blocked:`.
+
+A kind is narrower than its handler only where the operator decided it, on 2026-12-02, on the
+field-to-kind table:
+
+- no whitespace around a value (`_bar_problem`, `_iso_day` and the web tools strip it);
+- ASCII only, except in `url` and `file_path` (`.upper()` maps a dotless `ı` onto `I`);
+- dates as `YYYY-MM-DD` only (`date.fromisoformat` also takes `20260801`);
+- ids of at most 19 digits.
+
+**How each pattern is written.** Anchored `^…(?![\s\S])`, never `^…$`: jsonschema applies
+`pattern` with `re.search`, where `$` matches before a trailing newline, so `"AAPL\n"` would pass.
+`[0-9]`, never `\d`, which takes any Unicode digit. No nested quantifiers, because jsonschema
+evaluates `pattern` even when `maxLength` has already failed. The patterns are ECMA-262, as JSON
+Schema requires: on 2026-12-02 each one compiled in Node 26, with and without the `u` flag, and
+accepted and refused the same samples as Python.
+
+**What holds it.** `tests/security/test_tool_schema_strictness.py`:
+
+- every string field has an `enum`, one kind's `pattern` and `maxLength`, or a place on the
+  `maxLength`-only list with its reason;
+- every kind refuses a trailing newline;
+- each kind accepts every value its handler-side check accepts. The check is run on generated
+  values, case variants included, for the cache symbol and key, IBKR's period grammar, the step
+  table, the cache date, the account id and the numeric path segment;
+- each kind accepts the documented values, IBKR's pages among them, and the live capture's
+  symbols, exchanges, currencies, security types, months and ids;
+- the narrowings decided above stay refused.
+
+ClaudIA's 471 recorded core-tool calls were run through the kinds: no new refusal (the two
+refused are an older `get_market_snapshot` call shape, refused since 2026-11-30), and no recorded
+value near a limit.
+
+**The tools are sent non-strict.** Anthropic's strict tool use does not support "String
+constraints (`minLength`, `maxLength`)" or "Lookahead/lookbehind assertions", and "If you use an
+unsupported feature, you'll receive a 400 error with details"
+(https://platform.claude.com/docs/en/build-with-claude/structured-outputs, read 2026-12-01). A tool sent without `strict` takes "A JSON Schema
+object" as its `input_schema` (https://platform.claude.com/docs/en/agents-and-tools/tool-use/implement-tool-use). So a host hands
+`ClaudeToolkit.tools` to the Messages API without `strict: true`. ClaudIA does: by reading, only
+its own three proposal tools set it (`docs/consumers.md`). **Not yet seen on a live request:** the
+first ClaudIA request on 2.2.0 is that proof.
+
+**Adding a string parameter.**
+
+- Spread its kind into the property: `{**_STRING_KINDS["symbol"], "description": "…"}`.
+- A value no kind fits gets a new kind beside the others: format only, anchored as above, with a
+  sample in the test's `_SAMPLES` and its real values among the documented ones.
+- Free text gets a `maxLength` and a line in `_MAX_LENGTH_ONLY` with its reason.
+
+The guard fails otherwise.
 
 **Outputs.** All 46 tools return unstructured text; none declares an `outputSchema`, so there
 is nothing to validate and none was invented. Rule: a future tool that returns structured
@@ -958,7 +1041,7 @@ the rest from the 2026-09-13 audit:
 | `test_published_identifiers.py` | No tracked file in this PUBLIC repository carries the account holder's real account number, and the live-shape fixture carries no owner-scoped value at all — every scalar in it is a placeholder, a flag, or sits under a named structural exemption; the scan is proven non-vacuous against the placeholders it must find, and against the specific values that were once published |
 | `test_transport_security.py` | The SSE transport rejects foreign `Host`/`Origin` and accepts loopback, with or without a port; it answers 401 to an absent, wrong, prefix, case-altered or scheme-altered bearer credential on both routes, and lets the real token through |
 | `test_tool_input_validation.py` | On the MCP transport an argument set that fails the tool's `inputSchema` never reaches `_dispatch`; a well-formed one does; no call in the package passes `validate_input=False`; every name the dispatcher routes is a listed tool (the SDK validates no other); the probe reaches the handler for all seven sets with validation off. Three of the seven carry an argument the schema does not declare (2026-11-30). Since 2.2.0 the same for `ClaudeToolkit.execute`: the four toolkit sets never reach the handler, are recorded `invalid_input` and are refused in the server's own words; a well-formed set and ClaudIA's own call shapes reach it; every validator is built over its tool's schema with no format checker |
-| `test_tool_schema_strictness.py` | Every object in every one of the 46 tool schemas sets `additionalProperties` to false, at any depth; no handler reads an argument its schema does not declare, followed into the helpers it hands its arguments to, and a use the probe cannot follow fails the test rather than passing it; the walk and the read probe are each shown to see what they look for (2026-11-30). Not held: a `pattern` on string fields |
+| `test_tool_schema_strictness.py` | Every object in every one of the 46 tool schemas sets `additionalProperties` to false, at any depth; no handler reads an argument its schema does not declare, followed into the helpers it hands its arguments to, and a use the probe cannot follow fails the test rather than passing it; the walk and the read probe are each shown to see what they look for (2026-11-30). Since 2.2.0, every string field carries an `enum`, one kind's anchored `pattern` and `maxLength`, or a `maxLength` alone for free text, each with its reason; every kind refuses a trailing newline and accepts what its handler-side check accepts (generated values, case variants included), the documented values and the live capture's; the narrowings the operator decided stay refused |
 | `test_drive_sign_in.py` | Google's interactive sign-in starts only from the command `python -m ibkr_core_mcp.gdrive_auth`: neither Drive class starts it for a token that is absent or refused on refresh, each raises `DriveSignInRequiredError` instead; a tool call answers with a sentence naming the command, starts no flow and leaves standard output empty; the command writes the token with mode 0600 and never prints it; by reading the source, `run_local_server` is called in one function of the package, that function only by the command, and one module imports the flow; the stand-in flow is shown to print and to be recorded when something does start it (2026-11-30); a token file that cannot be read as a token (not JSON, or an object missing a field) is no usable token in both classes, and the command signs in over one; the command exports nothing of the `.env` it is given but reads its two settings; both messages name `--env-file`, and the library's survives the 300-character cap whole (2026-12-01) |
 | `test_protocol_stream.py` | In the stdio transport a stray `print` and a write to file descriptor 1 land on standard error while the transport's stream alone reaches standard output, which is given back when the transport ends, and `_run_stdio` hands the SDK that stream; a warning of the package reaches standard error through the server's handler and not standard output, once however often the handler is asked for, as one scrubbed line with no traceback; informational records stay off; `main` sets this before it reads the configuration; without the handler no other handler writes the same warning, which under pytest is all it shows (2026-11-30; that the package's `NullHandler` silenced it in a real process was measured outside the suite on 2026-12-01); the server's logger is the package's whatever name the module runs under, and the SSE token's line keeps its place and its instruction through the handler (2026-12-01) |
 
@@ -1909,7 +1992,7 @@ No single control is the sole barrier. Each threat has layered mitigations:
 | Browser tab drives the MCP server (DNS rebinding) | SSE transport bound to `127.0.0.1` | `TransportSecuritySettings`: foreign `Host` → 421, foreign `Origin` → 403 |
 | Another local process drives the SSE server | `_BearerTokenGate`: every request to `/sse` and `/messages/` presents this launch's token or gets 401, checked with `hmac.compare_digest` before Host/Origin | stdio is the default and has no HTTP surface at all; SSE is opt-in and loopback-only; order execution and credentials stay unreachable through this server whatever the caller. The gateway's own port is another matter: § Residual risk — Docker bridge-network sibling containers |
 | A fetched page instructs the model to send account data to an attacker's host | No credential or order capability is reachable by any chain (`test_tool_capabilities.py`, `test_order_write_boundary.py`) | Every fetch tool carries `openWorldHint=true` for clients that confirm outbound calls; the URL is visible in the transcript — accepted composition risk (§ Tool composition) |
-| Malformed tool arguments reach a handler, over MCP or through `ClaudeToolkit.execute` | `inputSchema` validation before `_dispatch`, `validate_input=True` stated explicitly and held by `test_tool_input_validation.py`, which also holds that every routed name is a listed one; since 2.2.0 the same schemas checked again inside `execute()`, so a host's direct call is held as well (same file); every schema closed with `additionalProperties: false` since 2026-11-30, so an undeclared argument is malformed too (`test_tool_schema_strictness.py`). String formats are not constrained by a `pattern` | Handlers coerce what they read and `_safe_error` bounds any failure |
+| Malformed tool arguments reach a handler, over MCP or through `ClaudeToolkit.execute` | `inputSchema` validation before `_dispatch`, `validate_input=True` stated explicitly and held by `test_tool_input_validation.py`, which also holds that every routed name is a listed one; since 2.2.0 the same schemas checked again inside `execute()`, so a host's direct call is held as well (same file); every schema closed with `additionalProperties: false` since 2026-11-30, so an undeclared argument is malformed too (`test_tool_schema_strictness.py`); since 2.2.0 every string field carries its format, an `enum`, one kind's anchored `pattern` and `maxLength`, or a `maxLength` for free text (same file) | Handlers coerce what they read and `_safe_error` bounds any failure |
 | Sandbox DoS (infinite loop / large allocation) | 10-second execution timeout | 4,096-character code length cap |
 | SSRF via Flex URL field | Domain allowlist prefix check | HTTPS enforced on all external connections |
 | SSRF via the local browser (`fetch_page` / `crawl_site`) or the seeder (`search_site`) | `_validate_public_url` blocks private/loopback/link-local/reserved/shared-range hosts before anything is constructed, parsing decimal/hex/octal literals locally; the validate-before-reach order is asserted by `test_ssrf_boundary.py` | `_reject_private_requests` re-checks every request Chromium actually makes (navigation, redirects, subresources) at the Playwright level; `_reject_private_httpx_request` does the same on the seeder's httpx client for `search_site`. Crawl4AI is also an opt-in extra (`pip install ibkr_core_mcp[scraper]`) — base install has no local-fetch surface at all |

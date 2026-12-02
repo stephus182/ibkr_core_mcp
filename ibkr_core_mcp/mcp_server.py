@@ -28,7 +28,13 @@ from mcp.types import Resource, TextContent, Tool, ToolAnnotations
 from pydantic import AnyUrl
 
 from ibkr_core_mcp import __version__, audit
-from ibkr_core_mcp.claude_tools import READ_LIKE_CAPABILITIES, TOOL_DEFINITIONS, ClaudeToolkit, _safe_error
+from ibkr_core_mcp.claude_tools import (
+    _STRING_KINDS,
+    READ_LIKE_CAPABILITIES,
+    TOOL_DEFINITIONS,
+    ClaudeToolkit,
+    _safe_error,
+)
 from ibkr_core_mcp.flex_dataset import FlexDataset, FlexExecution
 from ibkr_core_mcp.models import json_default
 from ibkr_core_mcp.redaction import collapse_home, redact_error, redact_text
@@ -52,7 +58,7 @@ _ADD_ALERT_DEF: dict[str, Any] = {
         "type": "object",
         "properties": {
             "conid": {"type": "integer", "description": "IBKR contract ID"},
-            "symbol": {"type": "string", "description": "Ticker symbol, e.g. 'AAPL'"},
+            "symbol": {**_STRING_KINDS["symbol"], "description": "Ticker symbol, e.g. 'AAPL'"},
             "threshold": {"type": "number", "description": "Price threshold"},
             "direction": {"type": "string", "enum": ["above", "below"]},
         },

@@ -10,6 +10,29 @@
 
 ## Changes consumers should know about
 
+### Unreleased — every string parameter carries a format; the tools must be sent non-strict
+
+**What a host sees.** Every string parameter of the 46 tools now has an `enum`, an anchored
+`pattern` with a `maxLength`, or, for free text, a `maxLength`. A value outside its format is
+refused by `execute()`, as over MCP, with `Input validation error: ` and the reason, and
+recorded `invalid_input`. A value a handler already refused in its own words still reaches
+that sentence: `period="ytd"`, a second bar, `order_type="TRAIL"`, `localhost`, a path outside
+`~/.ibkr_core`. Newly refused, by the operator's decision of 2026-12-02: whitespace around a
+value, non-ASCII outside URLs and paths, a date other than `YYYY-MM-DD`, an id over 19 digits.
+ClaudIA's 471 recorded core-tool calls gave no new refusal.
+
+**What to do.** Send the toolkit's tools to the Messages API **without `strict: true`**.
+Anthropic's strict tool use does not support "String constraints (`minLength`, `maxLength`)"
+or "Lookahead/lookbehind assertions", and answers a request that uses one with a 400
+(https://platform.claude.com/docs/en/build-with-claude/structured-outputs, read 2026-12-01). ClaudIA already sends them non-strict: by reading,
+`agent.py` hands `self._toolkit.tools` on as they are, and only its own three tools in
+`proposal_tools.py` set `"strict": True`. **Not yet seen on a live request:** after
+upgrading, one ClaudIA request that completes without a 400 is the proof.
+
+**Prompt size.** The tool list ClaudIA sends with each request grows by 5,084 characters
+(43,956 to 49,040, 11.6%), measured on the 44 toolkit tools' JSON; the token count was not
+measured.
+
 ### Unreleased — `ClaudeToolkit.execute` refuses a call that fails the tool's schema; `jsonschema` is a base dependency
 
 **What a host sees.** A call whose arguments fail the tool's input schema (a wrong type, a
