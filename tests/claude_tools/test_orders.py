@@ -251,10 +251,11 @@ def test_a_preview_with_no_time_in_force_says_it_is_for_a_day_order(toolkit):
 
 
 def test_a_preview_refuses_a_time_in_force_ibkr_does_not_list_before_the_network(toolkit):
-    """IBKR's place-order enum is DAY, GTC, IOC, OPG; anything else is refused here, by name."""
+    """IBKR's place-order enum is DAY, GTC, IOC, OPG; anything else is refused before the
+    network, by name — since 2.2.0 by `execute()`'s schema check, in the schema's words."""
     text, sent = _preview_with(toolkit, tif="CLOSE")
     assert sent is None
-    assert "Invalid tif 'CLOSE'" in text and "DAY, GTC, IOC, OPG" in text
+    assert text == "Input validation error: 'CLOSE' is not one of ['DAY', 'GTC', 'IOC', 'OPG']", text
 
 
 def test_preview_order_mkt_no_price(toolkit):

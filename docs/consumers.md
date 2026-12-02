@@ -10,6 +10,25 @@
 
 ## Changes consumers should know about
 
+### Unreleased — `ClaudeToolkit.execute` refuses a call that fails the tool's schema; `jsonschema` is a base dependency
+
+**What a host sees.** A call whose arguments fail the tool's input schema (a wrong type, a
+missing required argument, a value outside an `enum`, an argument the schema does not declare)
+is refused before the handler runs, with the MCP SDK's own sentence: `Input validation error: `
+and the reason, for example `Input validation error: 'CLOSE' is not one of ['DAY', 'GTC', 'IOC',
+'OPG']`. The audit record's decision is `invalid_input`. Until now only the MCP server refused
+such calls; a host calling `execute()` directly reached the handler, and some handlers answered
+with a sentence of their own, which a schema-invalid value no longer reaches.
+
+**What to do.** Nothing, for a host that sends what the schema declares. ClaudIA's own calls
+(the startup Flex sync and coverage check, the chart button, the ledger read) were checked
+valid. A host that matched a handler's refusal text for such a value matches the schema's
+sentence instead.
+
+**Dependency.** `jsonschema>=4.20.0` joins the base dependencies (the floor `mcp` requires; an
+environment with the `[server]` extra already has it). A base install gains it and four packages
+it needs, one of them compiled (`rpds-py`).
+
 ### Unreleased — Google Drive signs in by a command, never by itself; a broken token file is "no token"
 
 **What a host sees.** `GDriveCache` and `WebDocsStore` no longer open a browser when they find

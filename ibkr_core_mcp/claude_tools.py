@@ -22,6 +22,7 @@ Adding a tool: see the checklist in `CLAUDE.md`. Use `_first_account_id()` /
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import math
@@ -32,6 +33,8 @@ from typing import Any, NamedTuple
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+from jsonschema.exceptions import best_match
+from jsonschema.validators import validator_for
 
 from ibkr_core_mcp import analytics as _analytics
 from ibkr_core_mcp import audit
@@ -55,7 +58,7 @@ from ibkr_core_mcp.flex_sync import statement_through, validate_dataset
 from ibkr_core_mcp.models import Account, IBKRResponse, Trade, json_default
 from ibkr_core_mcp.models import bars_to_dataframe as _bars_to_dataframe
 from ibkr_core_mcp.order_confirm import reply_message_text
-from ibkr_core_mcp.redaction import collapse_home, redact_error
+from ibkr_core_mcp.redaction import collapse_home, redact_error, redact_text
 from ibkr_core_mcp.store import SQLiteStore
 from ibkr_core_mcp.streaming import SNAPSHOT_FIELD_NAMES
 
@@ -208,9 +211,10 @@ def _is_whole(value: Any) -> bool:
 def _indicator_settings(inputs: Mapping[str, Any]) -> _IndicatorSettings | str:
     """The settings add_indicators will compute with, or the sentence that refuses them.
 
-    A source or a type outside TradingView's lists is refused with the list. The schema's
-    `enum` is not enforced server-side, and computing on `close` under the name that was
-    asked for is the silent substitution this tool exists to remove.
+    A source or a type outside TradingView's lists is refused with the list. Since 2.2.0
+    `execute()` refuses such a value against the schema's `enum` before this runs; the check
+    stays here behind it, because computing on `close` under the name that was asked for is the
+    silent substitution this tool exists to remove.
     """
 
     def setting(key: str) -> tuple[Any, str]:
@@ -1835,6 +1839,28 @@ def tool_capabilities() -> dict[str, frozenset[str]]:
     return dict(TOOL_CAPABILITIES)
 
 
+#: Tool name → a JSON Schema validator over its `input_schema`, built once at import the way the
+#: MCP SDK builds one (`validator_for(schema)(schema)`, no format checker), so a call through
+#: `ClaudeToolkit.execute` is held to the schema the model was shown exactly as a call over MCP is
+#: (invariant 11; MCP specification, "Servers MUST: Validate all tool inputs").
+_INPUT_VALIDATORS: dict[str, Any] = {
+    str(t["name"]): validator_for(t["input_schema"])(t["input_schema"]) for t in TOOL_DEFINITIONS
+}
+
+
+def _input_refusal(name: str, args: Any) -> str | None:
+    """The refusal for arguments that fail `name`'s schema, or None when they pass.
+
+    The text is the MCP SDK's own ("Input validation error: " and the best-matching error's
+    message), so a call refused on either path reads the same. The message can quote the value
+    the model sent, so it passes the package's one redaction (invariant 6).
+    """
+    error = best_match(_INPUT_VALIDATORS[name].iter_errors(args))
+    if error is None:
+        return None
+    return "Input validation error: " + redact_text(error.message)
+
+
 def _safe_error(tool: str, exc: Exception) -> str:
     """Return a controlled error string that doesn't leak internal details to the LLM."""
     from ibkr_core_mcp.exceptions import (
@@ -2543,11 +2569,18 @@ class ClaudeToolkit:
     def execute(self, name: str, inputs: dict[str, Any]) -> tuple[str, None]:
         """Execute a tool call by name. Returns (text_result, None).
 
+        In order: the arguments are copied once, and everything after reads the copy; an unknown
+        name is refused (`unknown_tool`); arguments that fail the tool's input schema are refused
+        with the MCP SDK's own text (`invalid_input`, since 2.2.0 — the same check the MCP server
+        makes before it reaches this method); then the handler runs. A refusal never runs the
+        handler, and every call, refused or not, leaves one audit record.
+
         The second element is always None. It once carried a plotly figure; that
         dependency was removed as unused and the return type narrowed to match.
         This package returns data, and the consuming UI renders it — see
         `docs/python-package-landscape.md`.
         """
+        args = copy.deepcopy(inputs)
         handlers = {
             "fetch_market_data": self._fetch_market_data,
             "check_cache": self._check_cache,
@@ -2601,16 +2634,20 @@ class ClaudeToolkit:
         started = time.monotonic()
         with audit.call():
             if not handler:
-                audit.record("tool_call", actor="model", tool=name, params=inputs, decision="unknown_tool")
+                audit.record("tool_call", actor="model", tool=name, params=args, decision="unknown_tool")
                 return f"Unknown tool: {name}", None
+            refusal = _input_refusal(name, args)
+            if refusal is not None:
+                audit.record("tool_call", actor="model", tool=name, params=args, decision="invalid_input")
+                return refusal, None
             try:
-                text, fig = handler(inputs)
+                text, fig = handler(args)
             except Exception as e:
                 audit.record(
                     "tool_call",
                     actor="model",
                     tool=name,
-                    params=inputs,
+                    params=args,
                     decision="error",
                     outcome=type(e).__name__,
                     duration_ms=int((time.monotonic() - started) * 1000),
@@ -2620,7 +2657,7 @@ class ClaudeToolkit:
                 "tool_call",
                 actor="model",
                 tool=name,
-                params=inputs,
+                params=args,
                 decision="executed",
                 summary=audit.summary_of(str(text)),
                 duration_ms=int((time.monotonic() - started) * 1000),
@@ -2673,8 +2710,8 @@ class ClaudeToolkit:
 
         Market-data batch (2026-10-02/03, operator decisions in claudia_ui's status file):
 
-        - `sec_type` is IB's code, STK (default, stated) or FUT; the handler refuses anything
-          else itself, since the schema enum is not enforced server-side.
+        - `sec_type` is IB's code, STK (default, stated) or FUT; since 2.2.0 `execute()` refuses
+          anything else against the schema's enum, and the handler's own refusal stays behind it.
         - FUT: a root resolves to the front month by the rule every tool uses (earliest contract
           still tradeable, gap #58/#71), or `conid` pins one contract, expired ones included —
           their history is what the handle is for. The bars are that contract's own (thin before

@@ -23,8 +23,9 @@ that is wrong refuses a real symbol or a real date, and the formats differ by in
 is a pass of its own, field by field. Some string fields carry an `enum`; the others are
 checked by the handler that reads them, or not at all.
 
-**Where this bites.** On the MCP transport only, where the SDK validates before the handler
-runs. `ClaudeToolkit.execute` has no schema step: a host that calls it directly is not affected.
+**Where this bites.** On both paths since 2.2.0: the MCP SDK validates before the handler runs,
+and so does `ClaudeToolkit.execute` (`test_tool_input_validation.py`). Until then only the MCP
+transport did, and a host that called `execute()` directly was not affected.
 
 **Limits of the two probes** (independent review, 2026-11-30; none of these occurs in the code
 today, so each is a place a future change could pass unseen, not a gap in what is held now):

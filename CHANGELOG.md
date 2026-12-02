@@ -461,6 +461,11 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   exits rc 0 and the running instance opens the window, out of the handle's reach).
 
 ### Changed
+- **`jsonschema>=4.20.0` is a base dependency (2.2.0).** `ClaudeToolkit.execute` validates every
+  call against the tool's input schema (*Security* below). The floor is the one `mcp` itself
+  requires, so an install with the `[server]` extra already had it. **Breaking, narrowly:** a base
+  install gains `jsonschema` and the packages it needs (`attrs`, `jsonschema-specifications`,
+  `referencing`, `rpds-py`, the last one compiled).
 - **Google Drive no longer signs in by itself: a Drive call without a usable token raises
   `DriveSignInRequiredError` (2026-11-30). BREAKING for a first sign-in.** Until now
   `GDriveCache` and `WebDocsStore` opened a browser at the first call that found no token, or a
@@ -1277,6 +1282,23 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   delete.
 
 ### Security
+- **`ClaudeToolkit.execute` validates every call against the tool's input schema (2.2.0; gap 4
+  of `docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`).** Until now only the
+  MCP transport did (invariant 11): a host such as ClaudIA could hand a handler arguments the MCP
+  server refuses, an undeclared argument among them. One validator per tool is built once at
+  import, the way the MCP SDK builds one (`validator_for(schema)(schema)`, no format checker), and
+  a call that fails is refused before its handler runs, with the SDK's own text
+  (`Input validation error: ` and the best-matching error's message, through `redact_text`), and
+  recorded `invalid_input`. The arguments are copied once on entry and the handler runs on the
+  copy. MCP specification, "Servers MUST: Validate all tool inputs". **Breaking, narrowly:** a
+  malformed call is refused on a host's path as it already was over MCP, and a handler's own
+  refusal of a schema-invalid value (a `sec_type` outside `fetch_market_data`'s enum, a `tif` IBKR
+  does not list, an indicator source outside TradingView's list) is no longer reached through
+  `execute()`: the schema's sentence answers instead. ClaudIA's recorded calls were checked: of
+  471 core-tool rows, the same 2 are refused before and after (`get_market_snapshot` with an
+  older argument shape). Tests: 27 new in `tests/security/test_tool_input_validation.py`; five
+  existing tests that sent a schema-invalid value now send a valid one or expect the schema's
+  sentence.
 - **The 2026-12-01 corrections below, corrected after their own independent review
   (2026-12-01). The wording of the two "not signed in" messages is the one installed change;
   the rest is documents, docstrings and comments.**

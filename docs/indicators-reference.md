@@ -43,10 +43,12 @@ the [Simple Moving Average](https://www.tradingview.com/support/solutions/430006
 [MACD](https://www.tradingview.com/support/solutions/43000502344-moving-average-convergence-divergence-macd-indicator/)
 (Source, Fast length, Slow length, Signal length, Oscillator MA type, Signal MA type).
 
-**A value outside a list is refused, with the list** — `add_indicators: source 'typical' is not
-one of TradingView's price sources (open, high, low, close, hl2, hlc3, ohlc4, hlcc4). Nothing
-computed.` The schema's `enum` is not enforced server-side; computing on `close` under the name
-that was asked for is the silent substitution this tool exists to remove.
+**A value outside a list is refused, with the list.** Since 2.2.0 the call is refused against the
+schema's `enum` before the tool runs, on both paths (the MCP server and `ClaudeToolkit.execute`):
+`Input validation error: 'typical' is not one of ['open', 'high', 'low', 'close', 'hl2', 'hlc3',
+'ohlc4', 'hlcc4']`. The tool's own refusal stays behind that check — `add_indicators: source
+'typical' is not one of TradingView's price sources (…). Nothing computed.` — because computing on
+`close` under the name that was asked for is the silent substitution this tool exists to remove.
 
 **The `hl2` default is the tool's, not the functions'.** `indicators.sma(df, 200)` in Python is
 still an average of `close`, as it always was (§10); the tool always passes a source.

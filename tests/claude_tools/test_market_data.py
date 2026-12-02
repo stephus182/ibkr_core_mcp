@@ -519,7 +519,11 @@ def test_a_cache_miss_lists_what_is_cached_for_the_symbol(toolkit, tool):
     made under another end date. The miss now lists the symbol's cached windows so the model
     can match one, and when there is none, says what end the fetch defaults to."""
     toolkit._cache.check.return_value = False
-    inputs = {"symbol": "IGV", "timeframe": "1D", "period": "6m", "end": "2026-09-30", "code": "df['signal'] = 1"}
+    # `code` only where the tool declares it (run_backtest): since 2.2.0 `execute()` refuses an
+    # undeclared argument, as the MCP server always has.
+    inputs = {"symbol": "IGV", "timeframe": "1D", "period": "6m", "end": "2026-09-30"}
+    if tool == "run_backtest":
+        inputs["code"] = "df['signal'] = 1"
 
     toolkit._cache.list_cached.return_value = [
         {"key": "IGV_1D_6M_2026-10-02", "symbol": "IGV", "timeframe": "1D", "period": "6m", "end": "2026-10-02"},
@@ -651,14 +655,19 @@ def test_the_hours_are_stated_by_default_and_as_given_and_reach_the_key(toolkit)
 @pytest.mark.parametrize(
     "inputs, expect",
     [
-        ({"symbol": "SPX", "period": "6m", "sec_type": "IND"}, "STK, FUT"),
+        (
+            {"symbol": "SPX", "period": "6m", "sec_type": "IND"},
+            "Input validation error: 'IND' is not one of ['STK', 'FUT']",
+        ),
         ({"symbol": "IGV", "period": "6m", "conid": 325209548}, "futures contract"),
     ],
     ids=["type-not-offered", "conid-on-a-stock"],
 )
 def test_a_type_outside_the_offer_and_a_conid_on_a_stock_are_refused_before_any_read(toolkit, inputs, expect):
-    """Point 3: the enum is IB's codes and lists only what this tool serves; the handler
-    refuses the rest itself, since the schema is not enforced server-side."""
+    """Point 3: the enum is IB's codes and lists only what this tool serves. Since 2.2.0 a type
+    outside it is refused by `execute()`'s schema check, in the schema's words, before the
+    handler runs; the handler's own refusal stays behind it. A conid on a stock is the
+    handler's to refuse: the schema cannot say that one argument depends on another's value."""
     text, _ = toolkit.execute("fetch_market_data", inputs)
     assert expect in text, text
     toolkit._client.get_stocks.assert_not_called()
@@ -1585,14 +1594,23 @@ def test_add_indicators_offset_reports_what_tradingview_draws_on_the_last_bar(to
 @pytest.mark.parametrize(
     ("setting", "names"),
     [
-        ({"source": "typical"}, "open, high, low, close, hl2, hlc3, ohlc4, hlcc4"),
-        ({"oscillator_source": "mid"}, "open, high, low, close, hl2, hlc3, ohlc4, hlcc4"),
-        ({"ma_type": "HMA"}, "SMA, EMA, SMMA (RMA), WMA, VWMA"),
+        # Since 2.2.0 refused by `execute()`'s schema check, in the schema's words, before the
+        # handler runs: each value is outside its field's `enum` or `type`.
+        (
+            {"source": "typical"},
+            "Input validation error: 'typical' is not one of ['open', 'high', 'low', 'close', 'hl2', 'hlc3', 'ohlc4', 'hlcc4']",
+        ),
+        (
+            {"oscillator_source": "mid"},
+            "Input validation error: 'mid' is not one of ['open', 'high', 'low', 'close', 'hl2', 'hlc3', 'ohlc4', 'hlcc4']",
+        ),
+        ({"ma_type": "HMA"}, "Input validation error: 'HMA' is not one of ['SMA', 'EMA', 'SMMA (RMA)', 'WMA', 'VWMA']"),
+        ({"offset": 1.5}, "Input validation error: 1.5 is not of type 'integer'"),
+        # Refused by the handler: values the schema admits and the handler cannot honour.
         ({"ma_periods": [0]}, "ma_periods"),
         ({"band_period": 0}, "band_period"),
         ({"band_stds": []}, "band_stds"),
         ({"band_stds": [0]}, "band_stds"),
-        ({"offset": 1.5}, "offset"),
     ],
 )
 def test_add_indicators_refuses_a_setting_it_cannot_honour(toolkit, setting, names):
@@ -1603,8 +1621,12 @@ def test_add_indicators_refuses_a_setting_it_cannot_honour(toolkit, setting, nam
 
     text, _ = toolkit.execute("add_indicators", {**_AAPL_WINDOW, **setting})
 
-    assert "Nothing computed" in text, text
-    assert names in text, text
+    if names.startswith("Input validation error: "):
+        assert text == names, text
+        toolkit._cache.load.assert_not_called()
+    else:
+        assert "Nothing computed" in text, text
+        assert names in text, text
 
 
 def test_add_indicators_computes_rsi_and_macd_on_the_source_it_names(toolkit):
@@ -1776,7 +1798,10 @@ def test_the_readers_take_the_hours_and_state_them(toolkit, tool):
         {"open": 1.0, "high": 1.0, "low": 1.0, "close": [1.0 + i / 100 for i in range(60)], "volume": 1.0},
         index=pd.date_range("2026-07-01", periods=60, freq="B"),
     )
-    base = {"symbol": "ESZ6", "timeframe": "1D", "period": "6m", "end": "2026-10-03", "code": "df['signal'] = 1"}
+    # `code` only where the tool declares it (run_backtest), as above.
+    base = {"symbol": "ESZ6", "timeframe": "1D", "period": "6m", "end": "2026-10-03"}
+    if tool == "run_backtest":
+        base["code"] = "df['signal'] = 1"
 
     given, _ = toolkit.execute(tool, {**base, "outside_rth": True})
     toolkit._cache.check.assert_called_with("ESZ6", "1D", "6m", "2026-10-03", outside_rth=True)

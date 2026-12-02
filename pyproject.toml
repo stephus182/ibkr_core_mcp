@@ -47,6 +47,9 @@ dependencies = [
     "keyring>=25",  # the OS keychain behind load_env_file: secrets at rest (MCP security checklist 7.1, 2026-11-09)
     "pyobjc-framework-LocalAuthentication; sys_platform == 'darwin'",
     "websockets>=12.0",  # backs IBKRWebSocket/AlertManager, exported from __init__.py — core client API, not server-only
+    # ClaudeToolkit.execute validates every call against the tool's input schema, as the MCP SDK
+    # does before it (2.2.0). The floor is the one `mcp` itself requires.
+    "jsonschema>=4.20.0",
 ]
 
 [project.optional-dependencies]
@@ -188,6 +191,9 @@ module = [
     "exchange_calendars.*",
     "google_auth_oauthlib",
     "google_auth_oauthlib.*",
+    # jsonschema ships no py.typed; its stubs (types-jsonschema) would be a new dependency.
+    "jsonschema",
+    "jsonschema.*",
 ]
 ignore_missing_imports = true
 
