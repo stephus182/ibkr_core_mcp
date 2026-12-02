@@ -20,7 +20,9 @@ calls it from worker threads shares the 60 across them.
 
 **What to do (ClaudIA): nothing in normal use.** ClaudIA's busiest minute in its record was 10
 core calls. If a refusal appears, `SECURITY.md` § Rate Limiting and Retry Safety says where the
-figure lives and when to revisit it.
+figure lives and when to revisit it. ClaudIA's own calls through `execute()` (the startup sync,
+the chart button, the P&L listener's `get_ledger`) count in the same budget: should the model
+spend it, they too get the refusal sentence until earlier calls leave the 60-second window.
 
 ### Unreleased — `delete_cache` waits for the host's approver; `actor=` labels the caller
 

@@ -1402,6 +1402,10 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     refused, and `docs/consumers.md` says so; the `symbol` kind, which takes a space inside for
     share classes, took one at the end too (`"AAPL "` passed). A space is now accepted only
     between two other characters. ClaudIA's 471 recorded core-tool calls give no new refusal.
+  - **Stated: a host's own calls share the tool-call budget** (documents only; nothing installed
+    changes). One budget per toolkit is the decision of 2026-12-01, and a host's calls are counted
+    with the model's, whatever their `actor`; neither `SECURITY.md` nor `docs/consumers.md` said
+    that the model can spend a budget the host's own calls then meet. Both do now.
 - **The 2026-12-01 corrections below, corrected after their own independent review
   (2026-12-01). The wording of the two "not signed in" messages is the one installed change;
   the rest is documents, docstrings and comments.**

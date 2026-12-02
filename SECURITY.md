@@ -1990,6 +1990,9 @@ invocations" (2026-07-28, Tools § Security Considerations).
   so it is neither counted nor recorded. A call with an invalid `actor` is refused before the
   count.
 - Per toolkit and per process, like the pacer: two toolkits, or two processes, have two budgets.
+- **A host's own calls share it.** `actor` labels a call for the record and does not change the
+  count: a host's calls through the toolkit are counted with the model's, and once the model has
+  spent the budget they are refused with the same sentence. One budget, as agreed on 2026-12-01.
 - **Why 60.** In ClaudIA's record, core tools only (471 rows, pre-production), the busiest second
   held 4 calls and the busiest minute 10; 60 is six times that. The operator, 2026-12-01: "agree
   to 60 per minute which seems enough for now, and can revisit in the future".
