@@ -2811,7 +2811,9 @@ class ClaudeToolkit:
     def execute(self, name: str, inputs: dict[str, Any], *, actor: str = "model") -> tuple[str, None]:
         """Execute a tool call by name. Returns (text_result, None).
 
-        In order: the arguments are copied once, and everything after reads the copy; an `actor`
+        In order: the arguments are copied once, and everything after reads the copy (they are
+        JSON values, as the model and the MCP SDK send them; one that cannot be deep-copied, such
+        as a lock, raises from the copy, before any check and with no audit record); an `actor`
         other than `"model"` or `"host"` is refused (`refused_invalid_actor`, recorded as actor
         `invalid`, never the value given); a call over the tool-call limit is refused at once and
         not counted (`rate_limited`, since 2.2.0), and every call admitted is counted, whatever
@@ -2821,8 +2823,8 @@ class ClaudeToolkit:
         (`invalid_input`, since 2.2.0 — the same check the MCP server makes before it reaches this
         method); a tool whose definition requires review runs only if the host's approver returns
         exactly `True` (`review_no_approver`, `review_denied`, `review_error`; since 2.2.0); then
-        the handler runs. A refusal never runs the handler, and every call, refused or not, leaves
-        one audit record, whose `actor` is this argument: the caller's own label, which the
+        the handler runs. A refusal never runs the handler, and every call past the copy, refused
+        or not, leaves one audit record, whose `actor` is this argument: the caller's own label, which the
         package does not verify.
 
         The second element is always None. It once carried a plotly figure; that

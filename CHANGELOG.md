@@ -1407,6 +1407,12 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     changes). One budget per toolkit is the decision of 2026-12-01, and a host's calls are counted
     with the model's, whatever their `actor`; neither `SECURITY.md` nor `docs/consumers.md` said
     that the model can spend a budget the host's own calls then meet. Both do now.
+  - **Stated: an input that cannot be copied raises before any record** (a docstring; no
+    behaviour changes). `execute()` copies its arguments before the audited block, so a value
+    that cannot be deep-copied, such as a lock, raises from the copy and leaves no record, while
+    the docstring said every call leaves one. Inputs are JSON values, as the model and the MCP
+    SDK send them, and no caller in this package or in ClaudIA passes anything else; the
+    docstring now names the limit instead of code being added for a case no caller has.
 - **The 2026-12-01 corrections below, corrected after their own independent review
   (2026-12-01). The wording of the two "not signed in" messages is the one installed change;
   the rest is documents, docstrings and comments.**
