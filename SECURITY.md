@@ -572,7 +572,8 @@ host such as ClaudIA could hand a handler arguments the MCP server refuses. `exe
 validates every call against the same schemas, with one validator per tool built once at import
 the way the SDK builds one (`validator_for(schema)(schema)`, no format checker). A failure is
 refused with the SDK's own text (`Input validation error: ` and the best-matching error's
-message, through `redact_text`), never reaches the handler, and is recorded `invalid_input`. A
+message; the value it quotes passes `redact_text`, and a `pattern` it quotes is kept whole),
+never reaches the handler, and is recorded `invalid_input`. A
 call over MCP is therefore checked twice. The same test file drives the four toolkit sets
 through `execute()`, asserting the handler never runs and the sentence equals the server's; the
 three server-local sets are answered `unknown_tool` there, since `execute()` does not serve

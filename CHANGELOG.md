@@ -1389,7 +1389,8 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     `start="2026/01/01"` was refused with `does not match '^(?[redacted]'`, which leaves the
     model nothing to retry with. The quoted value still passes the redaction; the pattern, the
     package's own text, no longer does, so the text is again the MCP SDK's. Held by two new tests
-    in `tests/security/test_tool_schema_strictness.py`.
+    in `tests/security/test_tool_schema_strictness.py`. `SECURITY.md` § Tool inputs and outputs
+    says the same since a commit of its own: the fix's commit left its sentence as it was.
   - **A blank `symbol` is accepted again.** `get_trades` reads a blank symbol as no filter, on
     both its sources, and the agreed rule is that a kind takes blank where a handler reads it as
     absent; the `symbol` kind refused it. It now takes blank, as `date`, `exchange` and four
