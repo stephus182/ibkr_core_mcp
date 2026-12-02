@@ -621,8 +621,9 @@ _STRING_KINDS: dict[str, dict[str, Any]] = {
     "date": {"type": "string", "pattern": r"^(?:[0-9]{4}-[0-9]{2}-[0-9]{2})?(?![\s\S])", "maxLength": 10},
     # An IB security type or asset class code: STK, FUT, CASH, FX, IOPT.
     "sec_type": {"type": "string", "pattern": r"^[A-Za-z]{2,8}(?![\s\S])", "maxLength": 8},
-    # An IBKR exchange code, or blank for no filter. The live capture's codes use letters, digits, `_`.
-    "exchange": {"type": "string", "pattern": r"^[A-Za-z0-9_]{0,20}(?![\s\S])", "maxLength": 20},
+    # An IBKR exchange code, or blank for no filter. The live capture's codes use letters, digits,
+    # `_`; IBKR's own pages also name dotted ones (`ENEXT.BE`, on its European fee page).
+    "exchange": {"type": "string", "pattern": r"^[A-Za-z0-9_.]{0,20}(?![\s\S])", "maxLength": 20},
     # A currency code as IBKR writes one: USD, or BASE in a ledger.
     "currency": {"type": "string", "pattern": r"^[A-Za-z]{3,8}(?![\s\S])", "maxLength": 8},
     # An order or alert id: `client._NUMERIC_PATH_SEGMENT_RE`'s characters, at most 19 digits (a

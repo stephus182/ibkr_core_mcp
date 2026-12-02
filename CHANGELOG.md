@@ -1394,6 +1394,10 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     both its sources, and the agreed rule is that a kind takes blank where a handler reads it as
     absent; the `symbol` kind refused it. It now takes blank, as `date`, `exchange` and four
     other kinds do; every other handler receives it as before 2.2.0.
+  - **A dotted exchange code is accepted.** The `exchange` kind took letters, digits and `_`,
+    the characters of the 166 codes in the live capture, and so refused `ENEXT.BE`, a code IBKR
+    names on its own European fee page and one `search_contract` can hand back for the model to
+    re-call with. It now takes `.` too. The value reaches IBKR only as a query parameter.
 - **The 2026-12-01 corrections below, corrected after their own independent review
   (2026-12-01). The wording of the two "not signed in" messages is the one installed change;
   the rest is documents, docstrings and comments.**

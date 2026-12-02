@@ -583,6 +583,9 @@ _DOCUMENTED: dict[str, list[str]] = {
     "exchange": [
         *_case_variants(["SMART", "BATS", "MEXI", "LSE", "NYMEX", "ISLAND", "CBOE", "AMS", "NONEXISTENT"]),
         "",
+        # IBKR's page "AEB / SBF / ENEXT.BE Exchange Fees", read 2026-12-02; the live capture held
+        # no dotted code (the review of 2026-12-02, finding 3).
+        *_case_variants(["ENEXT.BE"]),
     ],
     "currency": _case_variants(["USD", "CAD", "BASE"]),
     "numeric_id": ["1", "42", "1234567", "1234567890"],
