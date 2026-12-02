@@ -179,7 +179,7 @@ Phase 1 of the 2026-09-13 audit; it is the reference when a tool's declaration i
 
 ---
 
-## 5. The fifteen invariants and their enforcement
+## 5. The sixteen invariants and their enforcement
 
 Each row is a property that must stay true regardless of implementation. "Mechanism" is the
 code that makes it true; "Enforcement" is the test that fails when it stops being true;
@@ -207,6 +207,7 @@ the same way: through which of this package's functions.
 | 13 | The model layer imports nothing from the gateway package and names no session write (register F45, condition A, 2026-11-09) | The gateway package declares no tool; nothing in `claude_tools.py` or `mcp_server.py` imports `ibkr_core_mcp.gateway*` or names `logout`, `reauthenticate`, `release_session`, `attempt_soft_recovery`, `GatewaySession`, `SuspendLock`, `GatewayManager`, `get_session`, `read_login_events`, `KeepAwake` or `restart_refusal`; the three session endpoints are called only in the owner set, and a manager is driven only inside the gateway package | `test_gateway_boundary.py`: both import forms by AST, nested blocks included; `names_referenced ∪ attribute_names_referenced` disjoint from the set; the review's probe M1 (an import under `if False:` and a `.restart()`) seen by both; the endpoint callers and the manager drivers by AST walk, prose ignored, each proven on a violating snippet | Never a tool: the model learns what it needs from a 401, and a gateway operation is the operator's — the command line or a host's button, through the owner |
 | 14 | A tool whose definition does not say exactly `not_required` runs only on the approval of the host's approver, given for that one call; the approver is shown a copy of the arguments (2.2.0; the operator's decision of 2026-12-01) | `review` on all 46 definitions, `delete_cache` alone `required`; `_requires_review` read at call time, failing closed; `ClaudeToolkit(…, approver=)` asked after the schema check with a `copy.deepcopy` of the arguments, the call run only on `is True`, nothing kept; the MCP server passes no approver, and `_dispatch` refuses a local tool that requires review; `actor` (`model` or `host`) labels the caller in the record, unverified | `test_tool_review.py`: the low-risk set frozen by name (45); a definition without the key refused end to end, in `execute()` and in the local branch; every answer but `True` refused with its decision, the handler a canary; `True` runs it once with the arguments shown; an approver that changes what it was shown changes nothing; asked again on each call; the actor reaches the approver and the record, an invalid one refused and recorded `invalid`; no `review` in the published schemas or the MCP list; the MCP server refuses `delete_cache` and builds its toolkit with no approver | Make a tool low-risk (§ 10): its definition, the frozen set and its reason in `SECURITY.md`, in one commit. Never call a handler around `execute()`'s check; never keep an approval |
 | 15 | A tool the toolkit does not offer never runs, and the MCP server does not list it (2.2.0; every tool offered by the operator's decision of 2026-12-01) | `ClaudeToolkit(…, tools=)`: `None` offers all 44; a set is checked at construction (`ConfigError` on a name that is not one of the 44) and `.tools` computed once; `execute()` refuses any other known name (`not_offered`) after the unknown-name check and before the schema, review and handler; `build_server` lists `_ALL_TOOL_DEFS` filtered by the names in `toolkit.tools`, plus its two; `_dispatch` still routes all 44 names to `execute()`; `main()` passes nothing | `test_tool_subset.py`: construction refuses an unknown name, a case variant and the server's own tools; `.tools` is exactly the subset, in definition order, computed once; an empty set offers none and never falls back to all; a tool not offered never runs and is recorded `not_offered`, ahead of the schema and the approver; an unknown name stays `unknown_tool`; the default is every tool, and the server lists all 46; with a subset the server lists it and its two, and a routed name it does not list reaches no handler | Offer fewer tools (§ 10). Never list a tool the toolkit does not offer; never route around `execute()` |
+| 16 | A toolkit admits at most `TOOL_CALL_LIMIT` tool calls per `TOOL_CALL_WINDOW_S` (60 a minute), its own tools and the MCP server's two local tools together, and refuses the rest at once, never waiting (2.2.0; the operator's decision of 2026-12-01) | `rate_limiter.ToolCallLimit`: a deque, a lock, an injectable clock and `try_acquire()`, which never sleeps; one per toolkit, private (`_call_limit`), asked in `execute()` right after the actor check; every admitted call counted whatever happens to it next, a refused one not counted; `_dispatch`'s local branch counts through the same counter; a refusal recorded `rate_limited` | `test_tool_call_limit.py` (`time.sleep` patched to fail, a fake clock): 60 pass and the 61st is refused, its handler never run; a burst of refusals does not push the next admission back; unknown names, schema failures and review refusals use the budget, an invalid actor does not; the local tools share the budget; each toolkit has its own; a refusal recorded. `test_documented_controls.py`: `SECURITY.md`'s figure equals `TOOL_CALL_LIMIT` | Change the tool-call limit (§ 10): the constant and `SECURITY.md`'s figure, in one commit. Never wait inside a tool call |
 
 `pytest -m security` runs the whole set in about twenty seconds; it is also part of every
 unit run, of the pre-push hook, and of CI.
@@ -612,7 +613,7 @@ and the annotations only, so neither key reaches a client.
 | ruff check (incl. `S`) | Known-bad calls: `shell=True`, `verify=False` without a reason, `assert`, weak hashes | Architecture; anything list-form | yes |
 | ruff format | — | — | yes |
 | mypy strict | Type errors, unstubbed dependencies | Everything typed correctly and wrong | yes |
-| pytest unit, including `tests/security/` — per push, and weekly with the rest of the test job since 2026-11-12, so a dependency release that breaks the code is seen without a commit | Behaviour, and the fifteen invariants above (structural and canary) | Anything without a test | yes |
+| pytest unit, including `tests/security/` — per push, and weekly with the rest of the test job since 2026-11-12, so a dependency release that breaks the code is seen without a commit | Behaviour, and the sixteen invariants above (structural and canary) | Anything without a test | yes |
 | **pip-audit** (`dependency-audit` job) | A known-vulnerable version in the **resolved** tree, `[dev,server,scraper]`, fresh resolution in requirements mode (`pip install --dry-run --report`, nothing installed), per push and weekly | Unknown vulnerabilities | yes for fixable; no-fix findings go in `security/pip-audit-ignores.txt` with a reason and a re-check date |
 | **gitleaks** (`secret-scan` job) | A committed secret in the pushed range | History before the scan started (run `gitleaks git --redact` locally) | yes |
 | **SBOM** (`sbom` job, 2026-11-09) | Nothing by itself — it records what a user installs (`.[server,scraper]` resolved on the runner, CycloneDX 1.6) per push and per week, so an advisory is answered from the artifact | A vulnerability nobody has published; the operator's own environment, which may differ from the runner's resolve | no — an artifact |
@@ -882,6 +883,10 @@ Dated, so a future reader can tell a decision from a default.
   14); the fourth does not: a failed audit write is one warning and never stops a call (`audit.py`;
   `SECURITY.md` § Audit Record). Not met, by the existing design; a verdict for the operator, not
   widened by 2.2.0.
+- **Gap 8's second half is open, and the paced wait was measured, not built (2026-12-01).** A
+  page's text has no cap: `fetch_page` and `crawl_site` return what the page holds. Gap 8's first
+  half is invariant 16, which refuses rather than waits: a paced wait was measured to stall the
+  MCP server (measured live: all four answers held to 15.44 s) and was not built.
 
 ---
 
@@ -907,6 +912,12 @@ the MCP server.
 else changes: `.tools` lists only those, `execute()` refuses the rest as `not_offered`, and
 `build_server(toolkit, …)` lists only those beside its two. Never filter `toolkit.tools` by hand
 instead: a tool left out of the list but still routed would run (invariants 11 and 15).
+
+**Change the tool-call limit.** Change `rate_limiter.TOOL_CALL_LIMIT` (or `TOOL_CALL_WINDOW_S`)
+and the figure `SECURITY.md` § Rate Limiting and Retry Safety states in bold, in one commit, with
+the reason. `test_documented_controls.py` reads both and fails when they differ, and
+`test_tool_call_limit.py` pins the operator's figure, so it changes too. Never make the limit wait
+instead of refuse (invariant 16).
 
 **Add an IBKR endpoint.** Validate every path-interpolated identifier with the regex helpers
 in `client.py`. If it writes an order, it is one of the seven functions in `GATED_OWNERS` (the

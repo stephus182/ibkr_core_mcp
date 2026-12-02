@@ -1356,6 +1356,20 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   `tests/claude_tools/test_market_data.py` build their toolkit with an approver. Also corrected:
   `invalid_input`, Part 1's decision, was missing from `audit.record`'s list and from SECURITY.md
   § Audit Record.
+- **60 tool calls a minute per toolkit, refused at once above it (2.2.0; gap 8, first half;
+  invariant 16).** The MCP specification: "Servers **MUST**: … Rate limit tool invocations".
+  `rate_limiter.TOOL_CALL_LIMIT = 60` and `TOOL_CALL_WINDOW_S = 60.0` are the one place to change
+  it, with SECURITY.md's figure, which a test reads. `rate_limiter.ToolCallLimit` is a sliding
+  window that never waits: a wait inside a tool call holds the whole MCP server (measured
+  2026-12-01). Each `ClaudeToolkit` holds one; `execute()` asks it right after the actor check,
+  and the MCP server's two local tools count through the same one, so a server has one budget. A
+  call over the limit runs nothing, returns a sentence naming the limit and saying to wait, and is
+  recorded `rate_limited`; it is not counted, so refusals do not push the next admission back.
+  An admitted call counts whatever happens to it next. On MCP a call that fails its schema is
+  refused by the SDK first and is not counted. Why 60: ClaudIA's busiest minute was 10 core calls
+  and its busiest second 4 (471 rows, pre-production), and the operator's word of 2026-12-01. No
+  change in normal use. Tests: 10 new in `tests/security/test_tool_call_limit.py`, and one in
+  `tests/security/test_documented_controls.py` that SECURITY.md's figure equals the constant.
 - **The 2026-12-01 corrections below, corrected after their own independent review
   (2026-12-01). The wording of the two "not signed in" messages is the one installed change;
   the rest is documents, docstrings and comments.**

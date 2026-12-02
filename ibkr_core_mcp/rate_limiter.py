@@ -1,10 +1,15 @@
-"""Proactive per-endpoint pacing and exponential backoff for IBKR Client Portal requests.
+"""Proactive per-endpoint pacing and exponential backoff for IBKR Client Portal requests, and the
+limit on tool calls.
 
-Two halves, and until 2026-09-16 only the second existed: `EndpointPacer` spaces requests
-so a published limit is not broken, and `with_retry` survives the 429 when one is anyway —
-on every request but a gated order write's own, which is sent once (`max_retries=0`).
+Two halves for IBKR, and until 2026-09-16 only the second existed: `EndpointPacer` spaces
+requests so a published limit is not broken, and `with_retry` survives the 429 when one is
+anyway — on every request but a gated order write's own, which is sent once (`max_retries=0`).
 Described as a "token bucket" in three documents for months; it is a sliding window, which
 is what IBKR's limits are actually written as (N requests per fixed period).
+
+A third piece since 2.2.0 limits the model, not IBKR: `ToolCallLimit` admits
+`TOOL_CALL_LIMIT` tool calls per `TOOL_CALL_WINDOW_S` for one toolkit and refuses the rest at
+once. It never waits, unlike the pacer: a wait inside a tool call holds the whole MCP server.
 """
 
 from __future__ import annotations
@@ -71,6 +76,14 @@ ENDPOINT_LIMITS: dict[tuple[str, str], tuple[tuple[int, float], ...]] = {
 # "Any endpoint not listed in the table below follows the global restriction of 10
 # requests per second." — same page.
 GLOBAL_LIMIT: tuple[tuple[int, float], ...] = ((10, 1.0),)
+
+# Tool calls admitted per window for one toolkit: its own tools and, on MCP, the server's two
+# local tools, one budget (the operator's decision of 2026-12-01, "60 per minute ... keep info
+# in the security doc so it's explicit and easy to change"). This is the one place to change
+# it. SECURITY.md § Rate Limiting and Retry Safety states the same figure in a sentence that
+# `tests/security/test_documented_controls.py` reads: change both in one commit.
+TOOL_CALL_LIMIT = 60
+TOOL_CALL_WINDOW_S = 60.0
 
 # Longest pace this will impose before giving up and letting the request through. The
 # fifteen-minute endpoints are why it exists: blocking a tool call for 900 s would be a
@@ -248,6 +261,45 @@ class EndpointPacer:
                 if needed > wait:
                     wait, blocking = needed, (count, window)
         return wait, blocking
+
+
+class ToolCallLimit:
+    """A sliding-window count of tool calls that refuses over the limit, and never waits.
+
+    The MCP specification (2026-07-28, Tools § Security Considerations): "Servers **MUST**: …
+    Rate limit tool invocations". `ClaudeToolkit` holds one, privately, and asks it on every
+    call right after the actor check; the MCP server's two local tools count through the same
+    one, so a toolkit, and a server built over it, has one budget of `TOOL_CALL_LIMIT` per
+    `TOOL_CALL_WINDOW_S`.
+
+    It never sleeps, unlike `EndpointPacer`: measured on 2026-12-01, a wait inside a tool call
+    holds the whole MCP server, every client's calls with it. A call over the limit is refused
+    at once and the caller is told to wait. A refused call is not counted, so once the oldest
+    admitted call leaves the window a call is admitted again, however many were refused.
+
+    Thread-safe: a host such as ClaudIA runs tool calls on worker threads. Per process and per
+    toolkit, like the pacer's budget: two toolkits, or two processes, have two budgets.
+
+    Args:
+        clock: Monotonic time source. Injected so tests need not wait.
+    """
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        """Build a counter with no calls in its window. See the class docstring for the argument."""
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._admitted: deque[float] = deque()
+
+    def try_acquire(self) -> bool:
+        """Admit one call and count it, or refuse it without counting it. Never waits."""
+        with self._lock:
+            now = self._clock()
+            while self._admitted and self._admitted[0] <= now - TOOL_CALL_WINDOW_S:
+                self._admitted.popleft()
+            if len(self._admitted) >= TOOL_CALL_LIMIT:
+                return False
+            self._admitted.append(now)
+            return True
 
 
 _pacer = EndpointPacer()

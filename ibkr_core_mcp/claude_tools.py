@@ -58,6 +58,7 @@ from ibkr_core_mcp.flex_sync import statement_through, validate_dataset
 from ibkr_core_mcp.models import Account, IBKRResponse, Trade, json_default
 from ibkr_core_mcp.models import bars_to_dataframe as _bars_to_dataframe
 from ibkr_core_mcp.order_confirm import reply_message_text
+from ibkr_core_mcp.rate_limiter import TOOL_CALL_LIMIT, TOOL_CALL_WINDOW_S, ToolCallLimit
 from ibkr_core_mcp.redaction import collapse_home, redact_error, redact_text
 from ibkr_core_mcp.store import SQLiteStore
 from ibkr_core_mcp.streaming import SNAPSHOT_FIELD_NAMES
@@ -1989,6 +1990,14 @@ _TOOL_NAMES: frozenset[str] = frozenset(_DEFINITIONS_BY_NAME)
 _NOT_OFFERED = "not_offered"
 _NOT_OFFERED_TEXT = "Tool '{name}' is not offered here: refused. Nothing ran."
 
+#: The audit decision for a call over the tool-call limit (`rate_limiter.ToolCallLimit`), and the
+#: text it returns. The MCP server's local branch returns the same.
+_RATE_LIMITED = "rate_limited"
+_RATE_LIMITED_TEXT = (
+    f"Refused: the limit is {TOOL_CALL_LIMIT} tool calls in {TOOL_CALL_WINDOW_S:g} seconds, and it is reached."
+    " Wait a little, then try again. Nothing ran."
+)
+
 #: The two callers `execute()` accepts. The label is the caller's own and the package does not
 #: verify it: an approver must not treat `host` as authority (SECURITY.md § Audit Record).
 _ACTORS: frozenset[str] = frozenset({"model", "host"})
@@ -2723,12 +2732,18 @@ class ClaudeToolkit:
                 offers all 44. `.tools` then lists only those, and `execute()` refuses any other
                 (`not_offered`). An empty set offers none. A name that is not one of the 44 raises
                 `ConfigError` here, the MCP server's two local tools included.
+
+        Each toolkit also counts its own tool calls (`rate_limiter.ToolCallLimit`, since 2.2.0):
+        `TOOL_CALL_LIMIT` per `TOOL_CALL_WINDOW_S`, refused at once above it (`rate_limited`).
         """
         self._client = client
         self._cache = cache
         self._store = store
         self._config = config
         self._approver = approver
+        # Private, one per toolkit; `mcp_server._dispatch` counts the server's local tools
+        # through it too, so a server has one budget.
+        self._call_limit = ToolCallLimit()
         if tools is None:
             self._offered = _TOOL_NAMES
             self._tools = PUBLIC_TOOL_DEFINITIONS
@@ -2786,7 +2801,9 @@ class ClaudeToolkit:
 
         In order: the arguments are copied once, and everything after reads the copy; an `actor`
         other than `"model"` or `"host"` is refused (`refused_invalid_actor`, recorded as actor
-        `invalid`, never the value given); an unknown name is refused (`unknown_tool`); a tool this
+        `invalid`, never the value given); a call over the tool-call limit is refused at once and
+        not counted (`rate_limited`, since 2.2.0), and every call admitted is counted, whatever
+        happens to it next; an unknown name is refused (`unknown_tool`); a tool this
         toolkit does not offer is refused (`not_offered`, since 2.2.0: `tools=`); arguments
         that fail the tool's input schema are refused with the MCP SDK's own text
         (`invalid_input`, since 2.2.0 — the same check the MCP server makes before it reaches this
@@ -2857,6 +2874,9 @@ class ClaudeToolkit:
             if not isinstance(actor, str) or actor not in _ACTORS:
                 audit.record("tool_call", actor="invalid", tool=name, params=args, decision="refused_invalid_actor")
                 return _INVALID_ACTOR_TEXT, None
+            if not self._call_limit.try_acquire():
+                audit.record("tool_call", actor=actor, tool=name, params=args, decision=_RATE_LIMITED)
+                return _RATE_LIMITED_TEXT, None
             if not handler:
                 audit.record("tool_call", actor=actor, tool=name, params=args, decision="unknown_tool")
                 return f"Unknown tool: {name}", None

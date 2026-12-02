@@ -29,6 +29,8 @@ from pydantic import AnyUrl
 
 from ibkr_core_mcp import __version__, audit
 from ibkr_core_mcp.claude_tools import (
+    _RATE_LIMITED,
+    _RATE_LIMITED_TEXT,
     _REVIEW_NO_APPROVER,
     _REVIEW_REFUSALS,
     _STRING_KINDS,
@@ -172,12 +174,18 @@ def _dispatch(name: str, args: dict[str, Any], toolkit: ClaudeToolkit, store: SQ
 
     All 44 toolkit names are routed to `execute()`, listed or not; one the toolkit does not offer
     is refused there (`not_offered`).
+
+    The tool-call limit is one budget: `execute()` counts a toolkit call, and a local call counts
+    through the same toolkit's counter here, first, as `execute()` counts first (`rate_limited`).
     """
     if name in _EXISTING_TOOL_NAMES:
         text, _ = toolkit.execute(name, args)
         return text
     definition = _LOCAL_DEFS.get(name)
     with audit.call():
+        if not toolkit._call_limit.try_acquire():
+            audit.record("tool_call", actor="model", tool=name, params=args, decision=_RATE_LIMITED)
+            return _RATE_LIMITED_TEXT
         if definition is not None and _requires_review(definition):
             audit.record("tool_call", actor="model", tool=name, params=args, decision=_REVIEW_NO_APPROVER)
             return _REVIEW_REFUSALS[_REVIEW_NO_APPROVER].format(name=name)

@@ -10,6 +10,18 @@
 
 ## Changes consumers should know about
 
+### Unreleased — 60 tool calls a minute per toolkit
+
+Each `ClaudeToolkit` admits 60 tool calls a minute; the 61st is refused at once with a sentence
+that names the limit and says to wait, runs nothing, and is recorded `rate_limited`. It never
+waits. Every call the limit admits counts, even one then refused for its arguments or by review;
+a call the limit refuses does not. One budget per toolkit: a host that builds one toolkit and
+calls it from worker threads shares the 60 across them.
+
+**What to do (ClaudIA): nothing in normal use.** ClaudIA's busiest minute in its record was 10
+core calls. If a refusal appears, `SECURITY.md` § Rate Limiting and Retry Safety says where the
+figure lives and when to revisit it.
+
 ### Unreleased — `delete_cache` waits for the host's approver; `actor=` labels the caller
 
 **What a host sees.** `delete_cache` runs only if the toolkit was built with an approver and it

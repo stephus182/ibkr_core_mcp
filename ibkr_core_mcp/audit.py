@@ -175,9 +175,9 @@ def record(
         kind: `tool_call`, `order_write` or `session_write`.
         actor: For a tool call, `model` or `host` (the caller's own label, not verified) or
             `invalid` (refused before anything else); `operator` for a write a human gated.
-        decision: What became of the action — for a tool call `executed`, `unknown_tool`,
-            `not_offered`, `invalid_input`, `refused_invalid_actor`, `review_no_approver`,
-            `review_denied`, `review_error` or `error`; for a write `sent`, `denied`, `declined`, `timed_out`,
+        decision: What became of the action — for a tool call `executed`, `rate_limited`,
+            `unknown_tool`, `not_offered`, `invalid_input`, `refused_invalid_actor`,
+            `review_no_approver`, `review_denied`, `review_error` or `error`; for a write `sent`, `denied`, `declined`, `timed_out`,
             `refused` or `error`.
         outcome: `ok`, or the exception's type name.
         params: The call's arguments (a tool's inputs, `summarise`'s view of a write's), redacted.

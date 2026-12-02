@@ -354,6 +354,23 @@ def test_security_md_states_the_real_number_of_collapse_home_surfaces():
     )
 
 
+def test_security_md_states_the_tool_call_limit_the_code_enforces():
+    """SECURITY.md § Rate Limiting and Retry Safety states how many tool calls a minute a toolkit
+    admits (the operator's decision of 2026-12-01: explicit, and easy to change). The constant in
+    `rate_limiter` is the one place to change it, and this reads both sides, so changing one
+    without the other fails here, the same shape as the `collapse_home` count above."""
+    from ibkr_core_mcp.rate_limiter import TOOL_CALL_LIMIT, TOOL_CALL_WINDOW_S
+
+    text = (_ROOT / "SECURITY.md").read_text()
+    stated = re.findall(r"\*\*(\d+) tool calls a minute\*\*", text)
+    assert len(stated) == 1, f"SECURITY.md states the tool-call limit {len(stated)} times, expected once"
+    assert TOOL_CALL_WINDOW_S == 60.0, "SECURITY.md says 'a minute': change its sentence with the window"
+    assert int(stated[0]) == TOOL_CALL_LIMIT, (
+        f"SECURITY.md says {stated[0]} tool calls a minute; rate_limiter.TOOL_CALL_LIMIT is "
+        f"{TOOL_CALL_LIMIT}. Change both in one commit."
+    )
+
+
 def test_security_md_names_the_label_a_reused_gateway_container_is_judged_by():
     """SECURITY.md says a gateway container is reused only when it was made with today's run
     options — the loopback-only publish among them — recorded under a label (register F43).

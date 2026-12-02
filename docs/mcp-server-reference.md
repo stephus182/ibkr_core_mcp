@@ -228,14 +228,16 @@ flowchart TB
     O -->|"yes"| V
 
     V{"Arguments valid against<br/>the tool's inputSchema?"}
-    V -->|"no"| EV["Rejected by the SDK.<br/>The handler never runs"]
-    V -->|"yes"| R{"_dispatch: does the tool<br/>require review?"}
-    R -->|"yes: delete_cache"| ER["Refused: this server has<br/>no approver. The handler<br/>never runs"]
-    R -->|"no: the other 45"| HAN["The handler"]
+    V -->|"no"| EV["Rejected by the SDK"]
+    V -->|"yes"| L{"Under the<br/>tool-call limit?"}
+    L -->|"no"| EL["Refused: over the limit"]
+    L -->|"yes"| R{"Requires review?"}
+    R -->|"yes: delete_cache"| ER["Refused: this server<br/>has no approver"]
+    R -->|"no"| HAN["The handler"]
 
     class HAN,STDIO pass
-    class E401,E421,E403,EV,ER stop
-    class T,H,O,V,R guard
+    class E401,E421,E403,EV,EL,ER stop
+    class T,H,O,V,L,R guard
 ```
 
 The order is deliberate: the token is checked **before** `Host` and `Origin`, so an
