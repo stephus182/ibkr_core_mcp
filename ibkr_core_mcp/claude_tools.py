@@ -2048,11 +2048,16 @@ def _input_refusal(name: str, args: Any) -> str | None:
 
     The text is the MCP SDK's own ("Input validation error: " and the best-matching error's
     message), so a call refused on either path reads the same. The message can quote the value
-    the model sent, so it passes the package's one redaction (invariant 6).
+    the model sent, so it passes the package's one redaction (invariant 6). A `pattern` failure
+    also quotes the schema's pattern, the package's own text, which is kept whole: `redact_text`
+    reads the `?` of its end anchor as a query string and would cut the format the model needs.
     """
     error = best_match(_INPUT_VALIDATORS[name].iter_errors(args))
     if error is None:
         return None
+    if error.validator == "pattern":
+        # jsonschema's own wording for this keyword, with only the quoted value redacted.
+        return f"Input validation error: {redact_text(repr(error.instance))} does not match {error.validator_value!r}"
     return "Input validation error: " + redact_text(error.message)
 
 

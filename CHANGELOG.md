@@ -1381,6 +1381,15 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   schemas, now checked on both paths; § 3's resource limits, now with the tool-call limit; § 2's
   minimal fields, `review` stripped as `capabilities` is.
   `docs/audits/mcp-security-checklist-2026-11-09.md`: items 6.1, 6.2 and 6.3.
+- **Corrected after the independent review of the 2.2.0 tool-layer change (2026-12-02).** The
+  review read `c413f52..df8e2d4`; each finding was reproduced before any edit.
+  - **A value outside its format is refused with the format named whole.** `_input_refusal` ran
+    the whole message through `redact_text`, whose query-string rule took the `?` of every
+    pattern's end anchor for a query string and cut the pattern there: `get_trades` with
+    `start="2026/01/01"` was refused with `does not match '^(?[redacted]'`, which leaves the
+    model nothing to retry with. The quoted value still passes the redaction; the pattern, the
+    package's own text, no longer does, so the text is again the MCP SDK's. Held by two new tests
+    in `tests/security/test_tool_schema_strictness.py`.
 - **The 2026-12-01 corrections below, corrected after their own independent review
   (2026-12-01). The wording of the two "not signed in" messages is the one installed change;
   the rest is documents, docstrings and comments.**

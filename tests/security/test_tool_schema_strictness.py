@@ -430,6 +430,35 @@ def test_every_kind_refuses_a_trailing_newline(kind):
         assert not validator.is_valid(bad), repr(bad)
 
 
+@pytest.mark.parametrize("kind", sorted(_SAMPLES))
+def test_a_pattern_refusal_reads_as_the_sdks_with_the_pattern_whole(kind, monkeypatch):
+    """The refusal names the format to retry with, whole, in the MCP SDK's own words.
+
+    `redact_text` reads the `?` of the end anchor as a query string: run over the whole message,
+    it cut every kind's pattern at `(?` (the independent review of 2026-12-02, finding 1)."""
+    from jsonschema.exceptions import best_match
+
+    from ibkr_core_mcp import claude_tools
+
+    schema = {"type": "object", "properties": {"f": _kinds()[kind]}}
+    validator = validator_for(schema)(schema)
+    monkeypatch.setitem(claude_tools._INPUT_VALIDATORS, "_probe", validator)
+    args = {"f": "\n"}
+    error = best_match(validator.iter_errors(args))
+    assert error is not None and error.validator == "pattern"
+    assert claude_tools._input_refusal("_probe", args) == "Input validation error: " + error.message
+    assert repr(_kinds()[kind]["pattern"]) in error.message
+
+
+def test_a_pattern_refusal_still_redacts_the_value_it_quotes():
+    from ibkr_core_mcp.claude_tools import _input_refusal
+
+    text = _input_refusal("get_trades", {"symbol": "https://x.example/p?token=SECRET-QUERY"})
+    assert text is not None
+    assert "SECRET-QUERY" not in text
+    assert text.endswith(f" does not match {_kinds()['symbol']['pattern']!r}"), text
+
+
 def _random_values(alphabet: str, longest: int, count: int = 4000) -> list[str]:
     rng = random.Random(20261202)  # noqa: S311 (test values, not a secret)
     return ["".join(rng.choice(alphabet) for _ in range(rng.randint(0, longest))) for _ in range(count)]
