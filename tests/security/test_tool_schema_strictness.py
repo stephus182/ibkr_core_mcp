@@ -543,6 +543,9 @@ def test_each_kind_accepts_every_value_its_handler_side_check_accepts(
 _NARROWER_BY_DECISION = [
     pytest.param("cache_symbol", "AAPL\n", id="2-trailing-newline"),
     pytest.param("symbol", " AAPL", id="2-leading-space"),
+    # The review of 2026-12-02, finding 4: the space inside a symbol also let one end it.
+    pytest.param("symbol", "AAPL ", id="2-trailing-space"),
+    pytest.param("symbol", "BRK B ", id="2-trailing-space-after-a-share-class"),
     pytest.param("url", " https://example.com/", id="2-padded-url"),
     pytest.param("host", "docs.example.com ", id="2-padded-host"),
     pytest.param("date", " 2026-08-01", id="2-padded-date"),

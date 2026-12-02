@@ -1398,6 +1398,10 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     the characters of the 166 codes in the live capture, and so refused `ENEXT.BE`, a code IBKR
     names on its own European fee page and one `search_contract` can hand back for the model to
     re-call with. It now takes `.` too. The value reaches IBKR only as a query parameter.
+  - **A symbol may not end in a space.** The operator decided that whitespace around a value is
+    refused, and `docs/consumers.md` says so; the `symbol` kind, which takes a space inside for
+    share classes, took one at the end too (`"AAPL "` passed). A space is now accepted only
+    between two other characters. ClaudIA's 471 recorded core-tool calls give no new refusal.
 - **The 2026-12-01 corrections below, corrected after their own independent review
   (2026-12-01). The wording of the two "not signed in" messages is the one installed change;
   the rest is documents, docstrings and comments.**
