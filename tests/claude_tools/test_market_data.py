@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import pytest
 
-from ibkr_core_mcp.claude_tools import _TODAY, _today_date
+from ibkr_core_mcp.claude_tools import _TODAY, ClaudeToolkit, _today_date
 
 from .conftest import assert_tool_failed, assert_tool_succeeded
 
@@ -1019,10 +1019,16 @@ def test_get_trading_schedule_error(toolkit):
 # ============================================================================
 
 
+def _approving(toolkit):
+    """The fixture's toolkit, rebuilt with an approver that says yes: `delete_cache` requires
+    review since 2.2.0 (tests/security/test_tool_review.py), and these two test the handler."""
+    return ClaudeToolkit(toolkit.client, toolkit._cache, toolkit.store, toolkit.config, approver=lambda *_: True)
+
+
 def test_delete_cache_happy_path(toolkit):
     """Deletes cache entry and returns confirmation."""
     toolkit._cache.check.return_value = True
-    text, fig = toolkit.execute(
+    text, fig = _approving(toolkit).execute(
         "delete_cache", {"symbol": "AAPL", "timeframe": "1D", "period": "1Y", "end": "2026-05-22"}
     )
     assert fig is None
@@ -1034,7 +1040,7 @@ def test_delete_cache_happy_path(toolkit):
 def test_delete_cache_miss(toolkit):
     """Returns 'No cached entry' when the entry does not exist."""
     toolkit._cache.check.return_value = False
-    text, fig = toolkit.execute(
+    text, fig = _approving(toolkit).execute(
         "delete_cache", {"symbol": "FAKE", "timeframe": "1D", "period": "1Y", "end": "2026-05-22"}
     )
     assert fig is None

@@ -10,6 +10,38 @@
 
 ## Changes consumers should know about
 
+### Unreleased — `delete_cache` waits for the host's approver; `actor=` labels the caller
+
+**What a host sees.** `delete_cache` runs only if the toolkit was built with an approver and it
+returns exactly `True` for that call: `ClaudeToolkit(client, cache, store, config, approver=fn)`,
+called `fn(name, shown, actor)`. Without one the call is refused with a sentence and recorded
+`review_no_approver`; `False` is `review_denied`; any other answer, or a raise, `review_error`.
+The other 43 toolkit tools run as before, and the published schemas do not change (`tools`
+strips the new `review` key). Over MCP, `delete_cache` is refused: the server has no approver.
+**Breaking, narrowly.**
+
+**The approver's contract.**
+- called synchronously, on the calling thread: in ClaudIA, `asyncio.to_thread` workers, so two
+  calls can be asked at once;
+- the package imposes no timeout;
+- `shown` is a copy of the arguments as sent, already schema-checked. The handler normalises
+  after it (`delete_cache` upper-cases the symbol and defaults `outside_rth=False`), and nothing
+  the approver does to `shown` reaches the handler;
+- nothing is stored: each call is asked.
+
+**`actor`.** `execute(name, inputs, *, actor="model")`. A host calling a tool for itself passes
+`actor="host"`, and the record says `host`. Anything but `"model"` or `"host"` is refused and
+recorded `invalid`. **The label is the caller's own and the package does not verify it:** an
+approver must not treat `"host"` as authority.
+
+**What to do (ClaudIA).**
+- An approver for `delete_cache`: a screen showing the tool and its full arguments, returning
+  `True` only on the operator's yes. Until there is one, the model's `delete_cache` is refused.
+- `actor="host"` on `record_and_execute` (`claudia/tool_record.py`: the startup sync and coverage
+  check, and the chart button) and nowhere else. `get_ledger` in
+  `execution_listener.get_live_pnl_text` is reached through the model's `get_live_pnl` tool, so it
+  keeps `"model"`.
+
 ### Unreleased — every string parameter carries a format; the tools must be sent non-strict
 
 **What a host sees.** Every string parameter of the 46 tools now has an `enum`, an anchored

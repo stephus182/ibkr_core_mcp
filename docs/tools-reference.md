@@ -12,6 +12,25 @@ Each tool returns `(text: str, None)` — `ClaudeToolkit.execute` is annotated `
 
 Pass `toolkit.tools` directly to the Anthropic SDK `tools=` parameter. Route responses through `toolkit.execute(block.name, block.input)`.
 
+**Review (2.2.0).** `delete_cache` runs only if the host's approver approves that call. Build the
+toolkit with `ClaudeToolkit(client, cache, store, config, approver=fn)`; the call runs only if
+`fn(name, shown, actor)` returns exactly `True`. The contract:
+- `fn` is called synchronously, on the calling thread, after the schema check. In ClaudIA that
+  means `asyncio.to_thread` workers, so two calls can be asked at once;
+- the package imposes no timeout;
+- `shown` is a copy of the arguments as sent. The handler normalises after it: `delete_cache`
+  upper-cases the symbol and defaults `outside_rth` to `false`. Nothing `fn` does to `shown`
+  reaches the handler;
+- nothing is stored, so the next call asks again.
+
+Without an approver the call is refused (`review_no_approver`); `False` is `review_denied`, and any
+other answer or a raise `review_error`. Every other tool runs without review.
+
+**`actor` (2.2.0).** `execute(name, inputs, actor="model")` labels the caller in the audit record
+and for the approver: `"model"`, the default, or `"host"` for a call the host makes for itself.
+Anything else is refused. The package does not verify it: an approver must not treat `"host"` as
+authority.
+
 **What each family needs before it can work.** All 44 are always advertised; a missing
 prerequisite surfaces as an error string from `execute()`, not as an absent tool — so this is
 the map for reading one of those errors.
@@ -447,7 +466,8 @@ during a session, `Not kept: the bar stamped 2026-10-05 18:00 ET — a bar count
 has ended for a minute before the read.`; a fetch whose every bar is still open saves nothing and
 says so. A **cache hit** states when its bars were read (`…; read from IBKR 2026-10-05 17:28 ET.`,
 from the manifest's `cached_at`; `read time not recorded for this entry` for older rows), because
-the same key answers all day: a refresh is `delete_cache` then `fetch_market_data`. Entries saved
+the same key answers all day: a refresh is `delete_cache` (through the host's approver, since 2.2.0)
+then `fetch_market_data`. Entries saved
 before 2.2.0 may end with a bar that was still open at their read; the operator flushes the cache
 at the pin move. This tool is for analysis and backtesting, not live charting: the live price is
 `get_market_snapshot`'s, the live chart is TradingView's.
@@ -734,6 +754,9 @@ List all datasets cached in Google Drive.
 
 ### `delete_cache`
 Delete a specific dataset from the Google Drive cache. Use when stale data needs re-fetching.
+
+**Requires review (2.2.0):** it runs only if the host's approver returns `True` for the call, and is
+refused without one. Over MCP it is always refused: the server has no approver.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|

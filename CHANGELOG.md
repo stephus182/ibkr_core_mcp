@@ -32,6 +32,13 @@ audit record for every session write; then the documents. The entries live in th
 below. The consumer's half — importing the owner, deleting its own copies — waits for the pin.
 
 ### Added
+- **`ClaudeToolkit(…, approver=…)` and `ClaudeToolkit.execute(…, actor=…)` (2.2.0; gap 25 of
+  `docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`).** Both keyword-only, with
+  defaults. `approver(name, shown, actor)` decides each call of a tool whose definition requires
+  review, and the call runs only if it returns exactly `True`. `actor` is `"model"` (the default)
+  or `"host"`, the caller's own label for the audit record, which the package does not verify.
+  The approver's contract is in `docs/tools-reference.md` and `docs/consumers.md`; the review
+  itself is under *Security*.
 - **`python -m ibkr_core_mcp.gdrive_auth`, the one way to sign in to Google Drive, and
   `DriveSignInRequiredError` (2026-11-30).** The command runs Google's interactive flow with the
   client file in `GDRIVE_CREDENTIALS_FILE` and writes the token to `GDRIVE_TOKEN_FILE` with mode
@@ -1316,6 +1323,26 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   lookahead (`docs/consumers.md`). The tool list grows by 5,084 characters (11.6%). SECURITY.md
   § Tool inputs and outputs, *String kinds*. Tests: 65 new in
   `tests/security/test_tool_schema_strictness.py`.
+- **`delete_cache` runs only on the approval of the host's approver (2.2.0; gap 25; invariant 14).**
+  Every tool definition declares `review`: `"required"` on `delete_cache`, `"not_required"` on the
+  other 45 by name (the operator's decision of 2026-12-01: the alert writes, `sync_flex_trades` and
+  the web tools among them, each with its reason in SECURITY.md § Capability declarations). Any
+  other value, or none, requires review: the declaration fails closed. After the schema check,
+  `execute()` shows the approver a copy of the arguments and runs the handler with its own copy only
+  if the answer is exactly `True`; nothing is kept. Refusals are recorded `review_no_approver`,
+  `review_denied` or `review_error`, an approved call `review: approved`. `public_tool_schema` strips
+  `review` as it strips `capabilities`. The audit record's `actor` is the caller's `actor`; a value
+  other than `model` or `host` is refused (`refused_invalid_actor`) and recorded `invalid`, never by
+  its value. Until now every record said `model`, a host's own calls included. **Breaking,
+  narrowly:** `delete_cache` is refused without an approver, in ClaudIA until it passes one and over
+  MCP, where `main()` passes none. OWASP *AI Agent Security Cheat Sheet* ("Only explicitly low-risk
+  tools skip review"); OWASP MCP guide § 4 (an approval checkpoint for "deleting data"). Not met, by
+  design: "Fail closed when … audit logging fails" (the record is evidence, not a gate;
+  `docs/security-architecture.md` § 9). Tests: 42 new in `tests/security/test_tool_review.py`; the
+  published-schema test now also checks `review`; the two `delete_cache` tests of
+  `tests/claude_tools/test_market_data.py` build their toolkit with an approver. Also corrected:
+  `invalid_input`, Part 1's decision, was missing from `audit.record`'s list and from SECURITY.md
+  § Audit Record.
 - **The 2026-12-01 corrections below, corrected after their own independent review
   (2026-12-01). The wording of the two "not signed in" messages is the one installed change;
   the rest is documents, docstrings and comments.**

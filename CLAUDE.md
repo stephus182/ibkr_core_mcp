@@ -90,7 +90,7 @@ pytest tests/claude_tools/test_flex.py                   # one domain file
 pytest -m orders                                         # one domain, repo-wide
 pytest tests/claude_tools/test_tool_descriptions.py      # schema/description honesty only
 
-# Security regression suite — the thirteen properties of SECURITY.md § Security Regression Suite,
+# Security regression suite — the fourteen properties of SECURITY.md § Security Regression Suite,
 # each read from the source or driven with canaries; ~20 s. Part of the unit run and of CI.
 pytest -m security
 
@@ -407,7 +407,7 @@ ibkr_core_mcp/
 ├── backtest.py           # RestrictedPython sandbox executor
 ├── indicators.py         # Technical indicators (RSI, MACD, BB, ATR, VWAP, OBV, ...)
 ├── analytics.py          # Performance metrics (Sharpe, Sortino, Calmar, drawdown, ...)
-├── claude_tools.py       # Claude tool definitions + handlers (44 tools, portable; each declares `capabilities`)
+├── claude_tools.py       # Claude tool definitions + handlers (44 tools, portable; each declares `capabilities` and `review`)
 ├── redaction.py          # redact_error — the one path for exception text the model layer shows or logs
 ├── audit.py              # The audit record — one redacted JSON line per tool call and per gated order write (checklist 8.1)
 ├── mcp_server.py         # MCP server (stdio + SSE transports) — 46 tools, 4 resources
@@ -717,6 +717,10 @@ The IBKR Client Portal Gateway must run on the **same machine** as the browser u
      `tests/security/test_tool_capabilities.py` fails; `ORDER_EXECUTION` cannot be declared at all.
      If the tool mutates state, add it to that test's frozen mutating-tool list and to `SECURITY.md`'s
      capability table.
+   - Declare `"review"`. `"not_required"` only for a tool the operator has decided is low-risk: its
+     name joins `LOW_RISK` in `tests/security/test_tool_review.py` and its reason `SECURITY.md`
+     § Capability declarations. Otherwise `"required"`, and the call runs only if the host's approver
+     (`ClaudeToolkit(…, approver=)`) returns `True` for it. A definition without the key requires review.
    - Close the schema: `"additionalProperties": False` in `input_schema` (and in any object nested in
      it), and declare every argument the handler reads, including one read by a helper it hands its
      arguments to. `tests/security/test_tool_schema_strictness.py` fails on an open object and on a key
@@ -749,7 +753,7 @@ not `@import`s, so they don't load into every session's context automatically.
   per-host quirks, troubleshooting): `docs/web-scraper-reference.md`
 - Scraping *method* — approaching an unfamiliar host, the four-way matrix, reading a blocked
   page, and where we stop on the anti-bot ladder: `docs/web-scraping-methodology.md`
-- Security architecture — principals, privilege tiers, the trust-boundary map, the thirteen
+- Security architecture — principals, privilege tiers, the trust-boundary map, the fourteen
   invariants with their tests, subsystem designs, CI gates, the decision log, change recipes:
   `docs/security-architecture.md`; the OWASP MCP-guide applicability decision (2026-09-14, the
   principal external baseline, section by section): `docs/audits/owasp-mcp-guide-applicability-2026-09-14.md`,

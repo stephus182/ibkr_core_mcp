@@ -74,7 +74,7 @@ penalty box on the IP for every endpoint — all 46 tools included. Details and 
 ## HTTP/SSE — dashboard and chatbots
 
 ```bash
-# No live push (ibkr://pnl/live resource stays empty; all 46 tools remain fully callable)
+# No live push (ibkr://pnl/live resource stays empty; the 46 tools are unaffected)
 python -m ibkr_core_mcp.mcp_server --transport sse --port 5174
 
 # With WebSocket live quotes and price alerts
@@ -89,6 +89,9 @@ Connect MCP clients to `http://localhost:5174/sse`.
 All 44 `ClaudeToolkit` tools plus:
 - `add_price_alert` — register a threshold alert (persisted to SQLite)
 - `get_price_alerts` — list active or all alerts
+
+`delete_cache` is listed and refused: since 2.2.0 it runs only on the approval of a host's
+approver, and this server has none (`SECURITY.md` § Capability declarations).
 
 ## Resources
 
@@ -226,11 +229,13 @@ flowchart TB
 
     V{"Arguments valid against<br/>the tool's inputSchema?"}
     V -->|"no"| EV["Rejected by the SDK.<br/>The handler never runs"]
-    V -->|"yes"| HAN["_dispatch → the handler"]
+    V -->|"yes"| R{"_dispatch: does the tool<br/>require review?"}
+    R -->|"yes: delete_cache"| ER["Refused: this server has<br/>no approver. The handler<br/>never runs"]
+    R -->|"no: the other 45"| HAN["The handler"]
 
     class HAN,STDIO pass
-    class E401,E421,E403,EV stop
-    class T,H,O,V guard
+    class E401,E421,E403,EV,ER stop
+    class T,H,O,V,R guard
 ```
 
 The order is deliberate: the token is checked **before** `Host` and `Origin`, so an

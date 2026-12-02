@@ -12,8 +12,10 @@ nesting at three levels, and **nothing of a response body is kept** — a result
 
 Where a record is written from:
 
-- `ClaudeToolkit.execute` — every tool call the model makes (`kind: tool_call`, `actor: model`);
-  `mcp_server._dispatch` records its two server-local tools the same way;
+- `ClaudeToolkit.execute` — every tool call (`kind: tool_call`). `actor` is the caller's own label,
+  `model` (the default) or `host`, which the package does not verify; a call naming anything else is
+  refused and recorded as `invalid`, never with the value given. `mcp_server._dispatch` records
+  its two server-local tools the same way, as `model`;
 - the seven gated order writes of `IBKRClient`, through `client._audited_write`
   (`kind: order_write`, `actor: operator` — the human at the gates; `decision` is the gates'
   own outcome: `sent`, `denied` at Gate 1, `declined` or `timed_out` at Gate 2, `refused` before
@@ -171,14 +173,18 @@ def record(
 
     Args:
         kind: `tool_call`, `order_write` or `session_write`.
-        actor: `model` for a tool call, `operator` for a write a human gated.
-        decision: What became of the action — `executed`, `unknown_tool`, `sent`, `denied`,
-            `declined`, `timed_out`, `refused`, `error`.
+        actor: For a tool call, `model` or `host` (the caller's own label, not verified) or
+            `invalid` (refused before anything else); `operator` for a write a human gated.
+        decision: What became of the action — for a tool call `executed`, `unknown_tool`,
+            `invalid_input`, `refused_invalid_actor`, `review_no_approver`, `review_denied`,
+            `review_error` or `error`; for a write `sent`, `denied`, `declined`, `timed_out`,
+            `refused` or `error`.
         outcome: `ok`, or the exception's type name.
         params: The call's arguments (a tool's inputs, `summarise`'s view of a write's), redacted.
         summary: `summary_of(result)` — a length, never the text.
         duration_ms: How long the action took.
-        **fields: `tool=` or `action=`, and anything else worth a column; redacted like `params`.
+        **fields: `tool=` or `action=`, `review="approved"` on a tool call the host's approver
+            allowed, and anything else worth a column; redacted like `params`.
     """
     entry: dict[str, object] = {
         "ts": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z",

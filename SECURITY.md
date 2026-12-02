@@ -89,7 +89,7 @@ full on 2026-09-14 and mapped item by item in
 | §1 — local transport: prefer stdio; bind loopback; validate Origin; authenticate clients | All four: stdio is the default and preferred; SSE binds loopback, validates `Host`/`Origin`, and requires this launch's bearer token | § MCP Transports |
 | §2 — descriptions match behaviour; minimal fields to the model | Held by test, from source, on every run | § Capability declarations |
 | §3 — input schemas; output schemas; sanitization; size limits | Inputs validated against the tool's schema on both paths: the MCP transport (invariant 11, tested since 2026-09-14) and, since 2.2.0, `ClaudeToolkit.execute`; outputs are text, with a rule for future structured tools; sanitization covered; sizes measured, no page cap by decision | § Tool inputs and outputs |
-| §4 — structured invocation; human-in-the-loop for high-risk actions | Covered; the order-write checkpoint is *stronger* than an MCP elicitation (out-of-band, server-side, cannot be answered by a client) | § Two-Gate System |
+| §4 — structured invocation; human-in-the-loop for high-risk actions | Covered; the order-write checkpoint is *stronger* than an MCP elicitation (out-of-band, server-side, cannot be answered by a client). Since 2.2.0 the one tool that deletes data, `delete_cache`, runs only on the approval of the host's approver, given for that call; the MCP server has none and refuses it. The alert writes and the web tools run without review, by the operator's decision of 2026-12-01 | § Two-Gate System, § Capability declarations |
 | §5 — OAuth 2.1/OIDC, delegation, token lifetimes | Not applicable — no remote server, no client token. "Sessions are state, not identity" and "centralize enforcement" hold | § Session Security |
 | §6 — secrets, containers, segmentation, supply chain, CI gates, error handling | CI gates, `pip-audit`, `gitleaks` and error redaction covered — including the filesystem paths on OWASP's list, collapsed to `~` since 2026-09-14; vault, container and segmentation not applicable (loopback binds; for the gateway's published port that is qualified since 2026-11-29, when it was measured not to keep out a container on the same machine that has a network: § Residual risk — Docker bridge-network sibling containers; a server that must run as the operator; `.env` read once and never logged, though its 0600 mode is the operator's doing, not something this package sets); Actions pinned by SHA since 2.0.1 (2026-09-19), when the publish workflow became the first one holding a credential (`id-token: write`); declined before that while CI held no secret | § Secrets Management, § Security Regression Suite |
 | §7 — governance: review, audit logs, non-human identities | Review is a standing practice for one maintainer; the package keeps its own audit record since 2026-11-09 (until then this cell said "the client transcript is the audit trail", and it went on saying so until 2026-11-30); NHI not applicable | § Audit Record |
@@ -383,6 +383,46 @@ that mutate state, as that test freezes them:
 Order placement must go through `IBKRClient` directly, which enforces both gates; `tests/security/test_order_write_boundary.py` asserts that `claude_tools.py` and `mcp_server.py` never reference an order-write method, `_post`, `_session` or `OrderWriteAuthorization`.
 
 This is OWASP's *Excessive Permissions* item and its §4 human-in-the-loop checkpoint in the strong form: the model's maximum scope is the five reachable tiers, and the order-write elevation is an out-of-band human act inside the server that no tool call — and no MCP client answering an elicitation on the user's behalf — can perform.
+
+**Review (2.2.0).** Each definition also carries `review`: `"required"` on `delete_cache`,
+`"not_required"` on the other 43 toolkit tools and on the server's two local ones. Only that
+exact value skips review. A definition without the key, or with any other value, requires it, so
+the declaration fails closed (OWASP, *AI Agent Security Cheat Sheet*: "Unknown tools fail closed.
+Only explicitly low-risk tools skip review."). `ClaudeToolkit.tools` strips `review` as it strips
+`capabilities`, and the MCP server's list carries neither.
+
+A tool that requires review runs only if the host's approver, passed as
+`ClaudeToolkit(…, approver=…)`, returns exactly `True` for that one call. It is called
+`approver(name, shown, actor)` after the schema check, with a copy of the arguments; the handler
+runs with its own copy, so nothing the approver does to `shown` reaches it. Nothing is stored, so
+the next call asks again: the order gates' pattern, without Touch ID. Each refusal is recorded and
+runs no handler:
+
+| The approver… | Decision |
+|---|---|
+| is not set | `review_no_approver` |
+| returns `False` | `review_denied` |
+| returns anything else (`1`, `"yes"`, `None`) | `review_error` |
+| raises | `review_error`, with the exception's type as `outcome`, never its text |
+
+An approved call's record carries `review: approved`. The MCP server builds its toolkit with no
+approver, so over MCP `delete_cache` is listed and refused; its local branch refuses a local tool
+that requires review (none does). Held by `tests/security/test_tool_review.py`.
+
+**Why one tool.** OWASP's MCP guide asks for an approval checkpoint on high-risk actions, "e.g.,
+deleting data"; `delete_cache` deletes a dataset from the operator's Drive. The other tools are
+low-risk by the operator's decision of 2026-12-01, each for a stated reason:
+- the four alert writes (`create_price_alert`, `modify_price_alert`, `delete_alert`,
+  `activate_alert`): "a price notification is not an execution path" (`CLAUDE.md`), reaffirmed by
+  the operator that day;
+- `sync_flex_trades`: it takes no destination argument; the configuration sets the folder it
+  writes;
+- the web tools (`firecrawl_search`, `crawl_site`, `search_site`, `fetch_page`): offered with no
+  approval, by the same decision;
+- the rest write only to the package's own Drive cache or SQLite store, or not at all.
+
+Making a tool low-risk is a decision: its definition, its name in the test's frozen set and its
+reason here, in one commit (`docs/security-architecture.md` § 10).
 
 ### The model as a confused deputy
 
@@ -1022,7 +1062,7 @@ the rest from the 2026-09-13 audit:
 |---|---|
 | `test_order_write_boundary.py` | The three order-write endpoints are built only inside the gated methods; each runs a gate before its first network call; the model layer never names an order write; `OrderWriteAuthorization` is minted in one function; the body Gate 2 shows is the body sent |
 | `test_preview_is_not_execution.py` | `/orders/whatif` is built in exactly one place (`_whatif`); every preview entry point — `get_order_preview` and `get_bracket_preview` — runs no gate; a bracket with an unlinked child is refused; `preview_order` touches no other order method |
-| `test_tool_capabilities.py` | Every tool declares capabilities; none declares `ORDER_EXECUTION`; `READ_ONLY` never shares a declaration with a mutating capability; every sink a handler touches is declared |
+| `test_tool_capabilities.py` | Every tool declares capabilities; none declares `ORDER_EXECUTION`; `READ_ONLY` never shares a declaration with a mutating capability; every sink a handler touches is declared; the schemas handed to the model carry neither `capabilities` nor `review` (2.2.0) |
 | `test_sandbox_boundary.py` | Strategy code cannot read, write or spawn — by attribute, by string name, by class attribute or by list-like spec; column labels and named aggregation still work; the error channel is one bounded line; sandbox globals, safe namespaces and the builtins a strategy can name are frozen sets; a builtin RestrictedPython adds does not reach a strategy, one it removes leaves, and either turns a test red; RestrictedPython's declared minimum is 9.0, with no ceiling |
 | `test_sandbox_cold_path.py` | What the sandbox allows works in the process a strategy really runs in: one statement per kind of C-level import runs in a freshly spawned child, and so does the numpy vocabulary, generated from the allowlists; numpy's own error text reaches the model; a strategy that holds an `import` statement is refused before it is compiled, in a sentence, wherever the statement stands, with nothing of it run and by the child alone, while source without one, or that does not parse, is left to `compile_restricted`; underneath, an `import` that runs is still refused, in five forms; strategy code cannot name its way to the builtins object, in five forms, and the attribute guard refuses the service on it; every builtin a strategy frame resolves is a name and an object of RestrictedPython's set; the import service loads nothing, returns nothing and refuses an unloaded module by name |
 | `test_ssrf_boundary.py` | A twenty-row table of local/reserved address forms is blocked; every browser- or seeder-reaching handler validates first; both crawler entry points install the Playwright guard and `search_site` installs the httpx hook |
@@ -1042,6 +1082,7 @@ the rest from the 2026-09-13 audit:
 | `test_transport_security.py` | The SSE transport rejects foreign `Host`/`Origin` and accepts loopback, with or without a port; it answers 401 to an absent, wrong, prefix, case-altered or scheme-altered bearer credential on both routes, and lets the real token through |
 | `test_tool_input_validation.py` | On the MCP transport an argument set that fails the tool's `inputSchema` never reaches `_dispatch`; a well-formed one does; no call in the package passes `validate_input=False`; every name the dispatcher routes is a listed tool (the SDK validates no other); the probe reaches the handler for all seven sets with validation off. Three of the seven carry an argument the schema does not declare (2026-11-30). Since 2.2.0 the same for `ClaudeToolkit.execute`: the four toolkit sets never reach the handler, are recorded `invalid_input` and are refused in the server's own words; a well-formed set and ClaudIA's own call shapes reach it; every validator is built over its tool's schema with no format checker |
 | `test_tool_schema_strictness.py` | Every object in every one of the 46 tool schemas sets `additionalProperties` to false, at any depth; no handler reads an argument its schema does not declare, followed into the helpers it hands its arguments to, and a use the probe cannot follow fails the test rather than passing it; the walk and the read probe are each shown to see what they look for (2026-11-30). Since 2.2.0, every string field carries an `enum`, one kind's anchored `pattern` and `maxLength`, or a `maxLength` alone for free text, each with its reason; every kind refuses a trailing newline and accepts what its handler-side check accepts (generated values, case variants included), the documented values and the live capture's; the narrowings the operator decided stay refused |
+| `test_tool_review.py` | Constitution (14), 2.2.0: the 45 tools that skip review are frozen by name, `delete_cache` alone requires it, and a definition without the exact `not_required` value requires it, end to end in `execute()` and in the MCP server's local branch; every answer but `True` (no approver, `False`, `1`, `"yes"`, `None`, a raise) refuses with its decision and runs no handler; `True` runs the handler once with the arguments shown, an approver that changes what it was shown changes nothing, and nothing is stored; a low-risk tool never asks, nor does a call that fails its schema; the actor reaches the approver and the record, and anything but `model` or `host` is refused and recorded `invalid`, never by its value; neither the published schemas nor the MCP list carry `review`; the MCP server refuses `delete_cache` and builds its toolkit with no approver |
 | `test_drive_sign_in.py` | Google's interactive sign-in starts only from the command `python -m ibkr_core_mcp.gdrive_auth`: neither Drive class starts it for a token that is absent or refused on refresh, each raises `DriveSignInRequiredError` instead; a tool call answers with a sentence naming the command, starts no flow and leaves standard output empty; the command writes the token with mode 0600 and never prints it; by reading the source, `run_local_server` is called in one function of the package, that function only by the command, and one module imports the flow; the stand-in flow is shown to print and to be recorded when something does start it (2026-11-30); a token file that cannot be read as a token (not JSON, or an object missing a field) is no usable token in both classes, and the command signs in over one; the command exports nothing of the `.env` it is given but reads its two settings; both messages name `--env-file`, and the library's survives the 300-character cap whole (2026-12-01) |
 | `test_protocol_stream.py` | In the stdio transport a stray `print` and a write to file descriptor 1 land on standard error while the transport's stream alone reaches standard output, which is given back when the transport ends, and `_run_stdio` hands the SDK that stream; a warning of the package reaches standard error through the server's handler and not standard output, once however often the handler is asked for, as one scrubbed line with no traceback; informational records stay off; `main` sets this before it reads the configuration; without the handler no other handler writes the same warning, which under pytest is all it shows (2026-11-30; that the package's `NullHandler` silenced it in a real process was measured outside the suite on 2026-12-01); the server's logger is the package's whatever name the module runs under, and the SSE token's line keeps its place and its instruction through the handler (2026-12-01) |
 
@@ -1064,7 +1105,9 @@ that fails the tool's input schema never reaches a handler, on the MCP transport
 **(12)** a secret read from `.env` never enters the process environment, and the package
 writes none there; **(13)** the model layer imports nothing from the gateway package and names no
 session write, the session endpoints are called only in the owner set, and a manager is driven
-only inside the gateway package.
+only inside the gateway package; **(14)** a tool whose definition does not say exactly `not_required` runs
+only on the approval of the host's approver, given for that one call, and the approver is shown a copy of
+the arguments, never the ones the handler runs with; without an approver it is refused (2.2.0).
 
 CI adds two gates the four code gates cannot provide: `pip-audit` over a **fresh resolve** of
 `.[dev,server,scraper]` (requirements mode — `pip install --dry-run --report` in a throwaway
@@ -1606,12 +1649,17 @@ log would carry model-supplied URLs and paths into a channel the redaction did n
 | Field | Content |
 |---|---|
 | `ts`, `id` | UTC time; a correlation id — every record made inside one `audit.call()` shares it, so a tool call and the writes it leads to correlate |
-| `kind`, `actor` | `tool_call` (`actor: model`), `order_write` (`actor: operator` — the human at the gates), `session_write` (register F45 step 2) |
+| `kind`, `actor` | `tool_call`, its `actor` the caller's own label: `model` (the default) or `host` (since 2.2.0, `execute(…, actor="host")`), or `invalid` for a call that named anything else, which is refused and never recorded by its value; `order_write` (`actor: operator` — the human at the gates); `session_write` (register F45 step 2) |
 | `client`, `agent` | Set by the host through `audit.context(client=…, agent=…)`; the MCP server fills `client` from the initialize handshake's `clientInfo`; the gateway's command line (`python -m ibkr_core_mcp.gateway`) names itself `ibkr_core_mcp.gateway` with `agent` `none`; `unknown` otherwise |
 | `tool` / `action` | The tool's name; a write's gated method (`place_order`, `modify_order`, `cancel_order`, `reply_order`, `place_bracket_and_confirm`, `attach_order_and_confirm`, `_resolve_one_reply`) |
 | `params` | A tool's inputs, or a write's arguments summarised (an order's recognisable fields and the names of its other keys; a list as its length) — **every string redacted** |
-| `decision` | `executed`, `unknown_tool`; for a write the gates' own outcome: `sent`, `denied` (Gate 1), `declined` / `timed_out` (Gate 2 and a reply answered no), `refused` (before any gate), `error` |
+| `decision` | For a tool call `executed`, `unknown_tool`, `invalid_input` (2.2.0: the schema), `refused_invalid_actor`, `review_no_approver`, `review_denied`, `review_error` (2.2.0: § Capability declarations) or `error`, and an approved call also carries `review: approved`; for a write the gates' own outcome: `sent`, `denied` (Gate 1), `declined` / `timed_out` (Gate 2 and a reply answered no), `refused` (before any gate), `error` |
 | `outcome`, `summary`, `duration_ms` | `ok` or the exception's type name — never its text; a result's **length**, never its text; the time taken |
+
+**`actor` is the caller's own label, and the package does not verify it (2.2.0).** A host that calls
+`execute()` for its own purposes passes `actor="host"`; nothing checks that it is the host. It is a label
+for the record and for the approver to read, not a credential: an approver must not treat `host` as
+authority.
 
 **What makes the channel safe to keep.** Every string in a record passes `redaction.redact_text`
 — the same secret shapes, query strings and home-directory collapse `redact_error` applies to an

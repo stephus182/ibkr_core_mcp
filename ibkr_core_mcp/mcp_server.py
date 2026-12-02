@@ -29,10 +29,13 @@ from pydantic import AnyUrl
 
 from ibkr_core_mcp import __version__, audit
 from ibkr_core_mcp.claude_tools import (
+    _REVIEW_NO_APPROVER,
+    _REVIEW_REFUSALS,
     _STRING_KINDS,
     READ_LIKE_CAPABILITIES,
     TOOL_DEFINITIONS,
     ClaudeToolkit,
+    _requires_review,
     _safe_error,
 )
 from ibkr_core_mcp.flex_dataset import FlexDataset, FlexExecution
@@ -51,6 +54,7 @@ logger = logging.getLogger("ibkr_core_mcp.mcp_server")
 _ADD_ALERT_DEF: dict[str, Any] = {
     "name": "add_price_alert",
     "capabilities": frozenset({"DATABASE"}),
+    "review": "not_required",
     "description": (
         "Create a price alert that fires when a symbol crosses a threshold. direction must be 'above' or 'below'."
     ),
@@ -70,6 +74,7 @@ _ADD_ALERT_DEF: dict[str, Any] = {
 _GET_ALERTS_DEF: dict[str, Any] = {
     "name": "get_price_alerts",
     "capabilities": frozenset({"READ_ONLY"}),
+    "review": "not_required",
     "description": "List price alerts. active_only=true returns only untriggered alerts.",
     "input_schema": {
         "type": "object",
@@ -82,6 +87,9 @@ _GET_ALERTS_DEF: dict[str, Any] = {
 
 _ALL_TOOL_DEFS: list[dict[str, Any]] = [*TOOL_DEFINITIONS, _ADD_ALERT_DEF, _GET_ALERTS_DEF]
 _EXISTING_TOOL_NAMES: frozenset[str] = frozenset(str(t["name"]) for t in TOOL_DEFINITIONS)
+#: The two server-local tools by name, the same dict objects, so `_dispatch` reads their `review`
+#: declaration at call time.
+_LOCAL_DEFS: dict[str, dict[str, Any]] = {str(d["name"]): d for d in (_ADD_ALERT_DEF, _GET_ALERTS_DEF)}
 
 _DESTRUCTIVE_CAPABILITIES = frozenset({"GOOGLE_DRIVE", "ACCOUNT_STATE"})
 _OPEN_WORLD_CAPABILITIES = frozenset({"NETWORK", "WEB_FETCH"})
@@ -157,11 +165,19 @@ def _dispatch(name: str, args: dict[str, Any], toolkit: ClaudeToolkit, store: SQ
 
     A toolkit tool records its own audit entry in `execute()`; the two server-local tools record
     theirs here, the same way (`audit.py`; MCP security checklist 8.1).
+
+    The server has no approver (`main()` passes none), so a toolkit tool whose definition
+    requires review is refused by `execute()`, and a local one is refused here. Neither local
+    tool requires review today; the check makes their declaration fail closed too.
     """
     if name in _EXISTING_TOOL_NAMES:
         text, _ = toolkit.execute(name, args)
         return text
+    definition = _LOCAL_DEFS.get(name)
     with audit.call():
+        if definition is not None and _requires_review(definition):
+            audit.record("tool_call", actor="model", tool=name, params=args, decision=_REVIEW_NO_APPROVER)
+            return _REVIEW_REFUSALS[_REVIEW_NO_APPROVER].format(name=name)
         try:
             local = _local_tool(name, args, store)
         except Exception as exc:

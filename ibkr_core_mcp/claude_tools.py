@@ -27,7 +27,7 @@ import json
 import logging
 import math
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, NamedTuple
 from zoneinfo import ZoneInfo
@@ -661,6 +661,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "fetch_market_data",
         "capabilities": frozenset({"GOOGLE_DRIVE"}),
+        "review": "not_required",
         "description": (
             "Fetch OHLCV historical bars from IBKR for one listing or one futures contract. "
             "sec_type is IB's own code: STK (stocks and ETFs; the default — a bare 'ES' is the "
@@ -728,6 +729,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "check_cache",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": (
             "Check whether data for a symbol/timeframe/period/end combination is "
             "already cached in Google Drive. Diagnostic only — fetch_market_data "
@@ -755,12 +757,14 @@ TOOL_DEFINITIONS = [
     {
         "name": "list_cache",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": "List all datasets currently cached in Google Drive.",
         "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
     },
     {
         "name": "get_account_summary",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": (
             "Retrieve account net liquidation value, cash balance, gross position "
             "value, and buying power from IBKR — a single aggregate snapshot for "
@@ -773,6 +777,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "get_positions",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": (
             "Get all open positions for the IBKR account — symbol, quantity, "
             "market value, and unrealized P&L per position. For account-wide "
@@ -784,6 +789,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "get_trades",
         "capabilities": frozenset({"DATABASE"}),
+        "review": "not_required",
         "description": (
             "Get trade history. source='live' queries IBKR directly (last 7 days max — current day "
             "plus 6 previous). source='store' reads the Flex statements in the local store — unlimited "
@@ -822,6 +828,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "sync_flex_archive",
         "capabilities": frozenset({"DATABASE"}),
+        "review": "not_required",
         "description": (
             "Download all Flex XML files from the 'account_data/' Google Drive subfolder "
             "and import them into the local SQLite trade store. Use for historical backfill: "
@@ -833,6 +840,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "import_flex_file",
         "capabilities": frozenset({"LOCAL_IO", "DATABASE"}),
+        "review": "not_required",
         "description": (
             "Import a locally downloaded IBKR Flex XML file into the SQLite trade store. "
             "Use for historical backfill: download year-by-year XMLs from the IBKR website "
@@ -852,6 +860,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "check_flex_coverage",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": (
             "Report the trade activity date range from the local SQLite store: "
             "oldest trade, newest trade, total record count, and periods of 45+ calendar days "
@@ -863,6 +872,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "verify_flex_import",
         "capabilities": frozenset({"DATABASE"}),
+        "review": "not_required",
         "description": (
             "Verify Flex import completeness by comparing source XML archives in Google Drive "
             "account_data/ against the Flex dataset in the local store — the statements every other "
@@ -876,6 +886,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "sync_flex_trades",
         "capabilities": frozenset({"NETWORK", "GOOGLE_DRIVE", "DATABASE"}),
+        "review": "not_required",
         "description": (
             "Fetch the full historical trade history from IBKR Flex Web Service and store it in "
             "the local SQLite database and Google Drive cache. Requires IBKR_FLEX_TOKEN and "
@@ -899,6 +910,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "get_live_orders",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": (
             "Get ALL non-terminal orders for the account regardless of origin — "
             "includes orders placed via IBKR mobile, TWS, web portal, or ClaudIA staging. "
@@ -922,6 +934,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "diagnose_orders",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": (
             "Return the raw unfiltered IBKR orders API response for debugging. "
             "Use when get_live_orders returns empty but the user believes they have open orders. "
@@ -933,6 +946,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "get_ledger",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": (
             "Get cash balance and ledger information broken out per currency for "
             "the IBKR account — differs from get_account_summary's single "
@@ -943,6 +957,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "get_allocation",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": (
             "Get portfolio allocation breakdown by asset class, industry, and "
             "category (aggregated percentages, not per-position detail — for "
@@ -953,12 +968,14 @@ TOOL_DEFINITIONS = [
     {
         "name": "get_pa_periods",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": "Get the list of valid period strings for get_pa_performance queries. Call this first if unsure which period to use.",
         "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
     },
     {
         "name": "get_pa_performance",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": (
             "Get portfolio NAV performance from IBKR Portfolio Analyst. Use "
             "get_pa_periods first to discover valid period strings. Returns your "
@@ -980,6 +997,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "get_pa_transactions",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": (
             "Get transaction history from IBKR Portfolio Analyst for one symbol "
             "(all origins: mobile, TWS, API — not session-scoped). IBKR only "
@@ -1009,6 +1027,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "get_contract_info",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": (
             "Get full contract details for a symbol (conid, exchange, currency, "
             "trading hours, etc.) — resolves the conid internally, so you don't "
@@ -1032,6 +1051,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "get_option_chain",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": (
             "Get the option chain for an underlying symbol: all available expiry months "
             "plus call and put strike prices for one month (default: nearest expiry). "
@@ -1055,6 +1075,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "run_scanner",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": (
             "Run an IBKR market scanner to find instruments matching criteria "
             "(stocks by default; set instrument + location_code together for "
@@ -1085,6 +1106,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "get_notifications",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": (
             "Retrieve IBKR system notifications (FYI messages — e.g. dividend, "
             "margin, or account notices) and their unread count. Not the same as "
@@ -1102,6 +1124,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "add_indicators",
         "capabilities": frozenset({"COMPUTE"}),
+        "review": "not_required",
         "description": (
             "Load cached market data and compute technical indicators on its last bar, with "
             "TradingView's settings. Moving averages (ma_periods, ma_type, source, offset) and "
@@ -1196,6 +1219,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "run_backtest",
         "capabilities": frozenset({"SANDBOX_EXECUTION", "DATABASE"}),
+        "review": "not_required",
         "description": (
             "Execute a Python strategy in a sandboxed environment against cached market data. "
             "Strategy code receives a pandas DataFrame `df` with OHLCV columns and must set "
@@ -1231,6 +1255,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "generate_pinescript",
         "capabilities": frozenset({"COMPUTE"}),
+        "review": "not_required",
         "description": (
             "Generate a PineScript v5 script for TradingView. source='indicators' (default) "
             "emits an indicator study from a list of indicators; source='backtest' emits a "
@@ -1279,6 +1304,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "get_analytics",
         "capabilities": frozenset({"COMPUTE"}),
+        "review": "not_required",
         "description": (
             "Compute full portfolio/strategy analytics on cached OHLCV data: "
             "Sharpe ratio, Sortino ratio, Calmar ratio, CAGR, max drawdown, and drawdown duration. "
@@ -1311,6 +1337,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "preview_order",
         "capabilities": frozenset({"ORDER_PREVIEW"}),
+        "review": "not_required",
         "description": (
             "Preview an order using IBKR's whatif endpoint — returns estimated cost, "
             "commission, margin impact, and buying power effect WITHOUT placing the order. "
@@ -1377,6 +1404,7 @@ TOOL_DEFINITIONS = [
         # gateway over HTTP. Removing the touch would restore a live-verified bug:
         # empty P&L on a fresh session (2026-07-17).
         "capabilities": frozenset({"READ_ONLY", "LOCAL_IO"}),
+        "review": "not_required",
         "description": (
             "Get real-time daily and unrealized P&L for the IBKR account, one summary "
             "row per account/model partition — NOT broken down by position or symbol "
@@ -1389,6 +1417,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "search_contract",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": (
             "Resolve a ticker to exactly ONE contract, with its currency. For STK it "
             "returns a single {conid, currency, exchange} — never a list to choose from. "
@@ -1423,6 +1452,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "get_futures",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": (
             "Look up futures contracts for one or more symbols. "
             "Returns available expiry months, conids, and exchange info, sorted by expiry per "
@@ -1448,6 +1478,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "get_market_snapshot",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": (
             "Get market data snapshot for one or more symbols. Each quote carries the "
             "price fields by name — last, bid, ask, high, low, change, change_pct, volume "
@@ -1523,6 +1554,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "get_trading_schedule",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": (
             "Get the trading schedule for a symbol: per-venue sessions and trading times "
             "for roughly the next month, with the exchange timezone. Useful for futures "
@@ -1553,12 +1585,14 @@ TOOL_DEFINITIONS = [
     {
         "name": "get_alerts",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": "List all IBKR price alerts configured on the account.",
         "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
     },
     {
         "name": "create_price_alert",
         "capabilities": frozenset({"ACCOUNT_STATE"}),
+        "review": "not_required",
         "description": (
             "Create a native IBKR price alert for a symbol. "
             "The alert fires server-side (even when the app is closed) when the price "
@@ -1629,6 +1663,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "delete_alert",
         "capabilities": frozenset({"ACCOUNT_STATE"}),
+        "review": "not_required",
         "description": "Delete an IBKR price alert by its alert ID. Use get_alerts first to find the ID.",
         "input_schema": {
             "type": "object",
@@ -1642,6 +1677,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "activate_alert",
         "capabilities": frozenset({"ACCOUNT_STATE"}),
+        "review": "not_required",
         "description": "Activate or deactivate an existing IBKR price alert without deleting it.",
         "input_schema": {
             "type": "object",
@@ -1659,6 +1695,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "modify_price_alert",
         "capabilities": frozenset({"ACCOUNT_STATE"}),
+        "review": "not_required",
         "description": (
             "Modify an existing IBKR price alert. Fetches the current alert by ID and "
             "applies only the fields you provide, leaving others unchanged. "
@@ -1707,12 +1744,14 @@ TOOL_DEFINITIONS = [
     {
         "name": "get_watchlists",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": "List all IBKR watchlists and their contents.",
         "input_schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
     },
     {
         "name": "get_order_status",
         "capabilities": frozenset({"READ_ONLY"}),
+        "review": "not_required",
         "description": "Get the status and details of a specific order by its order ID.",
         "input_schema": {
             "type": "object",
@@ -1726,6 +1765,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "delete_cache",
         "capabilities": frozenset({"GOOGLE_DRIVE"}),
+        "review": "required",
         "description": (
             "Delete a specific dataset from the Google Drive cache. "
             "Use when cached data is stale and needs to be re-fetched."
@@ -1752,6 +1792,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "firecrawl_search",
         "capabilities": frozenset({"NETWORK", "GOOGLE_DRIVE"}),
+        "review": "not_required",
         "description": (
             "Search the web using Firecrawl and return where to look: each result's URL, title and a ~400-character snippet — NOT full page text. Call fetch_page on a result to read it. "
             "Use for research, news, or fetching technical documentation. "
@@ -1801,6 +1842,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "crawl_site",
         "capabilities": frozenset({"WEB_FETCH", "LOCAL_IO", "GOOGLE_DRIVE"}),
+        "review": "not_required",
         "description": (
             "Archive a website to Drive: crawl from a root URL with a real browser and "
             "save every page under web_docs/{url-slug}/. Free — the local browser, no "
@@ -1839,6 +1881,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "search_site",
         "capabilities": frozenset({"WEB_FETCH"}),
+        "review": "not_required",
         "description": (
             "Search WITHIN one website: give a domain and a query, get back that site's "
             "most relevant page URLs, ranked. Free — it reads the site's sitemap and the "
@@ -1883,6 +1926,7 @@ TOOL_DEFINITIONS = [
     {
         "name": "fetch_page",
         "capabilities": frozenset({"WEB_FETCH", "LOCAL_IO"}),
+        "review": "not_required",
         "description": (
             "Fetch ONE web page with a real browser and return it as markdown. "
             "Use for JavaScript-heavy sites that come back empty or truncated, and for "
@@ -1912,10 +1956,53 @@ TOOL_DEFINITIONS = [
 ]
 
 
+#: The keys of a definition that are this package's metadata, not the API's: what a tool may
+#: touch, and whether it waits for the host's approver. Neither is shown to the model.
+_PACKAGE_KEYS: frozenset[str] = frozenset({"capabilities", "review"})
+
+
 def public_tool_schema(tool: dict[str, Any]) -> dict[str, Any]:
-    """The schema as the model sees it: `capabilities` is this package's metadata, not the
-    API's — the Anthropic tool schema rejects unknown keys."""
-    return {k: v for k, v in tool.items() if k != "capabilities"}
+    """The schema as the model sees it: `capabilities` and `review` are this package's metadata,
+    not the API's — the Anthropic tool schema rejects unknown keys, and the model is shown the
+    minimal fields (OWASP MCP guide matrix § 2)."""
+    return {k: v for k, v in tool.items() if k not in _PACKAGE_KEYS}
+
+
+#: `review` on a definition: this exact value lets a tool run without the host's approver. Any
+#: other value, and a definition without the key, requires review: the declaration fails closed
+#: (OWASP AI Agent Security Cheat Sheet, "Only explicitly low-risk tools skip review").
+_REVIEW_NOT_REQUIRED = "not_required"
+
+
+def _requires_review(tool: Mapping[str, Any]) -> bool:
+    """Whether a call of `tool` waits for the host's approver; True unless it says exactly not."""
+    return tool.get("review") != _REVIEW_NOT_REQUIRED
+
+
+#: Tool name → its definition, the same dict object, so `execute()` reads a tool's declaration at
+#: call time.
+_DEFINITIONS_BY_NAME: dict[str, dict[str, Any]] = {str(t["name"]): t for t in TOOL_DEFINITIONS}
+
+#: The two callers `execute()` accepts. The label is the caller's own and the package does not
+#: verify it: an approver must not treat `host` as authority (SECURITY.md § Audit Record).
+_ACTORS: frozenset[str] = frozenset({"model", "host"})
+_INVALID_ACTOR_TEXT = "Refused: a tool call's actor must be 'model' or 'host'. Nothing ran."
+
+#: The review step's audit decisions, and the text each refusal returns.
+_REVIEW_NO_APPROVER = "review_no_approver"
+_REVIEW_DENIED = "review_denied"
+_REVIEW_ERROR = "review_error"
+_REVIEW_REFUSALS: dict[str, str] = {
+    _REVIEW_NO_APPROVER: "Tool '{name}' requires review, and this host set no approver: refused. Nothing ran.",
+    _REVIEW_DENIED: "Tool '{name}' was not approved: refused. Nothing ran.",
+    _REVIEW_ERROR: (
+        "Tool '{name}' got no approval (the approver raised, or answered something other than True):"
+        " refused. Nothing ran."
+    ),
+}
+#: The extra field an approved call's audit record carries, and the none a call without review does.
+_APPROVED: dict[str, str] = {"review": "approved"}
+_NOT_REVIEWED: dict[str, str] = {}
 
 
 #: `TOOL_DEFINITIONS` as handed to the Anthropic API, computed once — `ClaudeToolkit.tools`
@@ -2603,8 +2690,10 @@ class ClaudeToolkit:
         cache: GDriveCache,
         store: SQLiteStore,
         config: Config,
+        *,
+        approver: Callable[[str, dict[str, Any], str], object] | None = None,
     ) -> None:
-        """Wire the toolkit to its four collaborators.
+        """Wire the toolkit to its four collaborators, and to the host's approver if it has one.
 
         Args:
             client: IBKR Client Portal client. Order writes stay gated inside it.
@@ -2613,11 +2702,21 @@ class ClaudeToolkit:
             config: Environment-derived configuration. Optional integrations
                 (Firecrawl, Crawl4AI) report "not configured" at call time when
                 their variables are absent, rather than failing construction.
+            approver: Since 2.2.0. Called `approver(name, shown, actor)` before each call of a
+                tool whose definition requires review (`delete_cache` today); the call runs
+                only if it returns exactly `True`. `shown` is a copy of the arguments as sent,
+                already schema-checked; the handler runs with its own copy, so nothing the
+                approver does to `shown` reaches it, and the handler normalises after (it
+                upper-cases the symbol). Called synchronously on the calling thread, with no
+                timeout imposed; nothing is stored, so the next call asks again. `actor` is the
+                caller's own label, not verified: do not treat `"host"` as authority. Without an
+                approver such a tool is refused (`review_no_approver`).
         """
         self._client = client
         self._cache = cache
         self._store = store
         self._config = config
+        self._approver = approver
         self._firecrawl: Any = None
         self._web_docs: Any = None
         # Lazy singletons, unguarded by a lock — safe under mcp_server.py's
@@ -2656,17 +2755,22 @@ class ClaudeToolkit:
     @property
     def tools(self) -> list[dict[str, Any]]:
         """The tool schemas to hand to Claude, in `TOOL_DEFINITIONS` order, without the
-        package-internal `capabilities` field."""
+        package-internal `capabilities` and `review` fields."""
         return PUBLIC_TOOL_DEFINITIONS
 
-    def execute(self, name: str, inputs: dict[str, Any]) -> tuple[str, None]:
+    def execute(self, name: str, inputs: dict[str, Any], *, actor: str = "model") -> tuple[str, None]:
         """Execute a tool call by name. Returns (text_result, None).
 
-        In order: the arguments are copied once, and everything after reads the copy; an unknown
-        name is refused (`unknown_tool`); arguments that fail the tool's input schema are refused
-        with the MCP SDK's own text (`invalid_input`, since 2.2.0 — the same check the MCP server
-        makes before it reaches this method); then the handler runs. A refusal never runs the
-        handler, and every call, refused or not, leaves one audit record.
+        In order: the arguments are copied once, and everything after reads the copy; an `actor`
+        other than `"model"` or `"host"` is refused (`refused_invalid_actor`, recorded as actor
+        `invalid`, never the value given); an unknown name is refused (`unknown_tool`); arguments
+        that fail the tool's input schema are refused with the MCP SDK's own text
+        (`invalid_input`, since 2.2.0 — the same check the MCP server makes before it reaches this
+        method); a tool whose definition requires review runs only if the host's approver returns
+        exactly `True` (`review_no_approver`, `review_denied`, `review_error`; since 2.2.0); then
+        the handler runs. A refusal never runs the handler, and every call, refused or not, leaves
+        one audit record, whose `actor` is this argument: the caller's own label, which the
+        package does not verify.
 
         The second element is always None. It once carried a plotly figure; that
         dependency was removed as unused and the return type narrowed to match.
@@ -2726,36 +2830,67 @@ class ClaudeToolkit:
         # so anything the call leads to shares its id.
         started = time.monotonic()
         with audit.call():
+            if not isinstance(actor, str) or actor not in _ACTORS:
+                audit.record("tool_call", actor="invalid", tool=name, params=args, decision="refused_invalid_actor")
+                return _INVALID_ACTOR_TEXT, None
             if not handler:
-                audit.record("tool_call", actor="model", tool=name, params=args, decision="unknown_tool")
+                audit.record("tool_call", actor=actor, tool=name, params=args, decision="unknown_tool")
                 return f"Unknown tool: {name}", None
             refusal = _input_refusal(name, args)
             if refusal is not None:
-                audit.record("tool_call", actor="model", tool=name, params=args, decision="invalid_input")
+                audit.record("tool_call", actor=actor, tool=name, params=args, decision="invalid_input")
                 return refusal, None
+            reviewed = _requires_review(_DEFINITIONS_BY_NAME[name])
+            if reviewed:
+                refused = self._review(name, args, actor)
+                if refused is not None:
+                    decision, outcome = refused
+                    audit.record("tool_call", actor=actor, tool=name, params=args, decision=decision, outcome=outcome)
+                    return _REVIEW_REFUSALS[decision].format(name=name), None
+            review_field = _APPROVED if reviewed else _NOT_REVIEWED
             try:
                 text, fig = handler(args)
             except Exception as e:
                 audit.record(
                     "tool_call",
-                    actor="model",
+                    actor=actor,
                     tool=name,
                     params=args,
                     decision="error",
                     outcome=type(e).__name__,
                     duration_ms=int((time.monotonic() - started) * 1000),
+                    **review_field,
                 )
                 return _safe_error(name, e), None
             audit.record(
                 "tool_call",
-                actor="model",
+                actor=actor,
                 tool=name,
                 params=args,
                 decision="executed",
                 summary=audit.summary_of(str(text)),
                 duration_ms=int((time.monotonic() - started) * 1000),
+                **review_field,
             )
             return text, fig
+
+    def _review(self, name: str, args: dict[str, Any], actor: str) -> tuple[str, str] | None:
+        """Ask the host's approver about this one call; None when it answered exactly `True`.
+
+        Otherwise the audit decision and outcome of the refusal. The approver is shown a copy of
+        the arguments, so nothing it does to them reaches the handler, which runs with `args`.
+        Nothing is kept: the next call asks again (the order gates' pattern, without Touch ID).
+        """
+        if self._approver is None:
+            return _REVIEW_NO_APPROVER, "ok"
+        shown = copy.deepcopy(args)
+        try:
+            verdict = self._approver(name, shown, actor)
+        except Exception as e:
+            return _REVIEW_ERROR, type(e).__name__
+        if verdict is True:
+            return None
+        return (_REVIEW_DENIED if verdict is False else _REVIEW_ERROR), "ok"
 
     # ── Private helpers ───────────────────────────────────────────────────────
 
