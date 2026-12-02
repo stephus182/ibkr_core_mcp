@@ -561,6 +561,9 @@ server-local one) through the real
 request handler and asserts `_dispatch` — the single funnel behind every tool call — is never
 reached; that no call anywhere in the package passes `validate_input=False`; and, because the
 SDK validates only tools it has listed, that every name `_dispatch` routes is a listed tool.
+That holds by default. With a `tools=` subset (2.2.0) a name the toolkit does not offer is routed
+but not listed, so the SDK does not check it; `execute()` refuses it as `not_offered` before any
+handler (`tests/security/test_tool_subset.py`).
 A probe proves all seven cases reach the handler once validation is switched off.
 
 **The Anthropic-API path too (2.2.0).** Until 2.2.0 `ClaudeToolkit.execute` had no schema step:
@@ -709,6 +712,17 @@ transcript. **Accepted, 2026-09-14.** The other chains checked — alert writes,
 deletion, archiving hostile content to Drive, sandboxed compute, re-importing the operator's
 own Flex archive — add no privilege beyond their declarations, and no chain reaches an order
 write.
+
+**Offering fewer tools (2.2.0).** OWASP's MCP Security Cheat Sheet asks to "Separate sensitive
+servers (payment, auth, PII) from general-purpose ones" (gap 5 of the 2026-11-30 read). The
+package now gives a host the means: `ClaudeToolkit(…, tools=names)` offers only those tools, so a
+toolkit, or an MCP server built over it, can leave out `fetch_page` and `crawl_site`, and with
+them the chain above. A tool not offered is not listed and never runs: `execute()` refuses it
+(`not_offered`) before its schema, its review and its handler, and the MCP server lists only what
+the toolkit offers (constitution (15)). **Every tool stays offered**, by the operator's decision of
+2026-12-01: "piece 3 is only the mechanism, and ClaudIA keeps offering the web tools as today, no
+extra approval". `main()` passes nothing, so the server offers all 46, and the acceptance above
+stands.
 
 ---
 
@@ -1080,9 +1094,10 @@ the rest from the 2026-09-13 audit:
 | `test_path_identifier_validation.py` | Every value interpolated into a URL path in `client.py` is itself passed to a validator, or listed with a reason; the checker fires on an unguarded snippet, ignores prose that merely begins with a path, and holds no exemption for an interpolation that no longer exists |
 | `test_published_identifiers.py` | No tracked file in this PUBLIC repository carries the account holder's real account number, and the live-shape fixture carries no owner-scoped value at all — every scalar in it is a placeholder, a flag, or sits under a named structural exemption; the scan is proven non-vacuous against the placeholders it must find, and against the specific values that were once published |
 | `test_transport_security.py` | The SSE transport rejects foreign `Host`/`Origin` and accepts loopback, with or without a port; it answers 401 to an absent, wrong, prefix, case-altered or scheme-altered bearer credential on both routes, and lets the real token through |
-| `test_tool_input_validation.py` | On the MCP transport an argument set that fails the tool's `inputSchema` never reaches `_dispatch`; a well-formed one does; no call in the package passes `validate_input=False`; every name the dispatcher routes is a listed tool (the SDK validates no other); the probe reaches the handler for all seven sets with validation off. Three of the seven carry an argument the schema does not declare (2026-11-30). Since 2.2.0 the same for `ClaudeToolkit.execute`: the four toolkit sets never reach the handler, are recorded `invalid_input` and are refused in the server's own words; a well-formed set and ClaudIA's own call shapes reach it; every validator is built over its tool's schema with no format checker |
+| `test_tool_input_validation.py` | On the MCP transport an argument set that fails the tool's `inputSchema` never reaches `_dispatch`; a well-formed one does; no call in the package passes `validate_input=False`; every name the dispatcher routes is a listed tool by default (the SDK validates no other; for a `tools=` subset, `test_tool_subset.py`); the probe reaches the handler for all seven sets with validation off. Three of the seven carry an argument the schema does not declare (2026-11-30). Since 2.2.0 the same for `ClaudeToolkit.execute`: the four toolkit sets never reach the handler, are recorded `invalid_input` and are refused in the server's own words; a well-formed set and ClaudIA's own call shapes reach it; every validator is built over its tool's schema with no format checker |
 | `test_tool_schema_strictness.py` | Every object in every one of the 46 tool schemas sets `additionalProperties` to false, at any depth; no handler reads an argument its schema does not declare, followed into the helpers it hands its arguments to, and a use the probe cannot follow fails the test rather than passing it; the walk and the read probe are each shown to see what they look for (2026-11-30). Since 2.2.0, every string field carries an `enum`, one kind's anchored `pattern` and `maxLength`, or a `maxLength` alone for free text, each with its reason; every kind refuses a trailing newline and accepts what its handler-side check accepts (generated values, case variants included), the documented values and the live capture's; the narrowings the operator decided stay refused |
 | `test_tool_review.py` | Constitution (14), 2.2.0: the 45 tools that skip review are frozen by name, `delete_cache` alone requires it, and a definition without the exact `not_required` value requires it, end to end in `execute()` and in the MCP server's local branch; every answer but `True` (no approver, `False`, `1`, `"yes"`, `None`, a raise) refuses with its decision and runs no handler; `True` runs the handler once with the arguments shown, an approver that changes what it was shown changes nothing, and nothing is stored; a low-risk tool never asks, nor does a call that fails its schema; the actor reaches the approver and the record, and anything but `model` or `host` is refused and recorded `invalid`, never by its value; neither the published schemas nor the MCP list carry `review`; the MCP server refuses `delete_cache` and builds its toolkit with no approver |
+| `test_tool_subset.py` | Constitution (15), 2.2.0: `tools=` refuses at construction a name that is not one of the 44 (a case variant and the server's own tools included); `.tools` is exactly the subset, in definition order, computed once, and an empty set offers none; a tool not offered never runs and is recorded `not_offered`, ahead of the schema and the approver, while an unknown name stays `unknown_tool`; the default offers every tool and the server lists all 46; with a subset the server lists it and its two, and a routed name it does not list reaches no handler (invariant 11, restated) |
 | `test_drive_sign_in.py` | Google's interactive sign-in starts only from the command `python -m ibkr_core_mcp.gdrive_auth`: neither Drive class starts it for a token that is absent or refused on refresh, each raises `DriveSignInRequiredError` instead; a tool call answers with a sentence naming the command, starts no flow and leaves standard output empty; the command writes the token with mode 0600 and never prints it; by reading the source, `run_local_server` is called in one function of the package, that function only by the command, and one module imports the flow; the stand-in flow is shown to print and to be recorded when something does start it (2026-11-30); a token file that cannot be read as a token (not JSON, or an object missing a field) is no usable token in both classes, and the command signs in over one; the command exports nothing of the `.env` it is given but reads its two settings; both messages name `--env-file`, and the library's survives the 300-character cap whole (2026-12-01) |
 | `test_protocol_stream.py` | In the stdio transport a stray `print` and a write to file descriptor 1 land on standard error while the transport's stream alone reaches standard output, which is given back when the transport ends, and `_run_stdio` hands the SDK that stream; a warning of the package reaches standard error through the server's handler and not standard output, once however often the handler is asked for, as one scrubbed line with no traceback; informational records stay off; `main` sets this before it reads the configuration; without the handler no other handler writes the same warning, which under pytest is all it shows (2026-11-30; that the package's `NullHandler` silenced it in a real process was measured outside the suite on 2026-12-01); the server's logger is the package's whatever name the module runs under, and the SSE token's line keeps its place and its instruction through the handler (2026-12-01) |
 
@@ -1107,7 +1122,9 @@ writes none there; **(13)** the model layer imports nothing from the gateway pac
 session write, the session endpoints are called only in the owner set, and a manager is driven
 only inside the gateway package; **(14)** a tool whose definition does not say exactly `not_required` runs
 only on the approval of the host's approver, given for that one call, and the approver is shown a copy of
-the arguments, never the ones the handler runs with; without an approver it is refused (2.2.0).
+the arguments, never the ones the handler runs with; without an approver it is refused (2.2.0); **(15)** a
+tool the toolkit does not offer never runs: `execute()` refuses it before its schema, its review and its
+handler, and the MCP server does not list it (2.2.0).
 
 CI adds two gates the four code gates cannot provide: `pip-audit` over a **fresh resolve** of
 `.[dev,server,scraper]` (requirements mode — `pip install --dry-run --report` in a throwaway
@@ -1653,7 +1670,7 @@ log would carry model-supplied URLs and paths into a channel the redaction did n
 | `client`, `agent` | Set by the host through `audit.context(client=…, agent=…)`; the MCP server fills `client` from the initialize handshake's `clientInfo`; the gateway's command line (`python -m ibkr_core_mcp.gateway`) names itself `ibkr_core_mcp.gateway` with `agent` `none`; `unknown` otherwise |
 | `tool` / `action` | The tool's name; a write's gated method (`place_order`, `modify_order`, `cancel_order`, `reply_order`, `place_bracket_and_confirm`, `attach_order_and_confirm`, `_resolve_one_reply`) |
 | `params` | A tool's inputs, or a write's arguments summarised (an order's recognisable fields and the names of its other keys; a list as its length) — **every string redacted** |
-| `decision` | For a tool call `executed`, `unknown_tool`, `invalid_input` (2.2.0: the schema), `refused_invalid_actor`, `review_no_approver`, `review_denied`, `review_error` (2.2.0: § Capability declarations) or `error`, and an approved call also carries `review: approved`; for a write the gates' own outcome: `sent`, `denied` (Gate 1), `declined` / `timed_out` (Gate 2 and a reply answered no), `refused` (before any gate), `error` |
+| `decision` | For a tool call `executed`, `unknown_tool`, `not_offered` (2.2.0: `tools=`), `invalid_input` (2.2.0: the schema), `refused_invalid_actor`, `review_no_approver`, `review_denied`, `review_error` (2.2.0: § Capability declarations) or `error`, and an approved call also carries `review: approved`; for a write the gates' own outcome: `sent`, `denied` (Gate 1), `declined` / `timed_out` (Gate 2 and a reply answered no), `refused` (before any gate), `error` |
 | `outcome`, `summary`, `duration_ms` | `ok` or the exception's type name — never its text; a result's **length**, never its text; the time taken |
 
 **`actor` is the caller's own label, and the package does not verify it (2.2.0).** A host that calls

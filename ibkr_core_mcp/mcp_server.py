@@ -169,6 +169,9 @@ def _dispatch(name: str, args: dict[str, Any], toolkit: ClaudeToolkit, store: SQ
     The server has no approver (`main()` passes none), so a toolkit tool whose definition
     requires review is refused by `execute()`, and a local one is refused here. Neither local
     tool requires review today; the check makes their declaration fail closed too.
+
+    All 44 toolkit names are routed to `execute()`, listed or not; one the toolkit does not offer
+    is refused there (`not_offered`).
     """
     if name in _EXISTING_TOOL_NAMES:
         text, _ = toolkit.execute(name, args)
@@ -206,8 +209,16 @@ def _client_label(server: Server) -> str:
 
 
 def build_server(toolkit: ClaudeToolkit, store: SQLiteStore) -> Server:
-    """Build and return a configured MCP Server instance."""
+    """Build and return a configured MCP Server instance.
+
+    It lists the tools the toolkit offers, by the names in `toolkit.tools` (all 44 unless the
+    toolkit was built with `tools=`), and its own two. `_dispatch` still routes all 44 names to
+    `execute()`, and the SDK does not validate a name it did not list, so a call to an unlisted
+    toolkit tool is refused by `execute()` (`not_offered`) before any handler (invariant 11).
+    """
     server = Server("ibkr-core-mcp")
+    offered = {str(t["name"]) for t in toolkit.tools}
+    listed = [t for t in _ALL_TOOL_DEFS if t["name"] in offered or t["name"] in _LOCAL_DEFS]
 
     @server.list_tools()
     async def handle_list_tools() -> list[Tool]:
@@ -218,7 +229,7 @@ def build_server(toolkit: ClaudeToolkit, store: SQLiteStore) -> Server:
                 inputSchema=t["input_schema"],
                 annotations=tool_annotations(frozenset(t["capabilities"])),
             )
-            for t in _ALL_TOOL_DEFS
+            for t in listed
         ]
 
     # `validate_input=True` is the SDK's default; it is written out so the property is this

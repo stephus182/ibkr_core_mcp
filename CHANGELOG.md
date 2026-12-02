@@ -39,6 +39,19 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   or `"host"`, the caller's own label for the audit record, which the package does not verify.
   The approver's contract is in `docs/tools-reference.md` and `docs/consumers.md`; the review
   itself is under *Security*.
+- **`ClaudeToolkit(…, tools=…)`: a host can offer a subset of the 44 tools (2.2.0; gap 5 of
+  `docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`).** `None`, the default,
+  offers all 44, as before; a set of names offers those, and `toolkit.tools` lists only them,
+  computed once. A name that is not one of the 44 raises `ConfigError` at construction.
+  `execute()` refuses a known tool it does not offer (`not_offered`, distinct from
+  `unknown_tool`) before its schema, its review and its handler, and `build_server` lists only the
+  toolkit's offered tools beside its own two (invariant 15; invariant 11 restated: with a subset,
+  a routed name the server does not list reaches no handler). The mechanism only: every tool
+  stays offered, by the operator's decision of 2026-12-01, and `main()` passes nothing, so nothing
+  changes for a host that does not pass `tools=`. Tests: 15 new in
+  `tests/security/test_tool_subset.py`; the `server` fixture of
+  `tests/security/test_tool_input_validation.py` gives its mock toolkit every tool, since the
+  server now lists what `toolkit.tools` names.
 - **`python -m ibkr_core_mcp.gdrive_auth`, the one way to sign in to Google Drive, and
   `DriveSignInRequiredError` (2026-11-30).** The command runs Google's interactive flow with the
   client file in `GDRIVE_CREDENTIALS_FILE` and writes the token to `GDRIVE_TOKEN_FILE` with mode

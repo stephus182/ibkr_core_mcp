@@ -27,7 +27,7 @@ import json
 import logging
 import math
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, NamedTuple
 from zoneinfo import ZoneInfo
@@ -52,7 +52,7 @@ from ibkr_core_mcp.client import (
     _whole_or_fraction,
 )
 from ibkr_core_mcp.config import Config
-from ibkr_core_mcp.exceptions import BacktestError, IBKRAPIError, IBKRCoreError, StoreError
+from ibkr_core_mcp.exceptions import BacktestError, ConfigError, IBKRAPIError, IBKRCoreError, StoreError
 from ibkr_core_mcp.flex_dataset import FlexDataset
 from ibkr_core_mcp.flex_sync import statement_through, validate_dataset
 from ibkr_core_mcp.models import Account, IBKRResponse, Trade, json_default
@@ -1983,6 +1983,12 @@ def _requires_review(tool: Mapping[str, Any]) -> bool:
 #: call time.
 _DEFINITIONS_BY_NAME: dict[str, dict[str, Any]] = {str(t["name"]): t for t in TOOL_DEFINITIONS}
 
+#: Every toolkit tool's name: what `ClaudeToolkit(tools=None)` offers, and what `tools=` may name.
+_TOOL_NAMES: frozenset[str] = frozenset(_DEFINITIONS_BY_NAME)
+#: The audit decision for a known tool the toolkit does not offer, and the text it returns.
+_NOT_OFFERED = "not_offered"
+_NOT_OFFERED_TEXT = "Tool '{name}' is not offered here: refused. Nothing ran."
+
 #: The two callers `execute()` accepts. The label is the caller's own and the package does not
 #: verify it: an approver must not treat `host` as authority (SECURITY.md § Audit Record).
 _ACTORS: frozenset[str] = frozenset({"model", "host"})
@@ -2692,8 +2698,10 @@ class ClaudeToolkit:
         config: Config,
         *,
         approver: Callable[[str, dict[str, Any], str], object] | None = None,
+        tools: Iterable[str] | None = None,
     ) -> None:
-        """Wire the toolkit to its four collaborators, and to the host's approver if it has one.
+        """Wire the toolkit to its four collaborators, the host's approver if it has one, and the
+        tools it offers.
 
         Args:
             client: IBKR Client Portal client. Order writes stay gated inside it.
@@ -2711,12 +2719,26 @@ class ClaudeToolkit:
                 timeout imposed; nothing is stored, so the next call asks again. `actor` is the
                 caller's own label, not verified: do not treat `"host"` as authority. Without an
                 approver such a tool is refused (`review_no_approver`).
+            tools: Since 2.2.0. The names of the tools this toolkit offers; `None`, the default,
+                offers all 44. `.tools` then lists only those, and `execute()` refuses any other
+                (`not_offered`). An empty set offers none. A name that is not one of the 44 raises
+                `ConfigError` here, the MCP server's two local tools included.
         """
         self._client = client
         self._cache = cache
         self._store = store
         self._config = config
         self._approver = approver
+        if tools is None:
+            self._offered = _TOOL_NAMES
+            self._tools = PUBLIC_TOOL_DEFINITIONS
+        else:
+            offered = frozenset(tools)
+            unknown = offered - _TOOL_NAMES
+            if unknown:
+                raise ConfigError(f"tools= names no tool of this toolkit: {', '.join(sorted(map(str, unknown)))}")
+            self._offered = offered
+            self._tools = [t for t in PUBLIC_TOOL_DEFINITIONS if t["name"] in offered]
         self._firecrawl: Any = None
         self._web_docs: Any = None
         # Lazy singletons, unguarded by a lock — safe under mcp_server.py's
@@ -2754,16 +2776,18 @@ class ClaudeToolkit:
 
     @property
     def tools(self) -> list[dict[str, Any]]:
-        """The tool schemas to hand to Claude, in `TOOL_DEFINITIONS` order, without the
-        package-internal `capabilities` and `review` fields."""
-        return PUBLIC_TOOL_DEFINITIONS
+        """The offered tools' schemas to hand to Claude, in `TOOL_DEFINITIONS` order, without the
+        package-internal `capabilities` and `review` fields. Computed once, at construction: all
+        44 by default, or the `tools=` subset."""
+        return self._tools
 
     def execute(self, name: str, inputs: dict[str, Any], *, actor: str = "model") -> tuple[str, None]:
         """Execute a tool call by name. Returns (text_result, None).
 
         In order: the arguments are copied once, and everything after reads the copy; an `actor`
         other than `"model"` or `"host"` is refused (`refused_invalid_actor`, recorded as actor
-        `invalid`, never the value given); an unknown name is refused (`unknown_tool`); arguments
+        `invalid`, never the value given); an unknown name is refused (`unknown_tool`); a tool this
+        toolkit does not offer is refused (`not_offered`, since 2.2.0: `tools=`); arguments
         that fail the tool's input schema are refused with the MCP SDK's own text
         (`invalid_input`, since 2.2.0 — the same check the MCP server makes before it reaches this
         method); a tool whose definition requires review runs only if the host's approver returns
@@ -2836,6 +2860,9 @@ class ClaudeToolkit:
             if not handler:
                 audit.record("tool_call", actor=actor, tool=name, params=args, decision="unknown_tool")
                 return f"Unknown tool: {name}", None
+            if name not in self._offered:
+                audit.record("tool_call", actor=actor, tool=name, params=args, decision=_NOT_OFFERED)
+                return _NOT_OFFERED_TEXT.format(name=name), None
             refusal = _input_refusal(name, args)
             if refusal is not None:
                 audit.record("tool_call", actor=actor, tool=name, params=args, decision="invalid_input")

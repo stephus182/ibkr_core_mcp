@@ -39,6 +39,7 @@ import pytest
 from mcp.server import Server
 from mcp.types import CallToolRequest, CallToolRequestParams, CallToolResult, TextContent
 
+from ibkr_core_mcp.claude_tools import PUBLIC_TOOL_DEFINITIONS
 from ibkr_core_mcp.mcp_server import _ALL_TOOL_DEFS, _EXISTING_TOOL_NAMES, build_server
 
 from .structural import PACKAGE_DIR, callee_name, function_named, keyword_literal_lines, package_sources
@@ -99,9 +100,12 @@ def server():
 
     `_dispatch` is the single funnel every tool call passes through after validation, and it
     is patched in each test below, so nothing behind it runs and neither the toolkit nor the
-    store needs to be real.
+    store needs to be real. The mock offers every tool, as `main()`'s toolkit does: since 2.2.0
+    the server lists the names in `toolkit.tools`, and a bare mock's would name none.
     """
-    return build_server(MagicMock(), MagicMock())
+    toolkit = MagicMock()
+    toolkit.tools = PUBLIC_TOOL_DEFINITIONS
+    return build_server(toolkit, MagicMock())
 
 
 @pytest.mark.parametrize("name, arguments", MALFORMED)

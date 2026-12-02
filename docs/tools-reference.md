@@ -1,8 +1,8 @@
 # ClaudeToolkit — Tools Reference
 
 **44 tools total** (40 core + 4 web) exposed by `ClaudeToolkit.tools` and
-`ClaudeToolkit.execute()`. `ClaudeToolkit.tools` always advertises all 44 regardless of
-environment — the 4 web tools (`firecrawl_search`, `search_site`, `crawl_site`, `fetch_page`)
+`ClaudeToolkit.execute()`. By default `ClaudeToolkit.tools` advertises all 44 regardless of
+environment (a host can offer fewer with `tools=`, below) — the 4 web tools (`firecrawl_search`, `search_site`, `crawl_site`, `fetch_page`)
 are not conditionally omitted from the schema. Their requirements are instead checked at call
 time, inside `execute()`: `firecrawl_search` without `FIRECRAWL_API_KEY`, or any of the three
 browser tools without the `[scraper]` extra installed, returns an error string rather than the
@@ -31,7 +31,14 @@ and for the approver: `"model"`, the default, or `"host"` for a call the host ma
 Anything else is refused. The package does not verify it: an approver must not treat `"host"` as
 authority.
 
-**What each family needs before it can work.** All 44 are always advertised; a missing
+**`tools=` (2.2.0).** `ClaudeToolkit(…, tools={"get_positions", "get_trades"})` offers only those
+tools. `toolkit.tools` lists them, in the usual order, and `execute()` refuses any other known tool
+(`not_offered`) before its schema, its review or its handler. `None`, the default, offers all 44;
+an empty set offers none; a name that is not one of the 44 raises `ConfigError` at construction.
+`build_server(toolkit, …)` lists only the offered tools beside its own two. Every host offers all 44
+today, by the operator's decision of 2026-12-01, and the MCP server's `main()` passes nothing.
+
+**What each family needs before it can work.** By default all 44 are advertised; a missing
 prerequisite surfaces as an error string from `execute()`, not as an absent tool — so this is
 the map for reading one of those errors.
 
