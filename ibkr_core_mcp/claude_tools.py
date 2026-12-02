@@ -606,8 +606,9 @@ READ_LIKE_CAPABILITIES: frozenset[str] = frozenset({"READ_ONLY", "COMPUTE", "LOC
 # nor `maxLength`, so these tools are sent to the Messages API non-strict.
 _STRING_KINDS: dict[str, dict[str, Any]] = {
     # A ticker or contract symbol that IBKR, or the trade store, looks up; nothing in the package
-    # checks it. The space: share classes, and the Flex statement's symbols of options.
-    "symbol": {"type": "string", "pattern": r"^[A-Za-z0-9.\-][A-Za-z0-9. \-]{0,31}(?![\s\S])", "maxLength": 32},
+    # checks it. The space: share classes, and the Flex statement's symbols of options. Blank:
+    # `get_trades` reads it as no filter; every other handler receives it as before 2.2.0.
+    "symbol": {"type": "string", "pattern": r"^(?:[A-Za-z0-9.\-][A-Za-z0-9. \-]{0,31})?(?![\s\S])", "maxLength": 32},
     # A symbol that becomes a cache key: `cache._SAFE_SYMBOL_RE`'s characters and length, either case.
     "cache_symbol": {"type": "string", "pattern": r"^[A-Za-z0-9.\-]{1,20}(?![\s\S])", "maxLength": 20},
     # A bar size, a period or a cache key: one envelope over four grammars that stay in their

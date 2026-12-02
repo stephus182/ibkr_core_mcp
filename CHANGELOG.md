@@ -1390,6 +1390,10 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     model nothing to retry with. The quoted value still passes the redaction; the pattern, the
     package's own text, no longer does, so the text is again the MCP SDK's. Held by two new tests
     in `tests/security/test_tool_schema_strictness.py`.
+  - **A blank `symbol` is accepted again.** `get_trades` reads a blank symbol as no filter, on
+    both its sources, and the agreed rule is that a kind takes blank where a handler reads it as
+    absent; the `symbol` kind refused it. It now takes blank, as `date`, `exchange` and four
+    other kinds do; every other handler receives it as before 2.2.0.
 - **The 2026-12-01 corrections below, corrected after their own independent review
   (2026-12-01). The wording of the two "not signed in" messages is the one installed change;
   the rest is documents, docstrings and comments.**

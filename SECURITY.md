@@ -605,7 +605,7 @@ carries one of three things:
 
 | Kind | Takes | `maxLength` | Fields |
 |---|---|---|---|
-| `symbol` | a ticker or contract symbol that IBKR or the trade store looks up; a space inside (share classes, the Flex statement's option symbols) | 32 | 12 |
+| `symbol` | a ticker or contract symbol that IBKR or the trade store looks up; a space inside (share classes, the Flex statement's option symbols); or blank, which `get_trades` reads as no filter | 32 | 12 |
 | `cache_symbol` | a symbol that becomes a cache key: `cache._SAFE_SYMBOL_RE`'s characters, either case | 20 | 6 |
 | `short_code` | a bar size, a period or a cache key, or blank | 10 | 15 |
 | `date` | `YYYY-MM-DD`, or blank where blank means absent | 10 | 9 |

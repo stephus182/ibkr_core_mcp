@@ -570,7 +570,9 @@ def _case_variants(values: list[str]) -> list[str]:
 #: `localhost`, an IP literal, `/etc/passwd`). Kinds whose handlers take any case get every
 #: case variant.
 _DOCUMENTED: dict[str, list[str]] = {
-    "symbol": _case_variants(["AAPL", "CL", "SPY", "ES", "IGV", "EUR.USD", "ESU6", "XYZ99"]),
+    # Blank: `get_trades` reads it as no filter, on both its sources (the review of 2026-12-02,
+    # finding 2: the kind refused it, against the decision that blank passes where it means absent).
+    "symbol": [*_case_variants(["AAPL", "CL", "SPY", "ES", "IGV", "EUR.USD", "ESU6", "XYZ99"]), ""],
     "cache_symbol": _case_variants(["AAPL", "ES", "ESZ6", "ESU6", "EUR.USD"]),
     "short_code": [
         *_case_variants(["1D", "7D", "MTD", "1M", "YTD", "1Y", "6M", "2Y", "30m", "5min", "ytd", "1S", "weird"]),
