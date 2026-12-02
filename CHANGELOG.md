@@ -1370,6 +1370,17 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   and its busiest second 4 (471 rows, pre-production), and the operator's word of 2026-12-01. No
   change in normal use. Tests: 10 new in `tests/security/test_tool_call_limit.py`, and one in
   `tests/security/test_documented_controls.py` that SECURITY.md's figure equals the constant.
+- **Three audit documents read again against the 2.2.0 tool-layer change (2026-12-02; documents
+  only; nothing installed changes).** Dated addenda; the text above each is left as written.
+  `docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`: gap 4 closed, both halves on
+  both paths; gap 5's mechanism built and its offering unchanged by decision; gap 8's first half
+  closed, the page cap open; gap 25 closed for `delete_cache`, with the alert writes and
+  `sync_flex_trades` low-risk by decision, for the reasons given.
+  `docs/audits/owasp-mcp-guide-applicability-2026-09-14.md`, four rows: § 4's human-in-the-loop
+  answer had been YES for orders while the guide's first example is "deleting data"; § 3's input
+  schemas, now checked on both paths; § 3's resource limits, now with the tool-call limit; § 2's
+  minimal fields, `review` stripped as `capabilities` is.
+  `docs/audits/mcp-security-checklist-2026-11-09.md`: items 6.1, 6.2 and 6.3.
 - **The 2026-12-01 corrections below, corrected after their own independent review
   (2026-12-01). The wording of the two "not signed in" messages is the one installed change;
   the rest is documents, docstrings and comments.**

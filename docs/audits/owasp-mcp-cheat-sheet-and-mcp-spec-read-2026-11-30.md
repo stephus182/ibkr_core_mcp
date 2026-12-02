@@ -457,3 +457,78 @@ and with a client file present the sync opened a browser).
 
 Gaps 14 and 18 stay closed. Still as § D lists them: the other twenty-two gaps, and the
 `pattern` half of gap 4.
+
+## Addendum, 2026-12-02: gaps 4, 5, 8 and 25, after the tool-layer change of 2.2.0
+
+Everything above is left as written, the addenda included. This records five commits of
+2026-12-02, `d6ae379` to `d40f29c`, made on the operator's decisions of 2026-12-01.
+
+**Gap 4 is closed, both halves, on both paths.** The first half, `additionalProperties` false on
+every schema, held on the MCP transport since 2026-11-30. Since `d6ae379` it holds on the
+Anthropic-API path too, where a host such as ClaudIA calls `ClaudeToolkit.execute`: every call is
+validated against the tool's input schema before its handler runs, with a validator built as the
+MCP SDK builds one, and a call that fails is refused with the SDK's own text and recorded
+`invalid_input` (`tests/security/test_tool_input_validation.py`). The operator: "A jsonschema
+required  seems like a more robust option, simpler". The second half, since `ddd88b0`: each of the
+93 string fields of the 46 tools carries an `enum` (12); or one of fifteen kinds defined once, each
+a `pattern` with an end anchor and a `maxLength` (74); or a `maxLength` alone (7: two search
+queries, two alert names, two strategy names, and the strategy's code, capped where the sandbox
+caps it). `tests/security/test_tool_schema_strictness.py` lists the seven with their reasons and
+refuses a string field that has none of the three. Both paths check the same schemas, so both
+refuse the same values.
+
+The bullet of practice 2 that § A answers **NO**, and the first addendum **PARTIAL**, would now be
+answered **YES**, the seven free-text fields capped by length alone, since no format exists for a
+search query or a name. The kinds were checked against the values the suite already used, the
+handlers' own checks and the live capture (`tests/fixtures/ibkr_live_shapes.json`). A read-only
+check of each kind against the live gateway is built and is the operator's to run; until it has
+run, no kind has been seen on a live request.
+
+**Gap 5: the mechanism exists; the offering is accepted by decision.** Since `cec5005` a host can
+offer a subset: `ClaudeToolkit(…, tools=…)` names the tools offered, `tools` lists only those, the
+MCP server lists only those and its own two, and a tool not offered never runs: it is refused
+before its schema and before review, and recorded `not_offered`
+(`tests/security/test_tool_subset.py`). What is offered has not changed, by the operator's
+decision: "piece 3 is only the mechanism, and ClaudIA keeps offering the web tools as today, no
+extra approval". The MCP server still offers all 46. So the bullet of practice 3 that § A answers
+**NO** is unchanged, and what § D says gap 5 could lead to stands, accepted: a host can now keep
+the web tools apart from the brokerage tools, and none does. As § A notes, keeping them in two
+servers would not alone close it for a host that offers both in one conversation.
+
+**Gap 8: the first half is closed; the page cap stays open.** Since `d40f29c` a toolkit admits 60
+tool calls a minute, the MCP server's two local tools counted in the same budget. A call over the
+limit runs nothing, is refused at once with a sentence that says to wait, and is recorded
+`rate_limited` (`tests/security/test_tool_call_limit.py`). `SECURITY.md` § Rate Limiting and Retry
+Safety states the figure once, and a test holds it equal to `rate_limiter.TOOL_CALL_LIMIT`. Why
+60: the busiest minute in ClaudIA's record was 10 core calls (471 calls, before production), and
+the operator: "agree to 60 per minute which seems enough for now, and can revisit in the future".
+
+The line of § B that answers **NO** to "Rate limit tool invocations" would now be answered
+**YES**, by test with a fake clock; it was not run against a client. The limit counts calls, not
+what one call costs: a crawl may still fetch up to 100 pages. The bullet of practice 6 stays
+**PARTIAL**: a page's text still has no cap. That is gap 8's second half, the measured decision of
+2026-09-14 (the checklist of 2026-11-09, item 6.3), and it is left open.
+
+**Gap 25: `delete_cache` is behind the approver; the alert writes and `sync_flex_trades` are
+accepted by decision.** Since `c45cb18` every tool definition states whether it requires review,
+and only `delete_cache` does. It runs only when the host's approver, shown the tool's name, a copy
+of its full arguments and the caller, returns exactly `True` for that call. The handler then runs
+with the arguments that were validated, not with what the approver was shown, and nothing is
+kept, so the next call asks again. With no approver the call is refused (`review_no_approver`).
+The MCP server builds its toolkit with none, so over MCP `delete_cache` is listed and refused; a
+host that passes none, ClaudIA today, has it refused too (`tests/security/test_tool_review.py`;
+invariant 14). The others are low-risk by the operator's decision of 2026-12-01 ("alert and flex
+sync are excluded"), each for its reason, recorded in `SECURITY.md` § Capability declarations:
+- the four alert writes: "a price notification is not an execution path" (`CLAUDE.md`),
+  reaffirmed by the operator that day;
+- `sync_flex_trades`: it takes no destination argument; the configuration sets the folder it
+  uploads to, so a call cannot choose where the trade database goes.
+
+The two bullets of practice 4 that § A answers **PARTIAL** stay **PARTIAL**. For `delete_cache`
+there is now an approval bound to the call and its arguments, and never reused. For the alert
+writes, `sync_flex_trades` and the fetch tools there is still no control of the package's own, by
+decision. The approver is the host's code: whether a person sees the call is the host's to decide,
+which is why it is not a gate like the two of the order writes.
+
+Still as § D lists them, with the addenda above: the other nineteen gaps. Open from this change:
+the page cap of gap 8.

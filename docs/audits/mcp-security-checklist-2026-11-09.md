@@ -195,6 +195,18 @@ nobody. Three answers are unchanged and gain a line; one is narrowed:
 | 8.1 Every action logged | YES since the same day's follow-up, unchanged | The record holds every tool call and every order or session write this package made, which is what the item asks. It does not hold every request the package sends, and a request another program sends to the gateway is in no record the package reads. The gateway keeps a log of its own, of which the package reads the lines of a login; nothing compares the two |
 | 8.3 Real-time alerting on anomalies | NO, unchanged | An order or session write at the gateway that this package did not make is the anomaly this deployment would most want surfaced, and nothing surfaces it. The answer already says nothing alerts; this names what an alert would be for |
 
+## Follow-up 2026-12-02 — three items, read against the tool-layer change of 2.2.0
+
+An addition; the tables above are left as written. Five commits of 2026-12-02, `d6ae379` to
+`d40f29c`, change the evidence of three items of § 6. Two answers are unchanged and gain a line;
+one stays PARTIAL with half of its gap closed:
+
+| Item | Answer | Added |
+|---|---|---|
+| 6.1 Inputs validated against tool-parameter injection | YES, unchanged | "MCP arguments against `inputSchema` (11)" now holds on both paths: `ClaudeToolkit.execute` validates every call before its handler runs, so a host that calls it directly, ClaudIA, meets the same check as an MCP client. Every schema is closed, and each of the 93 string fields carries an `enum`, a format (a `pattern` and a `maxLength`) or, for seven free-text fields, a length cap with its reason (`test_tool_input_validation.py`, `test_tool_schema_strictness.py`) |
+| 6.2 Critical actions behind non-bypassable human-in-the-loop confirmation | As narrowed on 2026-11-30, unchanged | `delete_cache`, which deletes a dataset from the operator's Drive, now runs only when the host's approver, shown the tool and a copy of its full arguments, returns exactly `True` for that call; with no approver, the MCP server's case, it is refused (invariant 14, `test_tool_review.py`). That approval is the host's code, not the out-of-band gates of the order writes. The note on alerts stands, and `sync_flex_trades` joins it: both run without review, by the operator's decision of 2026-12-01 |
+| 6.3 Resource limits: rate, payload size | PARTIAL, unchanged | The rate half is closed: 60 tool calls a minute per toolkit, the MCP server's two local tools in the same budget, refused at once and recorded `rate_limited` (invariant 16, `test_tool_call_limit.py`). The payload half stays open: a page's text has no cap (the decision of 2026-09-14) |
+
 ## Appendix (added 2026-11-11) — the checklist as shared, in full
 
 An addition, on the operator's word of 2026-11-11: the checklist's text may live in this
