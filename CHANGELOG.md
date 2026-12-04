@@ -70,6 +70,22 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   known vulnerability in one of those jars stays until IBKR publishes a new gateway. Measured by
   listing and reading the two zips, never by running them. The paragraph "A rebuild is not
   automatic" now points at the new section.
+- **`docs/flex-query-reference.md` says what a pull leaves on Drive, and what it costs in
+  storage (2026-12-04; documentation only, nothing installed changes).** New § "What a pull leaves
+  on Drive". It covers:
+  - the two writes: a new statement file every pull, kept; `store.db` replaced in place when
+    the trades changed;
+  - what "changed" reads (trades only, so a pull with no new trade leaves Drive's copy as it
+    was);
+  - Google's rules for the versions a replacement leaves: not pinned, since the upload sets no
+    `keepRevisionForever` and its default is `false`; purgeable after about 30 days; and only
+    the current and the "Keep forever" versions named in `quotaBytesUsed`;
+  - the 120.6 MB seen on 2026-12-03 for two versions, and the arithmetic: at most about 1.2 GiB
+    of `store.db` versions in 30 days, against a Google account's 15 GB.
+
+  Read with Firecrawl against two made-up control pages, both "not found". The section's earlier
+  paragraph left out the backup 2.2.0 added and now names it. Asked for by the consumer's
+  feedback of 2026-12-03, § 3(a).
 - **`scripts/check_env_drift.py` — is this environment what a fresh install would give?
   (2026-11-12, development tooling; nothing in the installed package changes.)**
   - **Why:** the base dependencies float on purpose and CI resolves them fresh, while a `.venv`
