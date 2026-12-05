@@ -27,8 +27,8 @@ Claude Desktop config (`~/Library/Application Support/Claude/claude_desktop_conf
         "IBKR_GATEWAY_URL": "https://localhost:5055/v1/api",
         "GOOGLE_DRIVE_FOLDER_ID": "...",
         "IBKR_SQLITE_PATH": "~/.ibkr_core/store.db",
-        "GDRIVE_TOKEN_FILE": "~/.ibkr_core/token_ibkr_core_mcp.json",
-        "GDRIVE_CREDENTIALS_FILE": "~/.ibkr_core/credentials_ibkr_core_mcp.json"
+        "GDRIVE_TOKEN_FILE": "~/.ibkr_core/token_core_dedicated.json",
+        "GDRIVE_CREDENTIALS_FILE": "~/.ibkr_core/credentials_core_dedicated.json"
       }
     }
   }
@@ -42,10 +42,39 @@ shares the limit without sharing the pacer, and breaking it earns HTTP 429 plus 
 penalty box on the IP for every endpoint — all 46 tools included. Details and the practical rule:
 [`gateway-auth-reference.md`](gateway-auth-reference.md) § Rate limits.
 
+### What the server writes where (2026-11-30)
+
+- **While the stdio transport runs, standard output carries protocol messages only.**
+  Anything else written to standard output then, by this package, a library it loads or a
+  child process, is sent to standard error instead. Not covered: start-up before the
+  transport and shutdown after it (by reading, nothing of this package prints there);
+  output a library had buffered before the transport started; a write to `sys.__stdout__`
+  during the transport, which reaches the client when the process ends; and a server started
+  with standard error closed, where nothing is redirected (those three measured).
+- **Standard error carries the package's warnings and errors**, one line each
+  (`time LEVEL logger: message`), scrubbed of secrets and of the home directory, with no
+  traceback. (One exception: a record whose own formatting fails is reported raw by Python's
+  logging, on several lines; no such call is known in the package.) A fired price alert is
+  one of these lines. Informational records are not
+  written. What becomes of a server's standard error is the client's choice: by the
+  specification it "**MAY** capture, forward, or ignore" it.
+- **Google Drive must be signed in beforehand.** A tool that reads the Drive cache and finds
+  no usable token answers `Google Drive is not signed in on this machine` and names the
+  command to run in a terminal: `python -m ibkr_core_mcp.gdrive_auth`. Run it with the same
+  `GDRIVE_TOKEN_FILE` and `GDRIVE_CREDENTIALS_FILE` the server has. The command takes each
+  from its own environment first, then from the `.env` that `--env-file <path>` names (or the
+  one it finds by search), then the defaults; a server configured in a client's `env` block,
+  as above, needs the two exported in that terminal or written to a `.env` given with
+  `--env-file`. Otherwise it signs in to another token file. `crawl_site` and the Flex sync's
+  backup line carry the same error's text; `firecrawl_search` notes only that its Drive
+  snapshot failed. The server never opens a browser for it. Python prints a `RuntimeWarning`
+  (`'ibkr_core_mcp.gdrive_auth' found in sys.modules …`) before the command starts: the
+  package imports that module before running it as the command, and the warning is harmless.
+
 ## HTTP/SSE — dashboard and chatbots
 
 ```bash
-# No live push (ibkr://pnl/live resource stays empty; all 46 tools remain fully callable)
+# No live push (ibkr://pnl/live resource stays empty; the 46 tools are unaffected)
 python -m ibkr_core_mcp.mcp_server --transport sse --port 5174
 
 # With WebSocket live quotes and price alerts
@@ -61,13 +90,16 @@ All 44 `ClaudeToolkit` tools plus:
 - `add_price_alert` — register a threshold alert (persisted to SQLite)
 - `get_price_alerts` — list active or all alerts
 
+`delete_cache` is listed and refused: since 2.2.0 it runs only on the approval of a host's
+approver, and this server has none (`SECURITY.md` § Capability declarations).
+
 ## Resources
 
 | URI | Content |
 |---|---|
 | `ibkr://accounts` | All IBKR accounts |
 | `ibkr://positions/current` | Current positions for primary account |
-| `ibkr://trades/recent` | Last 100 trades from SQLite |
+| `ibkr://trades/recent` | The 100 newest statement executions (Flex, T+1), in the legacy key set plus `trade_date` |
 | `ibkr://pnl/live` | Latest account P&L snapshot (WebSocket `spl` topic, `--stream` only) |
 
 ### How `--stream` drives alerts
@@ -157,8 +189,8 @@ bearer token:
 
 ```bash
 python -m ibkr_core_mcp.mcp_server --transport sse --port 5174
-# ibkr-core-mcp: SSE bearer token for this launch written to
-#   /Users/<you>/.ibkr_core/mcp_sse_token — clients must send 'Authorization: Bearer <token>'.
+# ibkr-core-mcp: SSE token for this launch written to ~/.ibkr_core/mcp_sse_token — clients
+#   send it in the Authorization header, scheme Bearer. It is replaced on every launch.
 ```
 
 The token is a fresh `secrets.token_urlsafe(32)` per launch, written 0600 and never printed.
@@ -196,12 +228,16 @@ flowchart TB
     O -->|"yes"| V
 
     V{"Arguments valid against<br/>the tool's inputSchema?"}
-    V -->|"no"| EV["Rejected by the SDK.<br/>The handler never runs"]
-    V -->|"yes"| HAN["_dispatch → the handler"]
+    V -->|"no"| EV["Rejected by the SDK"]
+    V -->|"yes"| L{"Under the<br/>tool-call limit?"}
+    L -->|"no"| EL["Refused: over the limit"]
+    L -->|"yes"| R{"Requires review?"}
+    R -->|"yes: delete_cache"| ER["Refused: this server<br/>has no approver"]
+    R -->|"no"| HAN["The handler"]
 
     class HAN,STDIO pass
-    class E401,E421,E403,EV stop
-    class T,H,O,V guard
+    class E401,E421,E403,EV,EL,ER stop
+    class T,H,O,V,L,R guard
 ```
 
 The order is deliberate: the token is checked **before** `Host` and `Origin`, so an

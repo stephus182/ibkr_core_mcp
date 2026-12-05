@@ -172,13 +172,17 @@ def test_read_only_tools_declare_no_mutating_capability():
 
 
 def test_the_schemas_handed_to_the_model_carry_no_capabilities_key(mock_config):
-    """The Anthropic API rejects unknown keys on a tool; `tools` must strip the field."""
+    """The Anthropic API rejects unknown keys on a tool; `tools` must strip the field.
+
+    Since 2.2.0 it strips `review` too, the package's other metadata key (`test_tool_review.py`);
+    the model is shown the minimal fields (matrix § 2)."""
     from unittest.mock import MagicMock
 
     from ibkr_core_mcp.claude_tools import ClaudeToolkit
 
     toolkit = ClaudeToolkit(MagicMock(), MagicMock(), MagicMock(), mock_config)
     assert all("capabilities" not in t for t in toolkit.tools)
+    assert all("review" not in t for t in toolkit.tools)
     assert [t["name"] for t in toolkit.tools] == [t["name"] for t in TOOL_DEFINITIONS]
 
 

@@ -16,7 +16,10 @@ import json
 import logging
 import os
 import secrets
-from typing import TYPE_CHECKING, Any
+import sys
+from collections.abc import Iterator
+from io import TextIOWrapper
+from typing import TYPE_CHECKING, Any, TextIO
 
 from mcp.server import NotificationOptions, Server
 from mcp.server.lowlevel.helper_types import ReadResourceContents
@@ -24,20 +27,36 @@ from mcp.server.models import InitializationOptions
 from mcp.types import Resource, TextContent, Tool, ToolAnnotations
 from pydantic import AnyUrl
 
-from ibkr_core_mcp import __version__
-from ibkr_core_mcp.claude_tools import READ_LIKE_CAPABILITIES, TOOL_DEFINITIONS, ClaudeToolkit, _safe_error
+from ibkr_core_mcp import __version__, audit
+from ibkr_core_mcp.claude_tools import (
+    _RATE_LIMITED,
+    _RATE_LIMITED_TEXT,
+    _REVIEW_NO_APPROVER,
+    _REVIEW_REFUSALS,
+    _STRING_KINDS,
+    READ_LIKE_CAPABILITIES,
+    TOOL_DEFINITIONS,
+    ClaudeToolkit,
+    _requires_review,
+    _safe_error,
+)
+from ibkr_core_mcp.flex_dataset import FlexDataset, FlexExecution
 from ibkr_core_mcp.models import json_default
-from ibkr_core_mcp.redaction import collapse_home, redact_error
+from ibkr_core_mcp.redaction import collapse_home, redact_error, redact_text
 
 if TYPE_CHECKING:
     from ibkr_core_mcp.config import Config
     from ibkr_core_mcp.store import SQLiteStore
 
-logger = logging.getLogger(__name__)
+# Named, not `__name__`: the server is started as `python -m ibkr_core_mcp.mcp_server`, where
+# `__name__` is `__main__`, a logger outside the package that `_send_package_logs_to_stderr`'s
+# handler never sees (tests/security/test_protocol_stream.py).
+logger = logging.getLogger("ibkr_core_mcp.mcp_server")
 
 _ADD_ALERT_DEF: dict[str, Any] = {
     "name": "add_price_alert",
     "capabilities": frozenset({"DATABASE"}),
+    "review": "not_required",
     "description": (
         "Create a price alert that fires when a symbol crosses a threshold. direction must be 'above' or 'below'."
     ),
@@ -45,28 +64,34 @@ _ADD_ALERT_DEF: dict[str, Any] = {
         "type": "object",
         "properties": {
             "conid": {"type": "integer", "description": "IBKR contract ID"},
-            "symbol": {"type": "string", "description": "Ticker symbol, e.g. 'AAPL'"},
+            "symbol": {**_STRING_KINDS["symbol"], "description": "Ticker symbol, e.g. 'AAPL'"},
             "threshold": {"type": "number", "description": "Price threshold"},
             "direction": {"type": "string", "enum": ["above", "below"]},
         },
         "required": ["conid", "symbol", "threshold", "direction"],
+        "additionalProperties": False,
     },
 }
 
 _GET_ALERTS_DEF: dict[str, Any] = {
     "name": "get_price_alerts",
     "capabilities": frozenset({"READ_ONLY"}),
+    "review": "not_required",
     "description": "List price alerts. active_only=true returns only untriggered alerts.",
     "input_schema": {
         "type": "object",
         "properties": {
             "active_only": {"type": "boolean", "default": True},
         },
+        "additionalProperties": False,
     },
 }
 
 _ALL_TOOL_DEFS: list[dict[str, Any]] = [*TOOL_DEFINITIONS, _ADD_ALERT_DEF, _GET_ALERTS_DEF]
 _EXISTING_TOOL_NAMES: frozenset[str] = frozenset(str(t["name"]) for t in TOOL_DEFINITIONS)
+#: The two server-local tools by name, the same dict objects, so `_dispatch` reads their `review`
+#: declaration at call time.
+_LOCAL_DEFS: dict[str, dict[str, Any]] = {str(d["name"]): d for d in (_ADD_ALERT_DEF, _GET_ALERTS_DEF)}
 
 _DESTRUCTIVE_CAPABILITIES = frozenset({"GOOGLE_DRIVE", "ACCOUNT_STATE"})
 _OPEN_WORLD_CAPABILITIES = frozenset({"NETWORK", "WEB_FETCH"})
@@ -87,38 +112,121 @@ def tool_annotations(capabilities: frozenset[str]) -> ToolAnnotations:
     )
 
 
+def _legacy_trade_row(e: FlexExecution) -> dict[str, Any]:
+    """One statement execution in the key set `ibkr://trades/recent` has always served.
+
+    Until 2.2.0 the resource listed rows of the legacy `trades` table. Its keys and their
+    conventions for a statement row are kept, so a client reading the resource sees no
+    change of shape: `execution_id` is IBKR's `tradeID` (what the legacy table keyed a
+    statement row by), `size` is signed as the statement signs it, `time` is the statement's
+    ISO `dateTime`, `commission` is a positive cost, `realized_pnl` is `fifoPnlRealized`.
+    What changes is the content: each execution appears once (the live-captured duplicates
+    are gone), and `asset_class` and `realized_pnl` are always filled — the legacy table held
+    neither for its rows imported before 2026-05-26. `trade_date` (IBKR's trade date) is new.
+    """
+    return {
+        "execution_id": str(e.trade_id) if e.trade_id is not None else e.execution_id,
+        "symbol": e.symbol,
+        "side": "BUY" if e.quantity > 0 else "SELL",
+        "size": e.quantity,
+        "price": e.price,
+        "time": e.time,
+        "commission": e.commission,
+        "account": e.account,
+        "asset_class": e.asset_class,
+        "realized_pnl": e.realised,
+        "trade_date": e.trade_date.isoformat() if e.trade_date else None,
+    }
+
+
+def _local_tool(name: str, args: dict[str, Any], store: SQLiteStore) -> str | None:
+    """The two server-local tools; None for a name that is neither."""
+    if name == "add_price_alert":
+        aid = store.add_alert(
+            int(args["conid"]),
+            str(args["symbol"]),
+            float(args["threshold"]),
+            str(args["direction"]),
+        )
+        sym = str(args["symbol"]).upper()
+        return f"Alert #{aid} created: {sym} {args['direction']} {args['threshold']}."
+    if name == "get_price_alerts":
+        alerts = store.get_alerts(active_only=bool(args.get("active_only", True)))
+        if not alerts:
+            return "No price alerts."
+        return "\n".join(
+            f"#{a['id']} {a['symbol']} {a['direction']} {a['threshold']} "
+            f"{'[triggered]' if a['triggered_at'] else '[active]'}"
+            for a in alerts
+        )
+    return None
+
+
 def _dispatch(name: str, args: dict[str, Any], toolkit: ClaudeToolkit, store: SQLiteStore) -> str:
-    """Route a tool call to the right handler. Never raises — always returns str."""
+    """Route a tool call to the right handler. Never raises — always returns str.
+
+    A toolkit tool records its own audit entry in `execute()`; the two server-local tools record
+    theirs here, the same way (`audit.py`; MCP security checklist 8.1).
+
+    The server has no approver (`main()` passes none), so a toolkit tool whose definition
+    requires review is refused by `execute()`, and a local one is refused here. Neither local
+    tool requires review today; the check makes their declaration fail closed too.
+
+    All 44 toolkit names are routed to `execute()`, listed or not; one the toolkit does not offer
+    is refused there (`not_offered`).
+
+    The tool-call limit is one budget: `execute()` counts a toolkit call, and a local call counts
+    through the same toolkit's counter here, first, as `execute()` counts first (`rate_limited`).
+    """
+    if name in _EXISTING_TOOL_NAMES:
+        text, _ = toolkit.execute(name, args)
+        return text
+    definition = _LOCAL_DEFS.get(name)
+    with audit.call():
+        if not toolkit._call_limit.try_acquire():
+            audit.record("tool_call", actor="model", tool=name, params=args, decision=_RATE_LIMITED)
+            return _RATE_LIMITED_TEXT
+        if definition is not None and _requires_review(definition):
+            audit.record("tool_call", actor="model", tool=name, params=args, decision=_REVIEW_NO_APPROVER)
+            return _REVIEW_REFUSALS[_REVIEW_NO_APPROVER].format(name=name)
+        try:
+            local = _local_tool(name, args, store)
+        except Exception as exc:
+            audit.record(
+                "tool_call", actor="model", tool=name, params=args, decision="error", outcome=type(exc).__name__
+            )
+            return _safe_error(name, exc)
+        if local is None:
+            audit.record("tool_call", actor="model", tool=name, params=args, decision="unknown_tool")
+            return f"Unknown tool: {name!r}"
+        audit.record(
+            "tool_call", actor="model", tool=name, params=args, decision="executed", summary=audit.summary_of(local)
+        )
+        return local
+
+
+def _client_label(server: Server) -> str:
+    """The MCP client's name and version from the initialize handshake, for the audit record;
+    `mcp` when the request carries none."""
     try:
-        if name in _EXISTING_TOOL_NAMES:
-            text, _ = toolkit.execute(name, args)
-            return text
-        if name == "add_price_alert":
-            aid = store.add_alert(
-                int(args["conid"]),
-                str(args["symbol"]),
-                float(args["threshold"]),
-                str(args["direction"]),
-            )
-            sym = str(args["symbol"]).upper()
-            return f"Alert #{aid} created: {sym} {args['direction']} {args['threshold']}."
-        if name == "get_price_alerts":
-            alerts = store.get_alerts(active_only=bool(args.get("active_only", True)))
-            if not alerts:
-                return "No price alerts."
-            return "\n".join(
-                f"#{a['id']} {a['symbol']} {a['direction']} {a['threshold']} "
-                f"{'[triggered]' if a['triggered_at'] else '[active]'}"
-                for a in alerts
-            )
-        return f"Unknown tool: {name!r}"
-    except Exception as exc:
-        return _safe_error(name, exc)
+        params = server.request_context.session.client_params
+    except Exception:  # outside a request, or a session that has not initialised
+        return "mcp"
+    info = getattr(params, "clientInfo", None)
+    return f"{info.name} {info.version}" if info is not None else "mcp"
 
 
 def build_server(toolkit: ClaudeToolkit, store: SQLiteStore) -> Server:
-    """Build and return a configured MCP Server instance."""
+    """Build and return a configured MCP Server instance.
+
+    It lists the tools the toolkit offers, by the names in `toolkit.tools` (all 44 unless the
+    toolkit was built with `tools=`), and its own two. `_dispatch` still routes all 44 names to
+    `execute()`, and the SDK does not validate a name it did not list, so a call to an unlisted
+    toolkit tool is refused by `execute()` (`not_offered`) before any handler (invariant 11).
+    """
     server = Server("ibkr-core-mcp")
+    offered = {str(t["name"]) for t in toolkit.tools}
+    listed = [t for t in _ALL_TOOL_DEFS if t["name"] in offered or t["name"] in _LOCAL_DEFS]
 
     @server.list_tools()
     async def handle_list_tools() -> list[Tool]:
@@ -129,7 +237,7 @@ def build_server(toolkit: ClaudeToolkit, store: SQLiteStore) -> Server:
                 inputSchema=t["input_schema"],
                 annotations=tool_annotations(frozenset(t["capabilities"])),
             )
-            for t in _ALL_TOOL_DEFS
+            for t in listed
         ]
 
     # `validate_input=True` is the SDK's default; it is written out so the property is this
@@ -138,7 +246,8 @@ def build_server(toolkit: ClaudeToolkit, store: SQLiteStore) -> Server:
     # tests/security/test_tool_input_validation.py).
     @server.call_tool(validate_input=True)
     async def handle_call_tool(name: str, arguments: dict[str, Any] | None) -> list[TextContent]:
-        text = _dispatch(name, arguments or {}, toolkit, store)
+        with audit.context(client=_client_label(server)):
+            text = _dispatch(name, arguments or {}, toolkit, store)
         return [TextContent(type="text", text=text)]
 
     @server.list_resources()
@@ -146,7 +255,11 @@ def build_server(toolkit: ClaudeToolkit, store: SQLiteStore) -> Server:
         return [
             Resource(uri=AnyUrl("ibkr://accounts"), name="IBKR Accounts", mimeType="application/json"),
             Resource(uri=AnyUrl("ibkr://positions/current"), name="Current Positions", mimeType="application/json"),
-            Resource(uri=AnyUrl("ibkr://trades/recent"), name="Recent Trades (SQLite)", mimeType="application/json"),
+            Resource(
+                uri=AnyUrl("ibkr://trades/recent"),
+                name="Recent Trades (Flex statements, T+1)",
+                mimeType="application/json",
+            ),
             Resource(
                 uri=AnyUrl("ibkr://pnl/live"), name="Live P&L (WebSocket, --stream only)", mimeType="application/json"
             ),
@@ -192,7 +305,13 @@ def build_server(toolkit: ClaudeToolkit, store: SQLiteStore) -> Server:
                         default=json_default,
                     )
             elif path == "ibkr://trades/recent":
-                text = json.dumps(store.get_trades()[:100], indent=2, default=json_default)
+                # The statement executions, newest first — the executions every other reader
+                # reports (register F20). It listed the legacy `trades` table until 2.2.0,
+                # where a fill captured live and later delivered by Flex appears twice. The
+                # key set and its conventions are unchanged (`_legacy_trade_row`).
+                with FlexDataset.open(toolkit._config.sqlite_path) as flex:
+                    recent = [_legacy_trade_row(e) for e in flex.executions()[:100]]
+                text = json.dumps(recent, indent=2, default=json_default)
             elif path == "ibkr://pnl/live":
                 # Only populated if the server was started with --stream; otherwise
                 # pnl_snapshots stays empty and this always returns {}.
@@ -208,10 +327,112 @@ def build_server(toolkit: ClaudeToolkit, store: SQLiteStore) -> Server:
     return server
 
 
+class _RedactedLine(logging.Formatter):
+    """One line per record, through the package's redaction, with no traceback.
+
+    Modules outside the model layer log an exception as it comes, and one asks for its
+    traceback; a `requests` exception carries the request's address, and the Flex token
+    travels in its query string. Whatever a record holds, what leaves on standard error is
+    one line: the message through `redact_text`, then the exception through `redact_error`.
+    One exception: a record whose own formatting fails (arguments that do not fit its format)
+    is reported by Python's logging as it always is, raw and on several lines. No such call
+    is known in the package.
+    """
+
+    def format(self, record: logging.LogRecord) -> str:
+        """`time LEVEL logger: message [Exception: text]`, scrubbed."""
+        line = redact_text(record.getMessage(), limit=None)
+        exc = record.exc_info[1] if record.exc_info else None
+        if exc is not None:
+            line = f"{line} [{redact_error(exc)}]"
+        return f"{self.formatTime(record)} {record.levelname} {record.name}: {line}"
+
+
+class _ToStandardError(logging.Handler):
+    """Writes each record to whatever `sys.stderr` is at that moment."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """Write one formatted line; like every logging handler, never raise."""
+        try:
+            sys.stderr.write(self.format(record) + "\n")
+            sys.stderr.flush()
+        except Exception:
+            self.handleError(record)
+
+
+def _send_package_logs_to_stderr() -> None:
+    """Put one handler on the package's logger: warnings and errors, to standard error.
+
+    The package, as a library should, attaches only a `NullHandler` to its logger, and until
+    2026-11-30 this server attached nothing else, so the package's records were discarded, a
+    failed write of the audit record among them (the `NullHandler` counts as a handler, so
+    Python's last-resort handler stayed silent). The server's own lines, a fired price alert
+    and the line that says where the HTTP transport's token was written among them, were not:
+    run as `python -m`, this module's logger was `__main__`, outside the package, and the
+    last-resort handler printed them unscrubbed. It is named for the package now (`logger`).
+
+    Warnings and errors only. The informational lines were never read for what they hold, so
+    this does not switch them on. Standard error is where the MCP specification lets a stdio
+    server log; standard output belongs to the protocol (`_stdout_reserved_for_the_protocol`).
+    Asking twice adds nothing.
+    """
+    package = logging.getLogger("ibkr_core_mcp")
+    if any(isinstance(handler, _ToStandardError) for handler in package.handlers):
+        return
+    handler = _ToStandardError(logging.WARNING)
+    handler.setFormatter(_RedactedLine())
+    package.addHandler(handler)
+
+
+@contextlib.contextmanager
+def _stdout_reserved_for_the_protocol() -> Iterator[TextIO]:
+    """Keep the real standard output for the transport; send every other write to standard error.
+
+    MCP specification, stdio transport: "The server **MUST NOT** write anything to its `stdout`
+    that is not a valid MCP message." This package can keep its own code from printing; it
+    cannot keep every library at every version from doing so, nor a child process that
+    inherits the descriptor. So for as long as the transport runs, file descriptor 1 and
+    `sys.stdout` both point where standard error points, and the transport writes through the
+    stream yielded here, a duplicate of the descriptor taken first.
+
+    Not covered (the independent review of 2026-11-30; the buffered output, the
+    `sys.__stdout__` write and the closed descriptor 2 measured on 2026-12-01): what is
+    written before the transport starts or after it ends, the server's start-up included (by
+    reading, nothing of this package prints there); output already buffered in `sys.stdout`
+    when this is entered, which the first flush sends to the real standard output; a write to
+    `sys.__stdout__`, or into a C library's own buffer, that is flushed after the descriptor is
+    given back; and a server started with descriptor 2 closed, where the duplicate takes
+    descriptor 2 and nothing is redirected.
+
+    Yields:
+        A UTF-8 text stream on the process's real standard output, for the transport alone.
+    """
+    sys.stdout.flush()
+    real = os.dup(1)
+    python_stdout = sys.stdout
+    protocol = TextIOWrapper(os.fdopen(real, "wb"), encoding="utf-8")
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
+    try:
+        yield protocol
+    finally:
+        protocol.flush()
+        sys.stderr.flush()
+        os.dup2(real, 1)
+        sys.stdout = python_stdout
+        protocol.close()
+
+
 async def _run_stdio(server: Server) -> None:
+    import anyio
     from mcp.server.stdio import stdio_server
 
-    async with stdio_server() as (read_stream, write_stream):
+    with _stdout_reserved_for_the_protocol() as protocol:
+        await _serve_stdio(server, stdio_server(stdout=anyio.wrap_file(protocol)))
+
+
+async def _serve_stdio(server: Server, transport: Any) -> None:
+    async with transport as (read_stream, write_stream):
         await server.run(
             read_stream,
             write_stream,
@@ -303,8 +524,10 @@ def _issue_sse_token(config: Config) -> str:
         fh.write(token + "\n")
     os.chmod(path, 0o600)
     logger.warning(
-        "ibkr-core-mcp: SSE bearer token for this launch written to %s — clients must send "
-        "'Authorization: Bearer <token>'. It is replaced on every launch.",
+        # Worded for the scrub every logged line passes (`redaction._SECRET_PATTERNS`): "bearer"
+        # before a word, and "Authorization:" before a value, are taken for a credential.
+        "ibkr-core-mcp: SSE token for this launch written to %s — clients send it in the "
+        "Authorization header, scheme Bearer. It is replaced on every launch.",
         collapse_home(str(path)),
     )
     return token
@@ -510,7 +733,14 @@ async def _stream_loop(toolkit: ClaudeToolkit, store: SQLiteStore) -> None:
                         item.last or 0,
                     )
             elif isinstance(item, TradeExecution):
-                store.upsert_trades([_parse_stream_execution(item)])
+                execution = _parse_stream_execution(item)
+                store.upsert_trades([execution])
+                # And into the Flex dataset as a placeholder, keyed by IBKR's exec id, so the
+                # activity report sees the fill and the T+1 statement lands on this row —
+                # what `get_trades(source='live')` has done since 2026-08-04. The stream's
+                # conid and security type ride along: the legacy row shape has no place for
+                # them, and a placeholder keyed by contract is what a later reader can use.
+                store.upsert_flex_trades_from_live([{**execution, "conid": item.conid, "secType": item.sec_type}])
             elif isinstance(item, PnLUpdate):
                 store.record_pnl_snapshot(
                     account=item.account,
@@ -536,10 +766,12 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=5174, help="Port for SSE transport")
     parser.add_argument("--stream", action="store_true", help="Enable WebSocket live streaming")
     args = parser.parse_args()
+    _send_package_logs_to_stderr()  # first: reading the configuration can already warn
 
     from ibkr_core_mcp import ClaudeToolkit, Config, GDriveCache, IBKRClient, SQLiteStore
 
     cfg = Config.from_env()
+    audit.configure(cfg.audit_log_path)  # the record's one configuration, by the process that owns it
     store = SQLiteStore(cfg)
     toolkit = ClaudeToolkit(IBKRClient(cfg), GDriveCache(cfg), store, cfg)
     server = build_server(toolkit, store)

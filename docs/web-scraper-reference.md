@@ -187,8 +187,9 @@ crawl4ai-setup                 # installs the Playwright browser
 configured" and never touch Drive. To exercise Drive caching while working on `ibkr_core_mcp` in
 isolation, a local `.env` in this repo is fine — it is gitignored. Only four vars are needed, and
 `GOOGLE_DRIVE_FOLDER_ID` is not among them: `FIRECRAWL_API_KEY`, `GDRIVE_WEB_DOCS_FOLDER_ID` (an
-existing `web_docs/` folder ID), `GDRIVE_TOKEN_FILE`, and `GDRIVE_CREDENTIALS_FILE` (reuse an
-already-authenticated token to skip interactive OAuth). Verify with:
+existing `web_docs/` folder ID), `GDRIVE_TOKEN_FILE`, and `GDRIVE_CREDENTIALS_FILE` (a token made
+by `python -m ibkr_core_mcp.gdrive_auth`, or one already made; since 2026-11-30 no Drive call
+signs in by itself, it raises `DriveSignInRequiredError` naming that command). Verify with:
 
 ```bash
 pytest tests/test_web_scraper_dev_cache_live.py -v -m integration
@@ -648,7 +649,9 @@ are AI-friendly:
 - **Append `.md` to any page URL** for clean markdown:
   `https://www.interactivebrokers.com/docs/web-api/<page>.md`
 - **`https://www.interactivebrokers.com/docs/web-api/llms.txt`** is the complete page index (469 unique .md URLs, measured 2026-08-07; **483 re-measured 2026-09-22** — the index grows, so re-count rather than quoting either figure)
-- There is an MCP server at `https://ibkrcampus.com/docs/web-api/_mcp/server`
+- There was an MCP server at `https://ibkrcampus.com/docs/web-api/_mcp/server` — unavailable on 2026-10-05 (that host
+  answered a Cloudflare error; the same path on `www.interactivebrokers.com` answers "MCP is disabled for this docs
+  site"). The two routes above are the ones to rely on
 
 Use `WebFetch` on those. No Firecrawl credits, no bot-block, no ladder.
 

@@ -386,7 +386,7 @@ def _make_cfg_with_drive(tmp_path):
 
 
 @patch("ibkr_core_mcp.gdrive_auth.Credentials")
-@patch("ibkr_core_mcp.web_scraper.build")
+@patch("ibkr_core_mcp.web_scraper.build_drive_service")
 def test_get_service_returns_drive_service(mock_build, mock_creds_cls, tmp_path):
     from ibkr_core_mcp.web_scraper import WebDocsStore
 
@@ -400,11 +400,11 @@ def test_get_service_returns_drive_service(mock_build, mock_creds_cls, tmp_path)
     store = WebDocsStore(cfg)
     svc = store._get_service()
     assert svc is mock_svc
-    mock_build.assert_called_once_with("drive", "v3", credentials=mock_creds)
+    mock_build.assert_called_once_with(mock_creds)
 
 
 @patch("ibkr_core_mcp.gdrive_auth.Credentials")
-@patch("ibkr_core_mcp.web_scraper.build")
+@patch("ibkr_core_mcp.web_scraper.build_drive_service")
 def test_get_service_cached(mock_build, mock_creds_cls, tmp_path):
     from ibkr_core_mcp.web_scraper import WebDocsStore
 
@@ -422,7 +422,7 @@ def test_get_service_cached(mock_build, mock_creds_cls, tmp_path):
 
 
 @patch("ibkr_core_mcp.gdrive_auth.Credentials")
-@patch("ibkr_core_mcp.web_scraper.build")
+@patch("ibkr_core_mcp.web_scraper.build_drive_service")
 def test_find_or_create_folder_finds_existing(mock_build, mock_creds_cls, tmp_path):
     from ibkr_core_mcp.web_scraper import WebDocsStore
 
@@ -442,7 +442,7 @@ def test_find_or_create_folder_finds_existing(mock_build, mock_creds_cls, tmp_pa
 
 
 @patch("ibkr_core_mcp.gdrive_auth.Credentials")
-@patch("ibkr_core_mcp.web_scraper.build")
+@patch("ibkr_core_mcp.web_scraper.build_drive_service")
 def test_find_or_create_folder_creates_when_missing(mock_build, mock_creds_cls, tmp_path):
     from ibkr_core_mcp.web_scraper import WebDocsStore
 
@@ -463,7 +463,7 @@ def test_find_or_create_folder_creates_when_missing(mock_build, mock_creds_cls, 
 
 
 @patch("ibkr_core_mcp.gdrive_auth.Credentials")
-@patch("ibkr_core_mcp.web_scraper.build")
+@patch("ibkr_core_mcp.web_scraper.build_drive_service")
 def test_get_web_docs_folder_uses_config_override(mock_build, mock_creds_cls, tmp_path):
     from ibkr_core_mcp.config import Config
     from ibkr_core_mcp.web_scraper import WebDocsStore
@@ -819,23 +819,26 @@ def test_save_search_markdown_content_includes_results(tmp_path):
 # ── WEB-03: the RefreshError fix that reached two of three call sites ──────────
 
 
-@patch("ibkr_core_mcp.web_scraper.build")
-def test_get_service_reauthenticates_when_the_refresh_token_is_revoked(mock_build, tmp_path):
-    """A revoked Google refresh token must send the operator back through the interactive
-    flow, not raise.
+def test_a_revoked_refresh_token_is_answered_with_the_sign_in_error_not_with_refresh_error(tmp_path):
+    """A revoked Google refresh token must not leave a Drive-backed web tool as `RefreshError`.
 
-    `gdrive_auth.load_or_refresh_credentials` catches `RefreshError` and returns None, so
-    the caller falls through to `InstalledAppFlow` — added in `b1a4efb` (2026-07-13) after a
-    live run hit it. That commit touched `gdrive_auth.py`, and `cache.GDriveCache` delegates
-    to it, so both recovered. **`web_scraper.WebDocsStore` kept its own copy of the OAuth
-    dance and was not in that commit**, so it called `creds.refresh(Request())` bare and
-    propagated the exception (WEB-03).
-
+    That was audit finding WEB-03 (2026-09-16): `gdrive_auth.load_or_refresh_credentials` had
+    caught `RefreshError` since `b1a4efb` (2026-07-13) and `cache.GDriveCache` delegated to it,
+    but **`web_scraper.WebDocsStore` kept its own copy of the OAuth dance and was not in that
+    commit**, so it called `creds.refresh(Request())` bare and propagated the exception.
     Confirmed against history, not assumed: `git log -S RefreshError -- ibkr_core_mcp/`
-    returns exactly `b1a4efb`, whose file list has no `web_scraper.py`.
+    returned exactly `b1a4efb`, whose file list has no `web_scraper.py`.
+
+    Until 2026-11-30 the answer in both classes was to run Google's interactive flow where the
+    call stood, and this test required it. That put a browser window, a local listener and a
+    line on standard output inside a model's tool call, so the answer is now
+    `DriveSignInRequiredError`, naming the command an operator runs to sign in.
+    `tests/security/test_drive_sign_in.py` holds that no flow is started, for both classes;
+    this test keeps what WEB-03 was about: the refusal is caught, not propagated.
     """
     from google.auth.exceptions import RefreshError
 
+    from ibkr_core_mcp.exceptions import DriveSignInRequiredError
     from ibkr_core_mcp.web_scraper import WebDocsStore
 
     cfg = _make_cfg_with_drive(tmp_path)
@@ -848,25 +851,16 @@ def test_get_service_reauthenticates_when_the_refresh_token_is_revoked(mock_buil
     expired.refresh_token = "revoked"
     expired.refresh.side_effect = RefreshError("Token has been expired or revoked.")
 
-    fresh = MagicMock()
-    fresh.valid = True
-    fresh.to_json.return_value = '{"token": "new"}'
-
-    mock_svc = MagicMock()
-    mock_build.return_value = mock_svc
-
     with (
         patch("ibkr_core_mcp.gdrive_auth.Credentials") as creds_cls,
-        patch("ibkr_core_mcp.web_scraper.InstalledAppFlow") as flow_cls,
+        patch("ibkr_core_mcp.web_scraper.build_drive_service") as mock_build,
+        pytest.raises(DriveSignInRequiredError, match=r"python -m ibkr_core_mcp\.gdrive_auth"),
     ):
         creds_cls.from_authorized_user_file.return_value = expired
-        flow_cls.from_client_secrets_file.return_value.run_local_server.return_value = fresh
+        WebDocsStore(cfg)._get_service()
 
-        svc = WebDocsStore(cfg)._get_service()
-
-    assert svc is mock_svc
-    flow_cls.from_client_secrets_file.assert_called_once(), "did not fall back to the interactive flow"
-    mock_build.assert_called_once_with("drive", "v3", credentials=fresh)
+    expired.refresh.assert_called_once()
+    mock_build.assert_not_called()
 
 
 def test_the_drive_token_file_is_written_0600_by_the_shared_helper(tmp_path):

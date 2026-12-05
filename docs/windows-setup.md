@@ -72,11 +72,16 @@ Create `.env` in your consuming project (same as macOS):
 IBKR_GATEWAY_URL=https://localhost:5055/v1/api
 GOOGLE_DRIVE_FOLDER_ID=1abc...xyz
 IBKR_SQLITE_PATH=~/.ibkr_core/store.db
-GDRIVE_TOKEN_FILE=~/.ibkr_core/token_ibkr_core_mcp.json
-GDRIVE_CREDENTIALS_FILE=~/.ibkr_core/credentials_ibkr_core_mcp.json
+GDRIVE_TOKEN_FILE=~/.ibkr_core/token_core_dedicated.json
+GDRIVE_CREDENTIALS_FILE=~/.ibkr_core/credentials_core_dedicated.json
 ```
 
 Python expands `~` correctly on Windows.
+
+Secrets (`IBKR_FLEX_TOKEN`, `FIRECRAWL_API_KEY`) can live in the Windows Credential Locker instead
+of the file: `python -m ibkr_core_mcp.secret_store set IBKR_FLEX_TOKEN` stores one (typed, never
+echoed), and `Config.from_env` reads the Locker before `.env` (`keyring`'s Windows backend, since
+2026-11-09). `python -m ibkr_core_mcp.secret_store list` shows where each is held, never a value.
 
 ---
 
@@ -94,6 +99,14 @@ GatewayManager().startup()   # builds the image on first run, starts the contain
 that is not this one. `GatewayManager` is the only supported way to run the gateway here.)
 
 Open `https://localhost:5055` in Chrome, log in with IBKR credentials + 2FA. The package reads the session cookie automatically once authenticated.
+
+`startup()` is the session owner's sequence (register F45, step 2): it polls the login to
+completion — no Enter prompt — and `python -m ibkr_core_mcp.gateway up --env-file .env` is the
+same sequence from a script. Two Windows notes: the suspend lock's liveness check uses
+`OpenProcess`, because `os.kill(pid, 0)` would terminate the lock's owner on Windows; and there
+is no `caffeinate`, so `python -m ibkr_core_mcp.gateway keepalive` runs without the sleep
+assertion (said once at DEBUG) — use `powercfg` or a scheduled task if the machine must stay
+awake for the gateway.
 
 ---
 
@@ -125,13 +138,13 @@ ClaudIA is designed to restore itself automatically on any machine. All persiste
 
 `claudia.db` (conversation history) is downloaded automatically at session start. `store.db` rebuilds from the Flex XML archives in `account_data/` via `sync_flex_archive`.
 
-**OAuth2 flow** is browser-based — works identically on Windows. On first use, a browser window opens for Google sign-in. The token is saved to `GDRIVE_TOKEN_FILE`.
+**OAuth2 sign-in** is browser-based. Run `python -m ibkr_core_mcp.gdrive_auth` once with the application's own `GDRIVE_TOKEN_FILE` and `GDRIVE_CREDENTIALS_FILE` (set in that terminal, or in a `.env` named with `--env-file <path>`): a browser window opens for Google sign-in and the token is saved to `GDRIVE_TOKEN_FILE`. In this package a Drive call without a usable token opens nothing: `GDriveCache` and `WebDocsStore` raise `DriveSignInRequiredError`, naming that command.
 
 ---
 
 ## Touch ID Gate (Blocker)
 
-`ibkr_core_mcp` requires **fingerprint authentication** before any order reaches IBKR (`place_order`, `modify_order`, `cancel_order`, `reply_order`, `place_bracket_and_confirm`). On macOS this uses Apple's `LocalAuthentication` framework.
+`ibkr_core_mcp` requires **fingerprint authentication** before any order reaches IBKR (`place_order`, `modify_order`, `cancel_order`, `reply_order`, `place_bracket_and_confirm`, `attach_order_and_confirm`). On macOS this uses Apple's `LocalAuthentication` framework.
 
 On Windows, `LocalAuthentication` is unavailable. Calling any order write method raises:
 

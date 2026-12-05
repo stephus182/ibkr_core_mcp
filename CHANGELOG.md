@@ -7,6 +7,2260 @@ Versioning follows [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+**Register F45, step 1 (2026-11-09) — the gateway session owner begins its move into this
+package, reads only.** Seven commits, each with the four gates green: door 6 in the test
+suite (no unit test starts `docker`, `open` or `caffeinate`), one loopback pin for every
+certificate-exempt call held by test, `gateway/preflight.py` (the readings and the verdict rule),
+`gateway/manager.read_login_events` (the gateway's own log, in-container, constants only),
+invariant 13 (the model layer never reaches the gateway package), the command line
+(`python -m ibkr_core_mcp.gateway preflight | diagnose`) and `startup()`'s gate, then the
+documents. The entries live in their sections below — *Added* (the module, the log read, the
+command line), *Changed* (`startup()`), *Security* (door 6, the pin, invariant 13). No session
+write entered the package in step 1; step 2 brings the owner (`gateway/session.py`), the reset
+guard inside `start()`, `up`, `reset`, `keepalive`, and the two deprecations. Design and review:
+the consumer's `docs/plans/2026-11-09-f45-*` (local).
+
+**Register F45, step 2 (2026-11-09) — the owner.** Seven more commits, each with the four gates
+green and every guard proven by mutation: `gateway/session.py` with its 56 moved tests (the
+lock private, a pid below 1 malformed, the liveness check platform-bound; `COMPETE: Final =
+False`); the restart guard inside `start()` (`RestartRefusedError`, `restart_refusal`); `startup()`
+through the owner, `up`, `reset`, `preflight --release`; the package's own keepalive (`KeepAwake`,
+`keepalive_loop`, `keepalive`); the deprecations on `IBKRClient.logout` / `reauthenticate`; an
+audit record for every session write; then the documents. The entries live in their sections
+below. The consumer's half — importing the owner, deleting its own copies — waits for the pin.
+
+### Added
+- **`ClaudeToolkit(…, approver=…)` and `ClaudeToolkit.execute(…, actor=…)` (2.2.0; gap 25 of
+  `docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`).** Both keyword-only, with
+  defaults. `approver(name, shown, actor)` decides each call of a tool whose definition requires
+  review, and the call runs only if it returns exactly `True`. `actor` is `"model"` (the default)
+  or `"host"`, the caller's own label for the audit record, which the package does not verify.
+  The approver's contract is in `docs/tools-reference.md` and `docs/consumers.md`; the review
+  itself is under *Security*.
+- **`ClaudeToolkit(…, tools=…)`: a host can offer a subset of the 44 tools (2.2.0; gap 5 of
+  `docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`).** `None`, the default,
+  offers all 44, as before; a set of names offers those, and `toolkit.tools` lists only them,
+  computed once. A name that is not one of the 44 raises `ConfigError` at construction.
+  `execute()` refuses a known tool it does not offer (`not_offered`, distinct from
+  `unknown_tool`) before its schema, its review and its handler, and `build_server` lists only the
+  toolkit's offered tools beside its own two (invariant 15; invariant 11 restated: with a subset,
+  a routed name the server does not list reaches no handler). The mechanism only: every tool
+  stays offered, by the operator's decision of 2026-12-01, and `main()` passes nothing, so nothing
+  changes for a host that does not pass `tools=`. Tests: 15 new in
+  `tests/security/test_tool_subset.py`; the `server` fixture of
+  `tests/security/test_tool_input_validation.py` gives its mock toolkit every tool, since the
+  server now lists what `toolkit.tools` names.
+- **`python -m ibkr_core_mcp.gdrive_auth`, the one way to sign in to Google Drive, and
+  `DriveSignInRequiredError` (2026-11-30).** The command runs Google's interactive flow with the
+  client file in `GDRIVE_CREDENTIALS_FILE` and writes the token to `GDRIVE_TOKEN_FILE` with mode
+  0600; it does nothing when that token is already usable (remove the file to sign in again, as
+  another account or for another scope) and exits 2 when the client file is missing.
+  `gdrive_auth` also gains `require_credentials`, `sign_in`, `DRIVE_SCOPES` (the scope, named
+  once for the command and both Drive classes) and `SIGN_IN_COMMAND`. The exception is exported
+  from the package. Why: the entry under *Security* below.
+- **`docs/gateway-auth-reference.md` says what IBKR ships in the gateway zip (2026-11-29;
+  documentation only, nothing installed changes).** New § "What IBKR ships in the gateway zip".
+  IBKR has published no gateway build since 24 April 2023: its download server's `Last-Modified`
+  for the standard zip, read 2026-11-29, with a made-up file name answering 404 as the control.
+  The beta download is the same build, 47 of its 48 entries identical by checksum. And the 27
+  third-party jars inside are older still: netty 4.1.15 and Vert.x 3.5.0 from 2017, Jackson 2.9.9
+  from 2019, SnakeYAML 1.17 from 2016. So a rebuild of the image fetches nothing newer, and a
+  known vulnerability in one of those jars stays until IBKR publishes a new gateway. Measured by
+  listing and reading the two zips, never by running them. The paragraph "A rebuild is not
+  automatic" now points at the new section.
+- **`docs/flex-query-reference.md` says what a pull leaves on Drive, and what it costs in
+  storage (2026-12-04; documentation only, nothing installed changes).** New § "What a pull leaves
+  on Drive". It covers:
+  - the two writes: a new statement file every pull, kept; `store.db` replaced in place when
+    the trades changed;
+  - what "changed" reads (trades only, so a pull with no new trade leaves Drive's copy as it
+    was);
+  - Google's rules for the versions a replacement leaves: not pinned, since the upload sets no
+    `keepRevisionForever` and its default is `false`; purgeable after about 30 days; and only
+    the current and the "Keep forever" versions named in `quotaBytesUsed`;
+  - the 120.6 MB seen on 2026-12-03 for two versions, and the arithmetic: at most about 1.2 GiB
+    of `store.db` versions in 30 days, against a Google account's 15 GB;
+  - the operator's look of 2026-12-04: the first version, uploaded through Drive's web page on
+    2026-12-01, is marked "Keep forever" (its menu offers Download and Delete only), so its
+    60.1 MiB stay until deleted. The package's own uploads leave no such mark.
+
+  Read with Firecrawl against two made-up control pages, both "not found". The section's earlier
+  paragraph left out the backup 2.2.0 added and now names it. Asked for by the consumer's
+  feedback of 2026-12-03, § 3(a).
+- **`scripts/check_env_drift.py` — is this environment what a fresh install would give?
+  (2026-11-12, development tooling; nothing in the installed package changes.)**
+  - **Why:** the base dependencies float on purpose and CI resolves them fresh, while a `.venv`
+    keeps what it had the day it was built, and nothing compared the two. On 2026-11-12 the
+    release worktree's venv differed from CI's install in 56 of 115 packages, the gate tools
+    among them, and the first CI run on the branch (run 43322834049) was red where this machine
+    was green.
+  - **What it does:** reads the dependencies and the named extras from `pyproject.toml`, asks pip
+    for a fresh resolve (`pip install --dry-run --ignore-installed --report`, nothing installed,
+    the project never built) and compares it with this environment. Exit 0 no drift, 1 drift
+    with the line that aligns it, 2 could not check — and 2 is never reported as "no drift".
+  - **What CI cannot do in its place:** see the macOS-only `pyobjc` packages behind both order
+    gates. A Linux runner never installs them; that evening they were at 12.2.2 against 13.0.
+  - **Tests:** ten, none touching the network; the report they read is three entries of a real
+    pip report, sliced to the fields the script reads. When to run it: `CLAUDE.md` § Dev Setup.
+  - Source: https://pip.pypa.io/en/stable/reference/installation-report/
+- **Every session write leaves an audit record (MCP security checklist 8.1; register F45, step 2 —
+  the `session_write` kind the audit entry below promised).** `gateway.session.release_session`
+  (`action: logout` — `released` / `not_released` / `error`), `attempt_soft_recovery`
+  (`action: ssodh_init`, `actor: owner` — `recovered` / `not_recovered` / `error`) and the
+  owner's `_recover` (`action: restart`, `params: {force}` — `restarted`, or `refused` with the
+  guard's code as `outcome`). A failed write records the exception's type, never its text. Held
+  in source by `test_gateway_boundary.py::test_every_session_write_records_an_audit_entry`.
+- **`python -m ibkr_core_mcp.gateway keepalive [--print-url] [--interval S]`, the package's own
+  host-side tickler (register F45, step 2, commit 11/13).** `gateway.session.keepalive_loop`:
+  `GET /tickle` every 55 s (IBKR's ~1 per minute), a line only on a state change (under launchd
+  the loop runs for months), and the suspend lock honoured — an active lock means `SUSPENDED`
+  and no request, since IBKR renews a session on any request and this is the one renewer a
+  login or a recovery cannot silence in-process. `gateway.manager.KeepAwake` holds a
+  `caffeinate -i` assertion on OK and releases it on WARN, so a 24/7 install does not keep the
+  Mac awake for a gateway that is not up; one child at a time, terminated and waited for, `PATH`
+  alone in its environment, a no-op said once at DEBUG where there is no `caffeinate`. The
+  command installs a SIGTERM handler that raises `SystemExit`, so `launchctl bootout` reaches the
+  `finally` that releases the assertion; every line is flushed. `--print-url` prints what it
+  would tickle and contacts nothing; the URL comes through the one loader (`--env-file`), so the
+  consumer's grep-and-sed reader of one `.env` line is replaced by python-dotenv's own grammar.
+  A URL that is not loopback exits 1 before any request. Behaviour identical to the consumer's
+  bash script, which it replaces, with its tests as Python.
+- **`python -m ibkr_core_mcp.gateway up | reset`, and `preflight --release` (register F45, step
+  2, commit 10/13).** `up [--wait-timeout S] [--allow-restart]` is the owner's whole sequence,
+  rendered — exit 0 LIVE, 1 DOWN, 3 for everything that blocks a login, so "opened the page and
+  it was never completed" cannot look like success; there is no `--no-wait`, because opening the
+  page suspends every tickler and a suspension has to be bounded by whoever declared it. `reset
+  [--force]` prints the verdict, asks the owner to clear the session by restarting the
+  container, prints the verdict again and, on FREE, says to log in now at the gateway's own
+  URL; the guard inside `start()` is what refuses a LIVE, REFUSED or VALIDATING session, and the
+  command only prints its reason and exits 1. `preflight --release` posts `/logout` first — the
+  one opt-in logout in the package, never without the flag, and possibly ending an IBKR Mobile
+  session too (its scope is undocumented) — then re-reads. The command line constructs a
+  `GatewayManager` and hands it to the owner; it drives none (`test_gateway_boundary.py`). The
+  consumer's three launcher tests moved with the module names changed.
+- **`ibkr_core_mcp.gateway.session` — the gateway session's one owner (register F45, step 2,
+  commit 8/13).** Moved from the consumer with its 56 tests as the specification:
+  `SessionPhase` (nine states), `SessionState`, `classify` / `observe` / `declare` /
+  `describe`, `GatewaySession` (the holder, `read_now`, `establish`, `recover`, the 60 s poll
+  with the one soft-recovery write), `SuspendLock`, `release_session`, `attempt_soft_recovery`,
+  `get_session()`; `confirm_session` is `preflight`'s. Exported from `ibkr_core_mcp.gateway`.
+  What changed in the move: the owner reads the gateway's own log itself (`_establish`'s
+  `read_login` defaults to `manager.read_login_events`); the lock is written 0600 in a 0700
+  directory and a lock naming a pid below 1 is malformed, never active, with the liveness check
+  platform-bound (`os.kill(pid, 0)` on POSIX; `OpenProcess` on Windows, where `os.kill` would
+  terminate the lock's owner) — condition E; `compete` is `COMPETE: Final = False`, spelled
+  once and held in source — condition F; `release_session` and `attempt_soft_recovery` pin
+  their URL before sending (C) and every exception rendered passes `redact_error` (G),
+  including the lock's release warning. The two session writes are allowed in this module and
+  `client.py`'s two deprecated methods only (`test_gateway_boundary.py`); the login page is
+  opened from `manager.py` and this module only.
+- **`ibkr_core_mcp.secret_store` — secrets at rest in the OS keychain, read before the `.env`
+  file (MCP security checklist 7.1; the operator's 2026-10-16 deferral lifted 2026-11-09).**
+  `keyring>=25` is a new base dependency. `Config.from_env` resolves a secret in one order — the
+  environment the user set, the OS keychain (service `ibkr_core_mcp`, the variable name as the
+  account), the `.env` file — for `SECRET_NAMES` and every name a host passes; `config.py` stays
+  the one reader of the environment and `load_env_file` the one reader of files, and neither
+  store is ever written back to the environment. A keychain that cannot be used reads as absent,
+  with one DEBUG line. The command line never prints a value: `set NAME` (typed with `getpass`),
+  `list [--env-file PATH]` (where each is held), `import-env PATH` (stores the file's secrets and
+  names the lines to remove), `delete NAME`; `--names` for a host's own. Door 7 in the test
+  suite: `pytest_configure` sets `keyring`'s null backend, and `keyring` is imported in
+  `secret_store.py` alone (`test_no_live_io.py`). Tests in `tests/test_secret_store.py` plus the
+  door; five mutations red one at a time (file before keychain; a stored value over the
+  environment; a keychain failure propagating; the door removed; a second importer). See
+  `docs/consumers.md`.
+- **`ibkr_core_mcp.audit` — one redacted record per tool call and per gated order write (MCP
+  security checklist 8.1; `docs/audits/mcp-security-checklist-2026-11-09.md`).** A JSON line
+  appended to `~/.ibkr_core/audit.jsonl` (`Config.audit_log_path`, env `IBKR_AUDIT_LOG`; a host
+  calls `audit.configure(path)` once — the MCP server's `main()` does) with `ts`, a correlation
+  `id` (shared by every record inside one `audit.call()`), `kind`, `actor`, `client` and `agent`
+  (a host's names through `audit.context(...)`; the MCP server fills `client` from the
+  initialize handshake), the tool or the gated action, the parameters **redacted** — every
+  string through the new `redaction.redact_text` (the same patterns as `redact_error`), account
+  ids masked, values capped at 200 characters, nesting at three levels — the decision
+  (`executed`, `unknown_tool`; for a write the gates' own outcome: `sent`, `denied`, `declined`,
+  `timed_out`, `refused`, `error`), the exception's type as `outcome`, a result's **length** as
+  `summary` and the duration. Never a response body, never a secret, never the home directory
+  in clear. Written from `ClaudeToolkit.execute` (every call), `mcp_server._dispatch` (the two
+  server-local tools) and `client._audited_write` on all seven `GATED_OWNERS`, held there by
+  `test_every_gated_write_records_an_audit_entry`. Fail-open: one redacted warning per path,
+  never an exception into the recorded path; the file is 0600 in a 0700 directory, one `.1`
+  rotation at 20 MB. Supersedes the 2026-09-14 decision not to keep one, whose objection —
+  unredacted parameters — this answers. Tests: 24 (fields, redaction, permissions, rotation,
+  correlation, context, fail-open, the tool-call and order-write records); two mutations red
+  (the decorator dropped from one write; the redaction dropped). `test_tool_input_validation`'s
+  routed-names probe follows `_dispatch`'s helper, where the two local tools now live. See
+  `docs/consumers.md`.
+- **`ibkr_core_mcp.gateway.preflight` — the gateway session's readings and the rule that turns
+  one into a verdict, read-only (register F45, step 1).** Moved from the consumer that wrote them,
+  with their tests as the specification of the move: `GatewayState`, `read_state` (two GETs,
+  `/tickle` and `/sso/validate`, never a write), `confirm_session` (`GET /portfolio/accounts`:
+  the proof a session serves data, and IBKR's documented prerequisite for the portfolio
+  endpoints), `verdict` with the seven `EXIT_*` codes (READY, UNREACHABLE, FREE, CONTESTED,
+  BORROWED, and REFUSED / VALIDATING from the gateway's own log), `LOGIN_PHRASES`,
+  `LoginEvent`, `login_events` (the log cut to time, event and code — the username, cookies
+  and device ids it carries stop there), `last_login`, `refine_with_log`, and
+  `gateway_api_url(env_file=None)` — the URL through `Config.from_env`, pinned to loopback.
+  Three things changed on the way: every request is preceded by `require_loopback_url`
+  (condition C); every exception that becomes a reading passes `redact_error` (condition G —
+  a `requests` error carries its URL); and every string names this package's commands and
+  documents, never a consumer's — the BORROWED guidance now ends with
+  `python -m ibkr_core_mcp.gateway reset`, the restart that cleared a borrowed session on
+  2026-08-05, where it named a `--release` that did not; the REFUSED and VALIDATING guidance
+  point at `docs/gateway-auth-reference.md`. `tests/security/test_gateway_boundary.py` holds
+  that no string literal under `ibkr_core_mcp/gateway/` names the consumer or its commands,
+  and two docstrings in `manager.py` and `__init__.py` that did were rewritten. Nothing is
+  exported from the package root yet; the command line arrives with step 1's sixth commit.
+- **`ibkr_core_mcp.gateway.manager.read_login_events(timeout=15.0)` — the gateway's own log,
+  read in-container, reduced to time, event and code (register F45, step 1, condition D).**
+  Moved from the consumer with its tests; one change: **no container parameter** — the
+  command is `docker exec <GatewayManager.CONTAINER_NAME> grep -rHF --include=gw.[0-9]*.log
+  -e <phrase>… <GATEWAY_LOG_DIR>`, constants and the six fixed phrases only, so nothing a caller
+  passes can reach `docker exec` (a value beginning with `-` is read as an option). The
+  environment is `PATH`, `HOME` and `DOCKER_*` and nothing else of the host's; the exit rule is
+  the measured one (0 → parse; 1 with empty stderr → no login recorded; else unreadable, the
+  first line of stderr the reason); an `OSError` passes `redact_error`. Returns `(events, "")`
+  or `(None, reason)`, never raises. `GATEWAY_LOG_DIR` and `_docker_env` move with it. The
+  manager's six existing exception log lines pass `redact_error` too, and
+  `test_error_redaction.py`'s raw-interpolation probe now covers `gateway/manager.py`.
+- **`python -m ibkr_core_mcp.gateway preflight | diagnose [--env-file PATH]` — the operator's
+  command line over the gateway session (register F45, step 1).** `preflight` prints the verdict
+  block — `[WORD] headline`, the guidance, the flags of a reachable reading — refined by the
+  gateway's own log after a FREE reading, and exits with the verdict's code (0 READY, 1 DOWN,
+  2 FREE, 3 BUSY, 4 BORROWED, 5 REFUSED, 6 VALIDATING); `diagnose` prints the headline, the
+  guidance, the flags and the login timeline (time, event and code per line, from the newest
+  login) and exits 0 on READY or FREE, else 3. `--env-file` is the `.env` a host keeps
+  elsewhere, read through `Config.from_env`; a non-loopback gateway URL is printed and exits 1
+  before any request. The user id is never printed and the username only in a BORROWED
+  verdict; every line is flushed; the module imports no `subprocess` (the one spawn stays in
+  the manager). The consumer's `preflight` and `diagnose` commands, word for word, with the
+  module names changed.
+- **`ContractRules` carries IBKR's per-contract fractional rule: `fractional_order_types`
+  (`fraqTypes`) and `fractional_digits` (`fraqInt`) (register F27; claudia_ui #18).** IBKR: "permitted
+  order types for use with fractional trading" and "decimal places for fractional order size"
+  (archived reference, `docs/audits/audit-evidence/scrapes/cpapi-v1.md`). Measured 2026-09-28 on
+  IDEALPRO: EUR.USD and EUR.CHF list all nine order types with 2 decimals, CHF.USD `[]` with 0 — the
+  rule is per contract, never per asset class — and the entries are IBKR's lowercase order-type
+  NAMES, not the order body's codes (2026-10-06). Neither had a typed field until now — the raw
+  mapping (`rules["fraqTypes"]`) always served them; the attributes and their defaults are new. The
+  defaults (`[]`, `0`) read as "no fractions", so a reply without them fails closed. The rules do not
+  reflect the account's own permission (AAPL lists eight types while this account's whatif says it
+  "doesn't have permission to trade fractional shares") — a consumer still needs IBKR's answer.
+- **The Gate 2 dialog has a default icon of its own: a generic exchange glyph
+  (`ibkr_core_mcp/assets/exchange-icon.png`, with its SVG source beside it; claudia_ui gap
+  #111, operator 2026-11-07: "generic and simple", a PNG that works on Windows too).** Solid
+  black on a transparent 1024-px canvas, drawn as a *template* image, so AppKit tints it to the
+  label colour in light and dark mode from the one file; a host's own icon
+  (`order_confirm.set_dialog_icon`) is drawn as it is and keeps its colours; a file AppKit cannot
+  read falls to the next, the application's icon last — an icon is never a reason to fail a
+  confirmation. The glyph is looked for beside the module's **real** file
+  (`_order_dialog._default_icon`, `Path(__file__).resolve()`): the first live dialog after it
+  was added drew the application's icon, because a strict editable install runs the script
+  through a symlink farm snapshotted at install time and the new `assets/` directory was not in
+  the farm — a test through a real symlink holds it, and the wheel probe (`scripts/verify_wheel.py`
+  `DATA_FILES`, `[tool.setuptools.package-data]` `assets/*`) ships both files. Seen live with
+  the glyph on 2026-11-07.
+- **A bracket child's TIF longer than the parent's is refused before any gate (claudia_ui
+  gap #36, operator rule 2026-10-18).** IBKR's rule, TWS guide › Using the Orders Panel: "You
+  must set the TIF for a child order equal to or shorter than that of the parent. Otherwise, the
+  TIF of the parent order will override that of the child order" — so a GTC exit on a DAY parent
+  would reach IBKR as DAY after the human approved GTC. `order_confirm.child_tif_defect` ranks
+  IOC < OPG < DAY < GTC from the guide's own Times in Force; `_bracket_tickets` raises
+  `ValueError` on it for the place, attach and preview paths alike, and `confirm_bracket_dialog`
+  repeats it as `HumanAuthError`, the pattern of the link, side, contract and H1 rules. Only a
+  stated pair is compared: a child with no TIF takes the parent's, and an unranked TIF (GTD,
+  FOK) is shown on both legs' rows, not compared. The cancel dialog's `⚠ Linked orders` row
+  now cites the same guide (Order Types › One-Cancels-All) for the OCA cancel rule it carried
+  as measured only: a member the client cancels takes the rest of the group, one the system
+  rejects or cancels does not; the field names stay undocumented
+  (`docs/ibkr-api-behaviors-reference.md`).
+- **`attach_order_and_confirm` — one child attached to an order already working at IBKR
+  (claudia_ui gap #36, design 2026-10-17 § 1).** IBKR's sequential bracket form, built as
+  exactly that: the parent is read from IBKR (`get_order_status`) **before Gate 1** and refused
+  unless working, so no fingerprint is spent on a filled or cancelled order; the child is
+  completed from IBKR's record — the parent's contract and size, the opposite side, the
+  parent's TIF unless the child states one — never from the caller, whose conid, side and
+  quantity are overridden; the bracket rules (`_bracket_tickets`: link, opposite side, same
+  contract, child ≤ parent) run unchanged with `parentId` = IBKR's own order id; one Touch ID
+  with the new scope kind `attach`, bound to the ticket **and** the parent's id, so an
+  authorization earned for one parent never covers a child of another; `confirm_bracket_dialog`
+  as Gate 2; one ticket posted through the array endpoint and the reply chain the bracket
+  uses. **One child per write** — two children on a working order are two calls. A response
+  that does not report the link is logged at ERROR and returned intact, never reported as
+  success. `attached_entry(parent_order_id, entries)` — module-level, pure, exported beside
+  `pair_bracket_response` — finds the child by the `parent_order_id` IBKR echoes, never by
+  position. In every class-level control from day one: `GATED_OWNERS`, the documented-controls
+  inventory, the denied-gate cases, the document enumerations; `get_order_status` is the second
+  named pre-gate exemption of the transitive probe, beside `_ensure_accounts_initialized`.
+  **Measured live 2026-10-18 on Ford** (a parent, three attached children, the parent cancel;
+  then two children in one request as a probe): every response carried `parent_order_id`;
+  each child's status read `parent_order_id` = `oca_group_id` = the parent's id, type
+  `ReduceOnFillNonBlock`; the live-orders feed row of a child carries `parentId` (int) and
+  `ocaGroupId` (int) equal to the parent's `orderId`. Three things the session corrected the
+  same day: `children_order_ids` is **semicolon**-separated (a comma split counted two children
+  as one); the authorization's label names the CHILD it sends — `SELL 1 F (attached to order …)`
+  — never the parent, so the reply dialogs are titled for the order being sent; the parent's
+  rows carry the company name and currency the status read reports. Tests: nine, six mutations
+  red. The `get_order_status` tool already hands the model the whole status, links included;
+  a test now holds it to that, so a typed reader that kept only documented keys would go red.
+  See `docs/consumers.md`.
+- **The bracket dialog names a parent already working at IBKR, and warns in red on a multi-lot
+  parent without all-or-none (claudia_ui gap #36, operator 2026-10-17).** `Parent — At IBKR`
+  (`order <id> · <state> · <n> attached`) when the parent carries `_working_at_ibkr`, which only
+  the attach write sets; `⚠ Partial fill` — "Quantity N: a partial fill of the parent leaves
+  each held child at N. Nothing here corrects that." — keyed on the attribute and the quantity,
+  never on the instrument: IBKR offers all-or-none on stocks, ETFs, options, bonds and EFPs and
+  never on futures (refused on CME, NYMEX and COMEX, measured 2026-09-21 and 2026-10-17), so a
+  parent carrying `allOrNone: true` cannot partially fill and a parent of 1 cannot either. Every
+  dialog row whose key starts with `⚠` now renders label and value bold in the banner's red —
+  the cancel dialog's `⚠ Linked orders` and `⚠ Attached orders` rows included. On an attach
+  the title reads `LIVE ATTACHED ORDER CONFIRMATION`, the Action row and the banner are the
+  **child's** side — the order being sent — and the disclaimer says the parent is already
+  working and not sent again (live 2026-10-18 the reused bracket wording read "The parent order
+  is sent to Interactive Brokers now" under a green BUY banner while a SELL stop was sent).
+  Tests: four; five mutations red.
+- **`ConfirmationDeclinedError` — a declined Gate 2 dialog has its own type (register F6).** A
+  subclass of `HumanAuthError`, exported, raised by all three renderers when the abandon button
+  is pressed, with the dialog's own sentence for what the click leaves in place. See *Changed*.
+- **`ReplyNotConfirmedError` — a reply IBKR was answered no to says what happened and why
+  (register F34).** A subclass of `HumanAuthError`, exported, raised by the reply chain of
+  `place_order_and_confirm`, `modify_order_and_confirm` and the bracket. See *Changed*.
+- **`set_dialog_icon(path)` — a host's own mark on the Gate 2 dialogs.** Exported from the
+  package; `None` clears it. The package ships no icon and no broker's logo: without one the
+  dialog shows the system's default. The dialog reads the file when it opens; one that cannot
+  be read leaves the default and never fails a confirmation. AppKit only; the icon keeps the
+  system's size and position.
+- **`ClaudeToolkit.store` and `ClaudeToolkit.config` — public, read-only, beside `client`
+  (register F29; claudia_ui gap #87).** A host read the private `_store` and `_config` because
+  there was nothing else to read; a private name carries no compatibility promise, and a host
+  whose tests use `MagicMock` toolkits would have learned of a rename at startup. Each returns
+  the collaborator the toolkit was built with. **The Drive cache is deliberately not exposed**
+  (the operator's decision): an accessor would hand a consumer the whole Drive client — uploads,
+  the store's backup, deletes — where the one consumer that touches it reads cached bars. The
+  public surface is now exactly `client`, `store`, `config`, `tools`, `execute`, and a test
+  holds it to that set. Tests: eleven; seven mutations red. See `docs/consumers.md`.
+- **`flex_sync.last_pull(path)` and `PullOutcome` — what the last Flex pull did, typed (register
+  F30; claudia_ui gap #86).** `sync_flex_trades` already writes one `session_log` row per pull:
+  what was fetched, whether the archive took the statement, what became of the Drive backup,
+  whether the dataset validates. A consumer could learn that the archive had refused a
+  statement — or, since this release, that the backup had failed — only by finding "⚠" in the
+  tool's text, and showed that text under a tick. `last_pull` reads the row back: `at`,
+  `trades_fetched`, `archive_ok`, `archive_reason`, `backup`, `valid`, and `problems` — the names
+  of what is known to have gone wrong, in a fixed order. A field the pull did not record is
+  `None`: unknown, not a problem and not a success. A value of the wrong type is never coerced
+  (the string "false" is truthy), so a malformed row is `None` with a warning. Never raises;
+  opens the store read-only; the account the row names is not carried. Tests: thirty, one of
+  them joining the writer and the reader through the real store, so a renamed key on either
+  side is red; twenty-three mutations red after — the first run found that nothing pinned the
+  archive key's name. See `docs/consumers.md`.
+- **`IBKRClient.cancel_order(..., *, manual_indicator=None)` — the CME Rule 536-B tag on a
+  futures cancel (claudia_ui gap #7).** IBKR's Cancel Order page lists `manualIndicator` as a
+  query parameter "required when trading Futures and Futures Options contracts to remain in
+  compliance with CME Group Rule 536-B" and says "the cancellation must also include the
+  manualIndicator tag"; the place and modify bodies already carried it, the cancel was a bare
+  `DELETE`. `True` sends `?manualIndicator=true`, `False` `?manualIndicator=false`, `None` — the
+  default — the bare request as before, so no existing caller changes. The caller states it, as
+  on place and modify; a value that is not a bool is refused with `OrderValidationError` before
+  any gate (the string `"false"` is truthy); `extOperator` is never sent; an INFO line records
+  what each cancel carried. Measured 2026-10-01 through both gates on a resting ES limit order:
+  accepted, read back `Cancelled`, the query string in the gateway's own request log — and the
+  response body identical to a bare cancel's, which is why the log line exists. Tests: fourteen,
+  twelve red first; thirteen mutations red after. See `docs/consumers.md`.
+- **`ibkr_core_mcp.flex_dataset` — a typed, read-only API over the Flex dataset (claudia_ui's
+  Flex boundary, decided 2026-09-29: this package answers questions about the account; a host
+  decides when to ask and how to show the answer).** `FlexDataset.open(path)` answers realised
+  P&L over a window (`realised_window`), the daily curve (`realised_series`), closed-lot
+  win/loss counts (`round_trip_stats`), per-asset-class performance (`realised_by_type`), how
+  far the statements reach (`coverage`), which executions a statement already holds
+  (`settled_execution_ids`), every statement execution of given contracts
+  (`contract_executions`) or filtered by symbol and trade date (`executions`), and the
+  statements' tradeIDs (`trade_ids`). Answers are frozen dataclasses (`RealisedWindow`,
+  `RealisedPoint`, `RoundTripStats`, `TypeBreakdown`, `FlexCoverage`, `FlexExecution`), never
+  rows. Every connection is opened read-only through `open_read_only`, which builds the SQLite
+  URI with `Path.as_uri()`, refuses a path holding a NUL (`as_uri()` writes it `%00`, where
+  SQLite ends the path and opens the prefix), and opens the path as `SQLiteStore` does —
+  `~` is not expanded; `Config.from_env` already did. Its errors are `UNOPENABLE`, and
+  `FlexDataset.open` turns each into `StoreError`, because a figure that cannot be read is not
+  a zero. The queries are the ones claudia_ui's dashboard ran on these
+  tables, moved here and proven equal on a real account's store — every day, week, month and
+  year of its history, to the cent — with IBKR's annual statements agreeing 6/6 years.
+  `FlexDataset` is exported from the package root.
+- **`ibkr_core_mcp.flex_sync` — the dataset's state, relocated from claudia_ui:**
+  `validate_dataset` (file integrity, `execution_key` unique and present, the realised identity
+  `Trade == Lot + WashSale`), `dataset_fingerprint`, `last_import`, `statement_through`,
+  `pull_due`, and `newest_statement_day` re-exported. None of them raises: an unreadable store
+  — a missing file, a value that is no path, a NUL — is a failed validity, an unknown
+  fingerprint, an unknown statement date; a `flex_import_log` count that is not an integer is
+  an unknown last import, not an `int()` error (claudia_ui gap #89). claudia_ui's
+  `validate_dataset_daily` (a verdict kept for the day in a `.validation.json` file beside the
+  store) is **not** carried over: the checks take a quarter of a second on a real store, so a
+  host runs `validate_dataset` at each start (operator, 2026-10-02).
+- **`FlexQueryClient.last_backup_result` (`FlexBackupResult`: `uploaded`, `unchanged`, `failed`,
+  `not-configured`).** `fetch_trades` backs `store.db` up to Drive `account_data/` after any
+  pull that changed the dataset — the fingerprint is taken before the pull writes — so a pull
+  started by the model, the MCP server or a script no longer leaves Drive's copy a version
+  behind (claudia_ui made the backup after its own startup pull only; found 2026-08-05). With
+  no Drive folder configured nothing is attempted: asking Drive anyway would start the OAuth
+  flow on every pull.
+
+- **`get_market_calendar_context` says when an exchange closes early today —
+  `early_closes_today` (register F18).** `{code: {"close": "HH:MM", "tz": zone}}` for each
+  exchange whose session today is a half day, in its own time; empty on an ordinary day, `None`
+  on the failure marker. The calendar library already held the half days; the context did not
+  carry them. Checked against eight exchanges' own pages on 2026-10-02 (the date agreed on 17
+  of 17 checks; `scripts/calendar_half_days.py` lists what to compare, and records the result).
+  CME is flagged, never timed: `futures["holiday_schedule_today"]`, with the note pointing at
+  CME's holiday calendar — its hours differ by product group. `pandas_market_calendars` was
+  measured for this and not adopted: its product calendars disagreed with CME's own page on
+  Good Friday 2027 and on four of six closing times for 2026-11-27.
+- **`fetch_market_data` says what it fetched, and the cache remembers it (market-data step 1,
+  2026-10-02).** The cache key is the ticker, and a ticker is not a listing: IGV's Mexican bars
+  in MXN were once served as IGV, with nothing on the result to show it, and served again from
+  the cache until someone flushed it. The result now names the listing the resolver chose —
+  IBKR's name, exchange, currency and conid, fields `/trsrv/stocks` and `/iserver/secdef/info`
+  already returned to it, so no new read — and states the end date it used, `(as given)` or
+  `(today, by default)`, since the indicator and backtest tools require that exact value.
+  `GDriveCache.save(..., listing=)` keeps the listing on the manifest row and the new
+  `GDriveCache.entry()` reads it back, so a cache hit names its listing too; a row saved before
+  reads "listing not recorded for this entry". `list_cache` prints it after each entry that has
+  one. The tool's description now says STK only — a futures root such as `ES` resolves to the
+  stock with that ticker. **The cache miss on `add_indicators`, `run_backtest` and
+  `get_analytics` lists the symbol's cached windows** and, with none, names the fetch's end
+  default; "fetch it first" alone had sent the model back to repeat a fetch it had just made
+  under another end date. `_Resolved` gains `name` and `exchange` (None = not read, never a
+  default) and `listing()` / `describe()`.
+- **`fetch_market_data` serves futures, pins one contract, and the hours are explicit and
+  keyed (market-data step 2, operator decisions 2026-10-03).** `sec_type` in IB's own codes —
+  `STK` (default, stated) or `FUT`, the enum listing only what the tool serves; `conid` pins
+  one futures contract, expired ones included (the result says `expired <date>`). A root
+  resolves to the front-month contract by the rule every tool uses (#58/#71) and the bars are
+  that contract's own, thin before it was the front month; **no continuous series** (IBKR: TWS
+  API only). **One contract, one key:** a future is cached under its own symbol (`ESZ6`), so
+  ESU6 and ESZ6 never share an entry and a roll produces a new key by itself; a contract IBKR
+  cannot describe is not fetched. **`outside_rth`** (`true`/`false`) on the fetch, the three
+  cache readers, `check_cache` and `delete_cache`, default by type on the fetch — `STK` false,
+  `FUT` true — and false on the readers, stated on every result; **it is part of the cache key**
+  (`…_RTH` / `…_ALL`, both written): IBKR's daily stock bar changed on 20 of 20 days with the
+  flag, so the two series are different data (probe 2026-10-03,
+  `claudia_ui/docs/plans/2026-10-03-outside-rth-probe/`). The operator flushed the pre-2.2.0
+  cache the same day; a row without the hours field is listed as legacy. **Stamps are IBKR's
+  and are kept:** an all-hours futures bar is stamped at its session open (18:00 ET the evening
+  before — Thursday 18:00 is Friday's session; a CME holiday session is one bar), so such a
+  series prints its stamps as opens in ET with that rule, `add_indicators` says "last bar
+  stamped … (its session open)", and nothing computes a session date (a calendar library dates
+  the holiday bar wrong). `GDriveCache.check/load/save/entry/delete` take `outside_rth=`;
+  `_Resolved` gains `root` and `local_symbol`; `_futures_identity` keeps the exchange. Live
+  2026-10-03 through the real cache and gateway: ES → ESZ6, CL → CLX6 (NYMEX, both stamp rules
+  the same), ESU6 by conid "expired 2026-09-18", the bare `ES` named Eversource, the readers'
+  hours and misses. Witnessed on TradingView's ETH charts by the operator: the Friday bars of
+  ES and CL equal IBKR's Thursday-18:00-stamped bars, four prices each; CL's volume differs
+  (−26%) because IBKR's historical volume is filtered (no blocks, combos or derivative-priced
+  trades) while CME's reported volume includes ClearPort, blocks and EFRP legs — stated in the
+  tool description and documented under Volume in the tools reference. **New
+  `docs/market-data-conventions.md`:** what a bar is, by asset class (STK, FUT) and source
+  (IBKR, the exchange / the SIPs, TradingView) — stamps, hours, volume, keys, expiry — every
+  convention with its dated proof and every official page linked.
+- **Indicators take TradingView's settings, under TradingView's names, and print them on every
+  line (market-data step 4, operator decisions 2026-10-05; register F4).** `add_indicators`
+  computed everything on `close` at fixed lengths and no setting reached the model; a framework
+  of averages and bands on (high + low)/2 could not be asked for at all. It now takes seven
+  optional inputs, each one TradingView's own: **`source`** for the moving averages and the
+  Bollinger bands — Pine's eight, `open` `high` `low` `close` `hl2` `hlc3` `ohlc4` `hlcc4`;
+  **`oscillator_source`** for RSI and MACD; **`ma_type`** — `SMA`, `EMA`, `SMMA (RMA)`, `WMA`,
+  `VWMA`, the type of the averages and the bands' *Basis MA Type*; **`ma_periods`** (a list);
+  **`band_period`** and **`band_stds`** (a list — one band pair each, `[1, 2, 2.5]`); and
+  **`offset`**. The result opens with the configuration, every setting marked `(by default)` or
+  `(as given)`, and labels the averages and bands as TradingView's chart legend does — `SMA 200
+  hl2`, `BB 200 SMA hl2 2.5` — followed by where the last bar's close sits against the bands'
+  basis: `last close 15.00 = SMA 3 hl2 + 1.84 StdDev (1 StdDev = 1.63: population standard
+  deviation of hl2 over 3 bars)`. **Defaults (the operator's decision): the averages and bands
+  read `hl2`, stated; RSI and MACD read `close`, the price both are defined on.** A source or
+  type outside TradingView's lists is refused with the list, never computed on `close` under
+  the name that was asked for. **A line never prints `nan`:** too few bars reads `n/a — 126
+  bars in the window, 200 needed; fetch a longer period`, an undefined value says so, and
+  nothing is fetched behind the scenes — the description tells the model to ask for a period
+  longer than its longest length. The bands' basis and deviation share one source (`ta.bb`);
+  `ma_type` on the bands moves the basis line only, as TradingView's help text says, which John
+  Bollinger's own rule 13 disagrees with — documented, and not yet held against a chart with a
+  non-SMA basis. Offset reports what TradingView draws on the last bar. In
+  `ibkr_core_mcp.indicators`: `SOURCES`, `MA_TYPES`, `price_source`, `moving_average`, and a
+  `source` argument on `sma`, `ema`, `rsi`, `macd` and `bollinger_bands` (which also takes
+  `ma_type`) — **every one defaulting to `close`, so existing callers are unchanged**. Not
+  offered: MACD's MA types, RSI's smoothing and divergence, another timeframe. **New
+  `docs/indicators-reference.md`:** every setting with its TradingView name, its default and
+  whose default it is, each definition in its source's own words, the `n/a` rules, what is not
+  offered, what is not yet established, and every official page. Tests: eleven, the figures
+  worked by hand from Pine's definitions; 32 mutations red.
+- **`LoginWindow` — the login window's handle (register F44; claudia_ui gap #102).** Exported from
+  `ibkr_core_mcp.gateway`. `close()` ends the window's Chrome and returns whether it was its own to
+  close: `False` when that process had already exited by itself — the operator quit it, or the launch
+  was handed to a Chrome already running on the login profile (measured 2026-10-13: that second launch
+  exits rc 0 and the running instance opens the window, out of the handle's reach).
+
+### Changed
+- **`jsonschema>=4.20.0` is a base dependency (2.2.0).** `ClaudeToolkit.execute` validates every
+  call against the tool's input schema (*Security* below). The floor is the one `mcp` itself
+  requires, so an install with the `[server]` extra already had it. **Breaking, narrowly:** a base
+  install gains `jsonschema` and the packages it needs (`attrs`, `jsonschema-specifications`,
+  `referencing`, `rpds-py`, the last one compiled).
+- **Google Drive no longer signs in by itself: a Drive call without a usable token raises
+  `DriveSignInRequiredError` (2026-11-30). BREAKING for a first sign-in.** Until now
+  `GDriveCache` and `WebDocsStore` opened a browser at the first call that found no token, or a
+  revoked one. They raise instead, and the message names the command to run once in a terminal:
+  `python -m ibkr_core_mcp.gdrive_auth` (it reads `GDRIVE_CREDENTIALS_FILE` and
+  `GDRIVE_TOKEN_FILE`, and takes `--env-file`). A machine that already holds a usable token sees
+  no difference, and a refresh still happens by itself. `DriveSignInRequiredError` is a
+  `CacheError`, so code that already catches Drive failures catches it. The entry is under
+  *Security* below.
+- **The stock MCP server writes the package's warnings and errors to standard error
+  (2026-11-30).** Until then it discarded the package's records, and Python's last-resort
+  handler printed the server's own (a fired price alert among them) unscrubbed. One line each,
+  scrubbed; informational records stay off. While the stdio transport runs, anything other
+  than a protocol message that is written to standard output is sent to standard error, with
+  the exceptions the entry under *Security* lists. A host
+  that builds its own server or calls `ClaudeToolkit` directly is not affected. The entry is
+  under *Security* below.
+- **An MCP client that sends an argument a tool does not declare is now refused (2026-11-30).**
+  It used to be ignored. The answer is `Input validation error: Additional properties are not
+  allowed ('<name>' was unexpected)`, and the handler does not run. Every tool schema now sets
+  `additionalProperties` to false; the entry is under *Security* below. A client that adds keys
+  of its own inside a call's arguments is refused too. A host that calls
+  `ClaudeToolkit.execute` directly is not affected.
+- **A backtest strategy that holds an `import` statement is refused before it runs, in a sentence
+  (2026-11-17).**
+  - **What a strategy sees:** `Strategy syntax error: Line 1: import statements are not available
+    to strategy code; pd and np are already provided.` It used to see `Strategy runtime error:
+    ImportError: __import__ not found`, CPython's own text, and a real backtest that began
+    `import numpy as np` failed with it in July 2026.
+  - **Breaking, in two narrow ways.** The exception is `BacktestSyntaxError`, where it was
+    `BacktestRuntimeError` (both are `BacktestError`), so a caller that tells the two apart, or
+    matches the text `__import__`, sees the difference. And the refusal is stricter: an `import`
+    that did no harm used to let the strategy complete, whether it never executed (inside a
+    function nobody calls, under `if False`) or failed where the strategy caught it (under
+    `try/except ImportError`), and it is now refused like any other. The rule is the one the
+    documents always stated: strategy code holds no `import`.
+  - **What did not change:** what strategy code can reach. The sandbox's builtins still hold no
+    `__import__`, so an `import` that ran would still fail: the check stands in front of that
+    refusal, not in place of it. Source without an `import` statement is handled exactly as
+    before, and source the check cannot parse is left to `compile_restricted`, as before.
+  - **How:** the child parses the strategy and looks for the statement
+    (`backtest._first_import_line`) before `compile_restricted` runs, so nothing of a refused
+    strategy is compiled or run. It reads statements, not text: the word in a string, a comment
+    or a name is not refused. A strategy with an `import` is told about the `import` only;
+    anything else wrong with it is reported once the `import` is gone.
+  - **Held by** 39 new tests (38 in `tests/security/test_sandbox_cold_path.py`, one at the tool
+    layer) and by `tests/test_backtest.py::test_sandbox_cannot_import_os`, which now expects the
+    sentence. 39 of the 40 were red before the change; the other holds something that must not
+    change (an `import` beside a syntax error is still answered by `compile_restricted`) and was
+    watched failing on a mutant.
+- **The backtest sandbox's builtins are a list this project owns, and RestrictedPython's minimum is
+  9.0 (2026-11-17).**
+  - **What a strategy sees (breaking where an older RestrictedPython was installed):** `sorted`,
+    `zip`, `tuple` and `bytes` are not available, on any install: `NameError: name 'sorted' is
+    not defined`. RestrictedPython 9.0 (2026-11-04) had already removed them, so on a fresh
+    install nothing changes; where an older RestrictedPython was installed they worked until
+    now. `df['close'].sort_values()`, a tuple literal and column arithmetic do the same work.
+    Where it was a 7.x, two more things go: the builtin `ExceptionGroup` and the
+    `try`/`except*` statement, which RestrictedPython 8.0 removed together to close a sandbox
+    escape (CVE-2025-22153). Where it was older than 8.3, one more form is refused: a
+    positional-only parameter whose name starts with an underscore and is never read, such as
+    `def f(_x, /): return 1`. An ordinary parameter of that name, and any read of it, were
+    refused already; 8.3 closed a sandbox escape with this one.
+  - **Why a list:** the sandbox copied whatever the installed RestrictedPython shipped, 81 names
+    in 7.0, 8.4 and 8.5 and 77 in 9.0, and no test noticed the difference.
+    `backtest._SANDBOX_BUILTIN_NAMES` is 9.0's set, written out. A name RestrictedPython adds no longer reaches strategy code until
+    someone puts it on the list; a name it removes leaves the sandbox; either turns
+    `test_restrictedpython_ships_no_builtin_this_project_has_not_reviewed` red.
+  - **Why 9.0:** `RestrictedPython>=7.0` admitted releases whose own change log names sandbox
+    escapes closed later: `try/except*` (8.0, CVE-2025-22153) and a positional-only parameter
+    shadowing an injected guard such as `_getattr_` (8.3). Installing this release upgrades an
+    older RestrictedPython. There is still no ceiling.
+    Source: https://github.com/zopefoundation/RestrictedPython/blob/9.0/CHANGES.rst
+  - **Why the four are not handed back:** not for RestrictedPython's reason (they iterate in C,
+    past the `_getiter_` guard, which is plain `iter` here), but because strategy code is pandas
+    and numpy expressions, literals and comprehensions; `list`, `min`, `max`, `sum` and
+    `enumerate` were never available either.
+  - **Held by** ten tests in `tests/security/test_sandbox_boundary.py`, four of them red before
+    the change.
+- **CI's test job runs on the weekly schedule too, not only on a push (2026-11-12).** The
+  schedule ran the dependency audit alone: the test job carried `if: github.event_name !=
+  'schedule'`. So a dependency release that broke the code was seen at the next push to `main` —
+  and between 2026-09-22 and 2026-11-12 there was none, while pandas 3.1.1 broke a documented
+  backtest strategy and pytest 9.2.0 began tripping the suite's own human-gate alarm. The
+  condition is removed and `test_the_ci_test_job_runs_on_the_weekly_schedule_too` holds it (red
+  before the change). A schedule runs on the default branch only, and GitHub pauses it after 60
+  days without repository activity. The two defects it would have shown are **not fixed by this
+  entry**.
+- **`add_indicators`' result says how a continuous chart differs from the contract it computes on
+  (register F4, 2026-11-12; the operator's wording, approved verbatim).**
+  - **What changed:** under the first note, every result now reads: "A future contract is computed on its
+    own contract's prices. A continuous chart (TradingView's ES1!, for example) joins contracts, so its
+    bars before a contract switch are the earlier contract's, back-adjusted only if that chart setting is
+    on. A line that reaches back across a switch can therefore read differently: window lines (SMA, WMA,
+    VWMA, the bands' width, Stoch, %R) only while their window spans the switch, and recursive lines (EMA,
+    SMMA, RSI, MACD, ATR) by an amount that shrinks with every bar after it. To compare, use the chart of
+    the contract itself."
+  - **Measured the same day, against TradingView:**
+    - on ESZ2026's own chart, the EMA 200 hl2 equalled this package's to the cent, same bar, identical
+      O/H/L/C;
+    - so did ES1!'s, about two months after its 2026-09-15 switch;
+    - on 2026-10-06, about three weeks after the switch, ES1! read 0.03 away;
+    - TradingView's back-adjustment is off by default.
+  - **Test:** `test_add_indicators_says_how_a_continuous_chart_differs_from_the_contract` pins the wording,
+    red before the change and red against a one-word mutant.
+  - **Corrected on the way:**
+    - the tool's description now lists the recursive lines as EMA, SMMA, RSI, MACD and ATR (it read "EMA,
+      RSI and MACD");
+    - `docs/indicators-reference.md` no longer says the history "never matters" for RSI and MACD once their
+      minimum bars are there. At those minimums the starting value still carries much of the result, and
+      the reference now gives the arithmetic.
+- **A session write made from the gateway's command line names it in the audit record
+  (2026-11-11; a follow-up to register F45).** `python -m ibkr_core_mcp.gateway …` now runs its
+  subcommand inside `audit.context(client="ibkr_core_mcp.gateway", agent="none")`, so
+  `--release`'s logout and a restart or its refusal from `reset` / `up --allow-restart` say where
+  they came from. Until now the record read `client: unknown, agent: unknown` — seen 2026-11-09
+  on the operator's gateway, on a refused `reset`. `none`, not `unknown`: no agent acts on a
+  command line, an operator typed it. The names end with the command (a record made after
+  `main()` returns reads `unknown` again), and `GatewayManager.startup()` and a host calling
+  `establish` are still the host's to name. Tests: the real `release_session` through
+  `preflight --release` with its POST stood in, and `up` / `reset` with an owner that records;
+  five mutations each red (the context removed; the agent or the client left out; the names
+  never taken back; a client naming the consumer, which the existing consumer-name guard also
+  refuses). Not seen live.
+- **`GatewayManager.startup()` is the owner's sequence: `get_session().establish(self,
+  url=…, allow_restart=False)`, True when the session is LIVE (register F45, step 2, commit
+  10/13).** The command line's `up`, a host's button and this method now share one sequence and
+  cannot drift. Gone with the old body: the two `input()` prompts (the owner polls until
+  authenticated, connected and confirmed against a data endpoint, or its 300 s timeout) and
+  step 1's gate inside the method. What that gate held is held by the owner's rules, with two
+  differences a consumer should know: a login IBKR **refused** is named before the page opens
+  and the page still opens — the operator's rule of 2026-10-12 (the remedy is a website login,
+  then one gateway login; withholding the page would deadlock it), which step 1's gate had
+  overridden; and a login IBKR is still **validating** gets no second page — the owner's one
+  addition in the move, since its rule had no case for it and step 1's protection would have
+  gone with the body it guarded (`test_a_login_ibkr_is_still_answering_gets_no_second_page`).
+  A LIVE session is left alone; CONTESTED and BORROWED are reported and never resolved from
+  here; a gateway that does not answer gets no page. The F44 window handling is the owner's:
+  closed at the first authenticated-and-connected reading, left open and said otherwise.
+- **`GatewayManager.start()` and `restart()` are guarded: a LIVE, REFUSED or VALIDATING
+  session raises `RestartRefusedError` before any Docker command (register F45, step 2,
+  commit 9/13; condition F).** A restart gives the gateway a fresh Java process and so ends
+  whatever session the container holds. The guard is the consumer's reset rule as a function,
+  `gateway.manager.restart_refusal(api_url) -> (code, reason) | None`: read the session; a
+  gateway that does not answer has nothing to protect (None — `startup()`'s own path to
+  `start()`); FREE is refined by the gateway's log; READY, REFUSED and VALIDATING refuse with
+  the verdict's code and its headline and guidance (a working session must not be ended for
+  nothing — a needless re-login is what escalates into the IB Key challenge; a restart did not
+  clear IBKR's refusal on 2026-10-08; a login IBKR is still answering would be cut off); FREE,
+  BORROWED and CONTESTED go ahead. `start(force=True)` / `restart(force=True)` skip it. The
+  owner's `recover(..., force=False)` turns a refusal into a reading — the phase from the wire,
+  the refusal as `detail` — and `establish()` never forces. `RestartRefusedError(GatewayError)`
+  carries `.code` and `.reason`. Tests: the reset rule's cases on `start()`, the refusal
+  function over eight readings, the owner's handling; five mutations red one at a time.
+- **`GatewayManager.startup()` reads the session before opening any login page, and opens none
+  on a reading that must not be logged into (register F45, step 1).** After `wait_for_gateway`
+  it runs the pre-flight's rule — `preflight.read_state`, `verdict`, the gateway's own log after a
+  FREE reading — and acts on the verdict: READY returns `True` at once; CONTESTED, BORROWED,
+  REFUSED, VALIDATING, and a gateway that stopped answering between the wait and the read, print
+  `[WORD] headline`, the guidance and "No login page opened." and return `False`; only FREE goes
+  on to the login window as before. `is_authenticated` cannot tell those four from "nobody has
+  logged in", and on three of them a login is the wrong move (the IB Key escalation, the
+  tug-of-war, a refusal that needs a website login first). The log is read only after a FREE
+  reading. See `docs/consumers.md`.
+- **`GatewayManager.start()` restarts a current container in place instead of removing it, and
+  `restart()` is `start()` (register F43; claudia_ui gap #93).** Every start removed the
+  container and ran a new one, and the gateway's own log — kept in the container, the one place a
+  login IBKR refused shows — went with it. A container that runs the image the tag names now and
+  was made with the manager's own run options, recorded on it as the label
+  `ibkr-core-mcp.run-options`, is `docker restart`ed instead: a stopped one starts, a running one
+  gets a new Java process, so the session is as clean as before and the container's files are
+  kept. Any other container — another image, other options, not this label — is removed and run
+  anew as before, and so is one Docker will not restart. That is Docker Compose's rule: it recreates a
+  container when "the service's configuration or image was changed after the container's
+  creation" (https://docs.docker.com/reference/cli/docker/compose/up/). The label, not the port
+  alone, because a container keeps the options it was made with: the `TICKLE_*` variables removed
+  on 2026-08-07 would have stayed in a reused container. Measured 2026-11-07 on a throwaway
+  container: `docker restart` started a stopped one and gave a running one a new pid, and a file
+  written inside survived both. Containers made before this release do not carry this label, so the
+  first start after upgrading recreates the container once. Seen live on the gateway's own container
+  the same day, with no login: recreated once, then a stop and a start restarted it in place, its
+  log kept and appended to.
+- **`preview_order` previews a fractional quantity as given (register F37; claudia_ui #18).** The
+  tool cast `quantity` to `int` and its schema typed it `integer`, so a 1000.5 ticket was previewed
+  as 1000 and the preview did not describe the order about to be proposed. IBKR's whatif takes
+  `quantity` as a float ("the total number of shares traded", archived reference) and accepts a
+  fraction where the contract's rules permit it (measured 2026-10-06: EUR.USD SELL 1000.5 priced
+  with IBKR's own arithmetic on the fraction; CHF.USD 1000.5 → IBKR's own HTTP 500). The schema is
+  `number` and says a fraction is previewed as given; a whole number — `10` or JSON's `10.0` — still
+  goes out as the int `10`, as every preview was sent until now, and the headline states the
+  quantity priced (`SELL 1000.5 EUR.USD`); zero and negatives are refused as before ("a positive
+  number"). ClaudIA's side (fractional proposals) was built and live-verified on FX 2026-10-06.
+- **The Gate 2 dialog is the core's own modal window, one layout at every height (claudia_ui
+  gap #111; operator 2026-11-06: "buttons CENTERED, same order blue-red AND side by side …
+  always the same and expected").** `_order_dialog.py` drew an `NSAlert` until now, and NSAlert
+  chooses among three layouts by its content's height and its labels' width (measured
+  off-screen 2026-11-06, macOS 27 / PyObjC 12.2.2): the same bracket dialog came out with its
+  buttons side by side at the bottom right one time and stacked and centred the next, and the
+  swap that put the validating button first ran on one of the three. `_build_dialog` now lays
+  out a titled `NSWindow` with no close, minimise or zoom button — the icon, the title, the
+  typed rows, the disclaimer, the banner, and ONE row of two equal 150 × 32 pt buttons 12 pt
+  apart, centred, the validating button blue on the LEFT and the abandon button red on the
+  RIGHT — and `_run_alert` runs it with `runModalForWindow_` at `NSModalPanelWindowLevel`.
+  Each button's target is a plain Python `_Decision` whose two methods stop the loop with 1000
+  and 1001, the codes `outcome_token` already read, so the three stdout tokens, the JSON
+  payload, the timer in `NSModalPanelRunLoopMode`, `order_confirm.py`, the AppleScript
+  fallback and every caller are unchanged; Escape stays the abandon button's and Return is
+  nobody's. The tests find each button by its TITLE and hold the frames (blue left of red,
+  equal, 12 apart, centred in the window), the same frames at a 100-pt and a 2,000-pt body,
+  the mask and level, the click → code → token chain and the icon fallback; ten mutants each
+  killed by its own test; the three dialogs drawn off-screen from the shipped code. Sources:
+  Apple, `runModal(for:)` — "returns the argument passed to stopModal(withCode:)", centres the
+  window and makes it key itself, fires only the modal loop's timers; `NSButton.keyEquivalent`
+  — none by default. **The validating button also refuses keyboard focus**
+  (`refusesFirstResponder`): with Full Keyboard Access on, Space presses the focused button, and
+  "explicit mouse click on the confirm button" (SECURITY.md § Gate 2; OWASP Transaction
+  Authorization § 1.1, What You See Is What You Sign) must hold for the keyboard too — the
+  abandon button may take focus, so Space can at most abandon (review finding, operator
+  2026-11-07). **What keeps the button target alive** is PyObjC's outer autorelease pool, not
+  the Python reference (`NSControl.target` is weak and points at the proxy; measured:
+  `objc.recycleAutoreleasePool()` makes a target None, nothing in this one-shot script recycles
+  it, and the live loop kept the target through a 49-second dialog; were it ever gone, a click
+  would do nothing and the dialog would end TIMED_OUT, never CONFIRMED). Seen live 2026-11-07
+  from ClaudIA: the place dialog three times, the cancel dialog, the bracket dialog — the one
+  layout at every height, each ended with the red button; a dialog left alone timed out at 60 s
+  (claudia_ui Live Test Log).
+- **`add_indicators` tells the model how to report its lines (register F40, claudia_ui gap
+  #95).** Live 2026-10-08 the tool returned `EMA 20 hl2: 332.05 (over 123 bars)` and the reply read
+  `EMA 20 (hl2): 332.05`, "rising": the clause agreed on 2026-10-06 — the number of bars a
+  recursive average was computed over, which is part of its value — was dropped, and a slope the
+  result does not carry was added. The fix is in the tool's own text, not a host's prompt
+  (operator 2026-10-08; Anthropic ranks the tool definition above prompt rules for how a model
+  uses a result, https://www.anthropic.com/engineering/writing-tools-for-agents): the description
+  now says to report each line as printed, `'(over N bars)'` included, and that no line carries a
+  slope, trend or direction; and the result's own first body line repeats it on every call —
+  `Quote each line as printed, '(over N bars)' included — the bar count is part of the value; no
+  line carries a slope, trend or direction.` Verified on the live path by the host
+  (claudia_ui's live list): the reply quotes the clause and adds no direction — left to that run.
+- **The bracket dialog is three sections, each titled once (operator design 2026-10-19, after
+  the first live bracket).** `Parent`, `Profit taker`, `Stop loss` — a blank line, the title once in
+  bold, the leg's rows indented beneath it — instead of `Parent — Symbol`, `Stop loss — TIF` on every
+  row; `Account` and the banner's `Action` stay above the sections, and the Parent section keeps the
+  parent's own Action, which an attach dialog had shown nowhere (its top-level Action is the child's).
+  A section is a dict value in `details`, drawn the same way by all three renderers
+  (`_detail_lines` for osascript and tkinter, `_order_dialog._run_alert` in AppKit); a `⚠` row inside
+  a section is red and bold like a top-level one. `At IBKR` and `Notional (est.)` are Parent rows;
+  each child section opens with `Held by IBKR: until the parent fills`. **The `Children together`
+  paragraph is withdrawn** ("too long text is NOT explicit and loses impact"): the one thing it had
+  to say, the partial-fill risk, is the red `⚠ Partial fill` row, now one sentence — `Parent N lots
+  without All-or-None: it can fill in part, and IBKR does not document what becomes of the N-lot
+  children.` — shown exactly when the risk exists. Review item 2026-09-08 (the aggregate reading)
+  is superseded by this.
+- **`_resolve_reply_chain` extracted from `place_bracket_and_confirm` (2026-10-17).** The walk
+  over every index of a multi-ticket reply chain is one private method, shared by the bracket
+  and the attach writes. No behaviour change: the existing `test_place_bracket_*` tests pin it —
+  a reply on the second ticket, a terminal leg kept while another still replies, a re-sent
+  reply id refused, replies answered in index order back-to-back.
+- **The indicators are witnessed against a TradingView chart (2026-10-06).** The operator's
+  screenshots of ES1! 1h on the bar that opened 2026-10-05 16:00 ET against `add_indicators` on
+  ESZ6: SMA 25 / 50 / 100 / 200 hl2 and the three `BB 200 SMA hl2` pairs (StdDev 1, 2, 3) agree
+  to the cent, ten of ten figures; with Basis MA Type = EMA the band half-widths are unchanged to
+  the cent — so the deviation does not follow the basis type, as `indicators-reference.md` §4
+  read TradingView's help text — and the EMA basis is 0.10 apart (7,759.80 against 7,759.90),
+  which is the EMA's dependence on its history: computed over 479 bars here, the whole chart
+  there; measured over 1,000 or more bars it is within 0.03, the pre-roll difference between
+  ES1! and ESZ6's own bars. §12 of the reference carries the table, the measurement and a rule
+  of thumb (fetch at least five times an EMA's length for cent-level agreement); the one item
+  left not established is the EMA basis against a chart with identical history. **Built on the
+  operator's yes ("as text, not charting"): an `EMA` or `SMMA (RMA)` line, and a band line
+  whose basis is one, adds `(over N bars)` — `EMA 200 hl2: 7759.90 (over 479 bars)` — the one
+  piece of information that explains such a gap; SMA, WMA and VWMA lines are unchanged, as are
+  RSI and MACD. Tests: the three types on the worked frame; two mutants red.**
+- **A bar size outside IBKR's step table is refused before any request, second bars with
+  their own reason (register F22).** `get_market_history`, `get_market_history_paginated` and
+  `fetch_market_data` refuse `bar` values that are not one of the fifteen sizes IBKR's step
+  table offers (`_bar_problem`), the way a period outside the grammar has been refused since
+  `1165894`: IBKR answers a size it does not know with a size of its own. Second bars are the
+  named case: `bar=1S` is real at IBKR (re-measured 2026-10-05 — 300 genuine one-second bars
+  for five minutes, `barLength: 1`) but their `t` is 60 seconds apart, the last of them reading
+  18:53:59 ET for a true 13:59:58; until now the client lowercased it to `1s`, which IBKR
+  answers with HTTP 500, three attempts and an unhelpful error. The operator's decision: no
+  stamp is ever changed in this package, so this package refuses second bars with that reason and the
+  list of sizes offered, and remain a question for the study database's own design. The paging
+  loop also sends `bar` lowercased now, as the single call has since 2026-07-06. Tests: four
+  bars × two methods at the client, the tool's refusal (nothing resolved, read or cached), the
+  lowercased loop; mutants red (seconds branch removed, single call unchecked).
+- **`fetch_market_data` never keeps a half candle: a bar is stored only once its period has
+  ended for a minute before the read, and every result says when IBKR was read (market-data
+  step 5, operator 2026-10-05).** Measured that evening on the live gateway: an un-anchored
+  history request's newest bar is the one IBKR is still writing (ES 1h at 18:04 ET: the 18:00
+  bar, close 7,833.75 → 7,834.75 and volume 1,263 → 1,380 between two reads a minute apart;
+  a 1-minute bar appears about 6 s into its minute), and IBKR publishes a bar's last trades one
+  to four seconds after the bar ends (eight bars watched: short of its last trades at +0.5 s in
+  three of five, final from +1.5 s in five of five, once still short at +3.5 s; nothing moved
+  later, and an anchored re-read agreed with every final value). Until now the fetch stored
+  that newest bar under today's key, a hit later the same day served it as it stood with no
+  word on when it was read, and `add_indicators` reported its price as "last close". The
+  operator's rule: "Do NOT attempt to make half candles" — a hard-coded delay, acknowledged;
+  "accuracy and precision is number one priority, speed is not"; the tool is for analysis and
+  backtesting, the live chart is TradingView's. So `_SETTLE_SECONDS = 60` (fifteen times the
+  longest lag seen): at the fetch, a bar whose period — the requested bar size — had not ended
+  a full minute before the read is not kept, the result names it (`Not kept: the bar stamped
+  2026-10-05 18:00 ET — a bar counts once its period has ended for a minute before the read.`),
+  a fetch whose every bar is still open saves nothing and says so, and the cache therefore
+  holds completed bars only — `add_indicators`, `run_backtest` and `get_analytics` inherit the
+  rule without a line of their own. A daily bar is kept from the next morning. Every fetch
+  result carries `read from IBKR 2026-10-05 17:28 ET`; a cache hit carries it from the
+  manifest's `cached_at` (`read time not recorded for this entry` on older rows). Tests: the
+  rule at −30 min, +30 s and +60 s, the all-open fetch, the hit's read time; three mutants red
+  (margin 0, strict boundary, bar length dropped). Entries saved before 2.2.0 may end with a
+  bar that was open at their read; the cache is flushed at the pin move. Docs:
+  `tools-reference.md`, `market-data-conventions.md`, `indicators-reference.md` (the "last bar
+  in progress" item moves from not established to handled), `ibkr-api-behaviors-reference.md`.
+- **Time in force is documented in one place, and two comments that misstated IBKR are
+  corrected (register F11, F15).** New section in `docs/order-management-examples.md`: the
+  three places IBKR states TIF values and how they disagree — the order body's enum (`DAY`,
+  `IOC`, `GTC`, `OPG`, `PAX`), the overnight page (`OVT`, `OND`), and each contract's own rules
+  (which also return `GTD`); what a stock and a future returned (2026-09-24); how a TIF reads
+  back (`DAY` on the status endpoint, `CLOSE` on the live-orders one); what each surface of this
+  package does — the client sends a body's `tif` as given, `preview_order` offers four values
+  and cannot preview `GTD` / `OVT` / `OND`; auction orders; and what is not established (`PAX`,
+  `MOC` / `LOC` on place, a `GTD` order's expiry). `preview_order`'s code said its four values
+  were "IBKR's place-order enum" citing a page that carries no TIF list, and that `MOC` / `LOC`
+  "are not in the documented type list" — IBKR's enum has five values, on another page, and
+  `MOC` / `LOC` are documented for the Web API on IBKR's order-type pages. No behaviour changed.
+- **The indicator study `generate_pinescript` writes lets the chart choose each price
+  source.** Every call had `close` written into it, so a study on (high + low)/2 meant editing
+  the script. Each indicator that takes a source — RSI, MACD, the bands, EMA, SMA — declares
+  it as a TradingView input, `input.source(close, "… Source")`: the default is unchanged, and
+  any source is one choice in the script's settings, per indicator (operator, 2026-10-05:
+  keep the default, as long as hl2 is easy to specify). The tool still takes no lengths or
+  sources; the strategy script generated from a backtest is unchanged. Not compiled in
+  TradingView by this change — the syntax is the one in TradingView's v5 manual.
+- **`add_indicators`' output with no settings given is not what it was.** The Bollinger bands
+  are computed on `hl2` (they were on `close`), and are labelled `BB 20 SMA hl2 2: basis /
+  upper / lower` where the line read `BB Upper/Mid/Low`; RSI and MACD name their source
+  (`RSI(14) close`); the configuration is printed above the values; a value that does not exist
+  reads `n/a` with the reason where it read `nan`. `source="close"` restores the previous bands.
+- **The Gate 2 dialogs, reviewed with the operator on the rendered dialogs, one at a time
+  (register F6; claudia_ui gap #67).**
+  - *One colour rule:* on every dialog the button that validates is solid blue and the button
+    that discards is solid red, each with a white title; the banner says what the action is. All
+    buttons were neutral grey. The fill is the button's own layer, not `bezelColor`: AppKit
+    draws a tinted bezel only while the window is active, and a dialog that opened while the
+    operator was typing elsewhere showed white titles on grey. The red is the banner's, by one
+    constant; `hasDestructiveAction` (pale pink, red text) was shown and rejected.
+  - *The cancel dialog's buttons are `VALIDATE` and `DISCARD`* (were `CANCEL ORDER` and
+    `KEEP ORDER`), and the validating button comes first whichever way the system lays the row
+    out — side by side it used to come second. Moved, not re-added: the button that reports
+    CONFIRMED is unchanged. **A consumer naming the Gate 2 cancel button must update.**
+  - *An abandon says what it leaves:* "Not sent — nothing reached IBKR." (place, bracket), "Left
+    unchanged — the order is as it was." (modify), "Kept — the order is still working."
+    (cancel), "Not confirmed — the order was not placed." (reply), raised as
+    `ConfirmationDeclinedError`. It was `HumanAuthError("Order cancelled by user")` on every
+    dialog, the cancel dialog's `KEEP ORDER` included. **A consumer that matched those words
+    must match the type.**
+  - *The reply dialog reads `CONFIRM` / `CANCEL`* (were `CONFIRM REPLY` / `DO NOT REPLY`;
+    register F35, reviewed on the rendered dialog for a new order and for a modify), and its
+    sentence says what each button does for the write the question belongs to: "CONFIRM sends
+    the order. CANCEL: the order is not placed.", or, on a modify, "CONFIRM applies the change.
+    CANCEL: the order stays as it was." — with "Not confirmed — the order is as it was." as
+    that case's abandon sentence. `confirm_reply_dialog` takes `modifies=`; the reply chain
+    passes it from the write's authorization (`OrderWriteAuthorization.kind`).
+  - The banner text is centred; the banner for an unstated side is a caution yellow
+    (0.90, 0.72, 0.00), the amber before it "not a good color" on screen.
+  - Each dialog must state its abandon sentence: the shared renderer has no default for it.
+    The colours are one rule for every dialog, not a setting.
+- **A reply that was not confirmed says what happened and why (register F34).** The reply chain
+  raised `HumanAuthError("User declined IBKR order reply")` whenever the reply dialog did not
+  end in a confirmation — a decline, a dialog nobody answered, and a dialog that failed alike.
+  It now raises `ReplyNotConfirmedError`, still after answering IBKR no: "IBKR asked for a
+  confirmation before accepting the request, and it was declined at the dialog — IBKR was
+  answered no. IBKR's question: "…"", or "…and nobody answered the dialog in time…", or "…and
+  the dialog could not be completed (…)…". The question is IBKR's text as the dialog showed it,
+  on one line; `__cause__` is the dialog's own error. Deliberately not either Gate 2 type and
+  never "nothing was sent": the write had been posted when IBKR asked. **A consumer that matched
+  the words "declined IBKR order reply" must match the type.**
+- **`get_trades(source='store')` reads the Flex dataset (register F20, claudia_ui gap #74).** It
+  summed `realized_pnl` from the legacy `trades` table, which holds a fill captured live and
+  its statement row under two ids and no realised figure for rows imported before 2026-05-26,
+  so its total disagreed with the rule reconciled against IBKR's annual statements. It now
+  lists `FlexDataset.executions` — the statement executions, each once — and its total is
+  `realised_window`'s for the same dates, to the cent. The header names the statement's own
+  `toDate`; the end date is inclusive (the legacy reader compared a date with a timestamp and
+  dropped the end day); the symbol is IBKR's statement symbol, matched without regard to the
+  case of its ASCII letters (a future's is its contract symbol, `ESU6`); fills since the last
+  statement are named as absent — `source='live'` has them.
+- **`verify_flex_import` compares the XML's tradeIDs with the Flex dataset's
+  (`FlexDataset.trade_ids`)**, not the legacy table's. On a real store the two sets were equal;
+  the legacy table's other ids were live-captured duplicates.
+- **`ibkr://trades/recent` lists the 100 newest statement executions (T+1)** in the key set it
+  has always served (`execution_id` is the tradeID, `size` signed, `commission` a positive
+  cost), plus `trade_date`; each execution appears once.
+- **`get_trade_date_coverage` counts the Flex dataset** — statement rows by IBKR's trade date,
+  live placeholders by their fill date — instead of the legacy table. `total_trades` is now a
+  count of executions, not rows (1,255 against 1,388 on a real store), and a gap that began
+  with an FX fill on a Friday evening now begins on that fill's trade date, the Monday.
+- **`sync_flex_trades` reports the Drive backup and re-validates the dataset after every pull,
+  whoever started it:** "store.db backed up to Drive account_data/.", "store.db unchanged by
+  this pull — Drive backup left as is.", or "⚠ store.db Drive backup failed: <reason>", and a
+  warning line when the dataset fails validation.
+- **The MCP server's `--stream` loop records each execution in the Flex dataset as a
+  placeholder**, as `get_trades(source='live')` has since 2026-08-04, so the activity report
+  sees the fill and its statement lands on the same row.
+- **`GatewayManager.open_login_page()` opens the login in a small Chrome window of its own and returns
+  its `LoginWindow` (register F44; claudia_ui gap #102)** — its own profile `~/.ibkr_core/login-chrome`,
+  app mode, 540×680, the gateway's login frame (operator: "smaller but still perfectly good"). The launch
+  is list form, no shell, in a process session of its own, and Chrome receives only named environment
+  variables (`PATH`, `HOME`, and those Windows and Linux need for a window), so a host's secrets stay in
+  the host. No Chrome, or one that will not start → the default browser's tab, as before, and `None`.
+  `startup()` closes the window once the session is verified; a failed login leaves it open. Nothing
+  keeps a window on top — no browser or Chrome switch can. Measured 2026-10-13 against the live gateway:
+  two logins through the window, each closed through its handle with no Chrome left behind; the
+  gateway's certificate warning shown in a fresh profile and not again at the second login, six hours
+  later; and `/portfolio/accounts` and `/iserver/accounts` answered with no cookie at all (12 reads, two
+  sessions), so a login in the window's own profile takes nothing from a client that sends no cookie.
+  Not measured: what a stale default-profile cookie does, for a client able to read Chrome's cookie
+  file — on the Mac measured, `BrowserCookieAuth` was refused that file ("Operation not permitted") and
+  sent none.
+
+### Deprecated
+- **`IBKRClient.logout()` and `IBKRClient.reauthenticate()` — removed in 3.0 (register F45,
+  step 2, commit 12/13).** Each emits a `DeprecationWarning` naming the gateway session's one
+  owner, `ibkr_core_mcp.gateway.session`, and still sends its request. The replacements: `python
+  -m ibkr_core_mcp.gateway preflight --release` / `release_session(url)` for the one opt-in
+  logout; `reset` / `recover()` for a session a restart can clear; nothing for a soft timeout,
+  which the owner's poll recovers. `test_gateway_boundary.py` keeps both in the owner set until
+  3.0. See `docs/consumers.md`.
+- **`SQLiteStore.get_trades` and `SQLiteStore.get_all_execution_ids`.** They read the legacy
+  `trades` table, which no reader in this package uses any more; use `FlexDataset.executions`
+  and `FlexDataset.trade_ids`. Both keep working until 3.0, and the table is still written.
+
+### Fixed
+- **A copy of `.env` is never committed, and the example Drive file names are the dedicated
+  account's (2026-12-01; nothing installed changes).** After the operator moved Google Drive to an
+  account used for nothing else (the README, `3aa2e37`):
+  - **`.gitignore` ignored `.env` alone**, so a backup beside it (`.env.bak-2026-12-01`) was an
+    untracked file one `git add -A` from this public repository. `.env.*` is ignored too now, the
+    tracked template `.env.example` excepted. The operator: ".env backup should only live
+    locally, never on git".
+  - **The example paths for the Drive token and client** in `CLAUDE.md`,
+    `docs/mcp-server-reference.md`, `docs/windows-setup.md` and the docstring of
+    `tests/test_web_scraper_dev_cache_live.py` named the operator's former files
+    (`token_ibkr_core_mcp.json`, `credentials_ibkr_core_mcp.json`), revoked and deleted on
+    2026-12-01. They now name `token_core_dedicated.json` and `credentials_core_dedicated.json`.
+    They are examples: the package reads whatever `GDRIVE_TOKEN_FILE` and
+    `GDRIVE_CREDENTIALS_FILE` name.
+- **The link list at the foot of this file is brought up to date (found 2026-11-19, reviewing
+  the 2.2.0 release checklist).** It had stopped at 2.0.0: `[Unreleased]` still compared from
+  `v2.0.0`, and `## [2.0.1]` and `## [2.1.0]` had no line of their own, so neither heading
+  rendered as a link, though both tags exist. Both releases shipped that way.
+  - **Now:** `[Unreleased]` compares from `v2.1.0`, and 2.1.0 and 2.0.1 each have their line.
+  - **Why it was missed twice:** no step of `CLAUDE.md` § Publishing a New Version named the
+    list, and nothing checks it. Step 1 names it now; still nothing checks it.
+  - Documentation only: nothing installed changes.
+- **The backtest sandbox no longer fails on allowed operations whose C code asks for an import
+  (checklist B2a; found 2026-11-12 by CI's first run in seven weeks; both published releases,
+  2.0.1 and 2.1.0, have it).**
+  - **What failed:** in the freshly spawned child every backtest runs in, `arr.max()` and the
+    other array reductions (`min`, `mean`, `std`, `var`, `prod`, `any`, `all`, `clip`; `sum` on
+    Linux), `str(arr)` and f-strings of an array, `str(arr.dtype)`, `ts.strftime(...)` and
+    `f'{ts:%Y}'`, an array times a `Timedelta`, a strategy `lambda` called by `rolling.apply`,
+    large-integer division on Python 3.12+, and any numpy floating-point warning on Python
+    3.13 raised `KeyError: '__import__'` (or numpy's `Unable to configure default
+    ndarray.__str__`); `np.maximum.outer` killed the child with SIGSEGV; and a genuine numpy
+    `TypeError` was replaced by the `KeyError`. The same computations written with `np.mean(...)`
+    or kept in pandas worked. It failed closed.
+  - **Why:** CPython's `PyImport_Import` looks `__import__` up in the builtins of the innermost
+    Python frame. C code called directly by a strategy has the strategy's frame above it, and
+    the sandbox's builtins hold no `__import__` on purpose.
+    Source: https://github.com/python/cpython/blob/v3.11.18/Python/import.c#L1988-L2051
+  - **Why no test saw it:** one strategy in the suite called a method on a numpy array in a
+    child, and it passed because an earlier pandas line of it happened to make numpy's call
+    first; pandas 3.1.0 stopped doing that. The strategies the suite runs in the pytest process
+    could not show it at all: there the calls had already been made from ordinary frames.
+  - **What changed:** the sandbox's `__builtins__` is a module object whose dict holds the
+    sandbox's builtins only, and whose class answers `PyImport_Import` and
+    nothing else. The answer loads nothing and returns nothing. A strategy's own `import` is still
+    refused (in a sentence, before it runs: the entry under *Changed*). A module C code asks for that the sandbox
+    has not loaded is refused in a message that names it.
+  - **Held by** `tests/security/test_sandbox_cold_path.py` (37 tests): each kind of operation in
+    a fresh child, the numpy vocabulary generated from the allowlists in one, the refusals, and that
+    strategy code cannot reach the object that carries the service.
+  - **Documents corrected on the way:** `SECURITY.md` and `docs/security-architecture.md` § 6.3
+    said `import` is blocked by the compiler. `compile_restricted` allows the statement (it
+    checks only the names after the word `import`, and their aliases, and refuses a `*`): an
+    ordinary `import` was refused only when it ran, until the check described under *Changed*.
+- **The Gate 2 dialogs no longer print price × quantity as an option's total (found 2026-11-12,
+  while the README's order paragraph was being checked against the code).**
+  - **What it printed:** for ten option contracts at 2.50 USD, `Total (est.): 25.00 USD`. IBKR's
+    own worked example of `/iserver/secdef/info` is an AAPL put with `"secType": "OPT"` and
+    `"multiplier": "100"`, so the figure was 100 times too small, on the last screen before the
+    write. Futures and futures options have been refused since 2026-09-21; `OPT` was not in the
+    list. Measured on the dialog's row builder, with no gateway. No option order has been placed
+    live through this package.
+  - **What changed:** `order_confirm.MULTIPLIER_ASSET_CLASSES` (`FUT`, `FOP`, `OPT`) is the one
+    list. An order whose `secType` names one of them, in any of IBKR's spellings, and carries no
+    `_multiplier` shows `— (contract multiplier unknown; not price × quantity)`. With `_multiplier`
+    the total is price × quantity × multiplier, as before. The cancel dialog and the attach
+    dialog, both built from an order-status read, set the same flag for an option;
+    `manualIndicator` (CME Rule 536-B) stays on futures and futures options only.
+  - **Not established:** that the order-status endpoint spells an option's `sec_type` as `OPT` —
+    IBKR's page types the field as a string and shows `STK` only. If it is spelled otherwise those
+    two dialogs behave as they did. A body with no `secType` and no multiplier key still prints
+    price × quantity, as it must for a stock. Warrants, bonds and every other class are not in
+    the list and nothing is claimed for them.
+  - **Tests:** six red before the change; three mutants red after it (`OPT` dropped from the
+    list, every option refused whatever its multiplier, 536-B widened to options).
+  - Source: https://www.interactivebrokers.com/docs/web-api/v1/endpoints/contract/search-sec-def-information-by-conid.md
+- **`get_live_orders` no longer tells the model that an order placed on IBKR Mobile or TWS cannot be
+  modified or cancelled through the API — measured false (register F47, live 2026-11-12).**
+  - **What it said:** since 2026-06-25 the description said "orders placed via mobile or TWS
+    CANNOT be modified or cancelled by the API" and told the model to send the user to the phone.
+    Every external row ended "read-only via API". Neither had a source; it is the TWS API's rule (a
+    socket client manages its own orders) carried over to the Web API, which documents no such
+    limit.
+  - **What IBKR did on 2026-11-12:** it accepted a modify and a cancel, through this package's
+    gated writes, of a stock order and a CME future order placed on IBKR Mobile, each read back
+    from IBKR's order list. Its per-order `cannot_cancel_order` / `order_not_editable` read `false`
+    while the orders worked and `true` once cancelled.
+  - **What changed:** the description now sends the model to those two flags on `get_order_status`
+    and forbids inferring "cannot be changed" from the origin. The external label reads
+    `EXTERNAL (mobile/TWS/web portal)`.
+  - **Two notes corrected:** `clientId` is not a Live Orders field, and no row carried it that day
+    (the 2026-07-10 note recorded `0`). `modify_order_and_confirm`'s "the modify reply chain remains
+    un-exercised live" is wrong now: a modify drew IBKR's Total Value Limit precaution, which was
+    answered in its dialog and resolved under one Touch ID.
+  - **Tests:** `test_get_live_orders_sends_the_model_to_ibkrs_per_order_flags_not_to_origin` and
+    `test_get_live_orders_labels_an_order_placed_elsewhere_by_origin_only`, each red against the old
+    text; three mutants each red.
+  - **References:** `docs/audits/live-test-log.md` (run 2026-11-12) and
+    `docs/ibkr-api-behaviors-reference.md` (a new section). An order placed in TWS was not tested.
+- **The `bar` description and the second-bar refusal name who refuses and who returns (register
+  F39, seen live 2026-10-08).** "Second bars (1S) are refused with the reason: IBKR stamps them 60
+  seconds apart" — passive, no subject — let the model tell the user "IBKR refuses them" without
+  calling the tool. IBKR does return `bar=1S`; this package refuses it because the stamps are 60
+  seconds apart and no stamp is changed here. Both texts now say exactly that: "This tool refuses
+  second bars (1S): IBKR does return them, but stamps them 60 seconds apart, and no stamp is
+  changed here" and "this package does not offer second bars — IBKR does return them, but with
+  stamps 60 seconds apart (…), and this package never changes a stamp". Behaviour unchanged.
+- **`get_live_orders` and `diagnose_orders` called a bracket child EXTERNAL, "read-only via
+  API" (claudia_ui #36 live acceptance, 2026-10-19).** IBKR puts `order_ref` on the parent only
+  and `parentId` on the child (measured 2026-10-18), so a ClaudIA-staged child had no reference of
+  its own and fell through to the external label — and the model, following its instructions,
+  told the user a ClaudIA-staged stop loss could not be cancelled. One rule now, `_order_origin`,
+  for both views: a child's origin is its parent's, read through `parentId` from the same
+  response, its line saying `(attached child of order N; IBKR puts the reference on the parent
+  only)`; a child whose parent is not in the list reads "origin not determinable from this row"
+  and points at `get_order_status`'s `cannot_cancel_order`, never EXTERNAL. The two views had
+  also tested `clientId` differently (`"0"` was another API client in one, external in the
+  other); the stricter test is the one kept. The tool description says so.
+- **`get_market_history_paginated` lost one bar at every page seam cut inside a session
+  (register F23).** IBKR ends an anchored history window *before* the anchor — two bars
+  before it on intraday bars, one on daily and weekly bars (measured 2026-10-05 against the
+  live gateway: `1min` anchor 14:00:00 → newest bar 13:58; `1h` 14:00 → 12:00; `1d` any
+  time on Friday → Thursday; `1w` a bar's own stamp → the bar before). The loop anchored each
+  next page ON the oldest bar it held, so the bar just before that one was never requested.
+  Only a page cut by the 1000-point cap inside a session has such a bar: 1-minute bars on a
+  future (1,380 a session). ESZ6 `5d`/`1min` came back as 7 pages and 5,137 bars with 3
+  missing — 00:19 ET on three days — and each of the three, asked for alone, exists at IBKR
+  with volume. Stocks lose nothing (960 extended-hours bars a day, so every page ends at the
+  04:00 ET open and the unrequested bar lies in the closure); nor do hourly or daily bars,
+  whose pages IBKR ends at a session's first bar (SPY `5y`/`1d`, ESZ6 `6m`/`1h`, measured).
+  Now the next page is anchored one bar after the oldest bar held (`_BAR_SECONDS`): on
+  intraday bars the window then ends exactly on the bar that was lost, with the same number
+  of requests; on daily bars it ends on the oldest bar itself, a repeat the de-duplication
+  removes. The alternative — two bars later, so consecutive pages share a bar — was measured
+  too and costs one extra request at every session boundary, where IBKR then answers with a
+  single bar. The unit double for the endpoint ended its window ON the anchor until this
+  fix, which is how the no-gap test stayed green; it now ends it where IBKR does, and that
+  test, the anchor test and a new live test on the front ES contract (one anchored request
+  straddling each seam, its bars all in the paged result; red on the old code, naming the
+  04:19 UTC bar) go red on the old anchoring. The stop for a window that does not move back
+  gained its own test: a mutant deleting it survived the whole paging suite. Measurements:
+  `claudia_ui/docs/plans/2026-10-05-history-seams-probe/` (git-ignored).
+- **189 documentation links point at a host that answers, and ten of them at pages that
+  exist.** IBKR serves its Web API documentation on two hosts with the same paths; on
+  2026-10-05 `ibkrcampus.com/docs/…` answered HTTP 403 with a Cloudflare error 1000 on every
+  page tried while `www.interactivebrokers.com/docs/…` served them. Every link in the
+  package's docstrings, the living docs and the tests that used the first host now uses the
+  second, by path — each of the 84 target pages checked by its `.md` variant, against IBKR's
+  `llms.txt`, and beside a fabricated control. **Ten `Source:` lines in `models.py` named
+  pages that had never existed** (`contract/contract-rules` for `contract/search-contract-rules`,
+  `session/auth-status` for `session/authentication-status`, and eight more); they are
+  corrected from the index and each replacement confirmed to name the model's endpoint. The
+  documentation MCP server the docs mentioned is unavailable on both hosts and is marked so.
+  Every other documentation link in the living files was fetched as well (344 URLs): all
+  resolve. Released CHANGELOG sections and `docs/audits/` keep the URLs they were written
+  with.
+- **`add_indicators` no longer prints a VWAP for an all-hours series.** The VWAP restarts on
+  the UTC day, which a regular US or European session sits inside and an all-hours one does
+  not: a CME session opens at 18:00 New York and crosses midnight UTC (measured 2026-09-17 on
+  ES minute bars — the figure restarted mid-session), and a US stock's post-market runs past
+  midnight UTC while New York is on standard time. The code's own comment said this could not
+  arise because "`fetch_market_data` never asks for `outsideRth`"; since this release it does,
+  for every future by default. An all-hours series reads `n/a` with the reason; the tool does
+  not guess a session (`indicators.vwap` still takes `tz` and `session_open`).
+- **A period IBKR does not know is refused instead of sent.** `fetch_market_data` with
+  `period="ytd"` — sent twice by the model — reached the endpoint as written; IBKR does not
+  reject a period outside its grammar, it answers with a window of its own (measured
+  2026-07-06 for an uppercase unit), and the result and the cache key both said `ytd`. The
+  tool refuses with the grammar before anything is resolved, read or cached, and
+  `IBKRClient.get_market_history` / `get_market_history_paginated` raise `ValueError` before
+  any request (the paginated method used to hand an unparseable period to the single call).
+  The shape is checked — a whole number of at least one and a unit — not the per-request
+  ranges, which the paginated method reaches past by design.
+- **The README's quick start and the order walkthrough no longer take the first match of
+  `search_contract`.** Both examples did `contracts[0]["conid"]` — the second to build an
+  order body — the pick every read path left behind in 2026-08 because the endpoint has no
+  `isUS` flag and no documented order (for IGV the first match is the Mexican listing, in
+  MXN). They resolve through `get_stocks` and `isUS` and stop when the listing is not unique;
+  three sentences that pointed a reader at `search_contract` for a conid say the same, and a
+  docs test fails any tracked example that indexes its result.
+- **`indicators.sma` returns the Series its docstring promised.** It said "a Series named
+  'sma_{period}'" and returned one named `close`. It is named for what it is — type, length,
+  source: `sma_200_hl2`.
+- **`preview_order` previews the time in force it is asked for, and states it (register F7).**
+  Every what-if was sent with `tif: "DAY"` and the output said nothing, so a GTC order was
+  previewed as a different order than the one proposed. The tool takes `tif` (`DAY`, `GTC`,
+  `IOC`, `OPG` — IBKR's place-order enum; anything else is refused before the request), sends
+  it, names it in the headline (`Order Preview: BUY 1 ES (STP, GTC)`) and on a `Time in force`
+  line. With none given the preview is for a DAY order and says "none was given, so this
+  preview is for a DAY order".
+- **`preview_order` names the contract it priced, with its conid (claudia_ui gap #96).** The
+  tool resolved a contract — for a futures root, the front month — and printed only the symbol it
+  was asked for, so a model that previewed `MES` and then proposed had no conid to give: live
+  2026-10-08, the one futures proposal in 38 that lacked one, and the one whose session no result
+  had shown it. A `Contract` line under the headline now names the listing in the form the
+  market-data tools use (`_Resolved.describe()`; a future through `_futures_listing`); a future
+  IBKR cannot describe reads `name unknown, exchange unknown, USD, conid <n>`, never a guess, and
+  the preview still runs. The tool's description says so. Anthropic: an agent needs a technical
+  identifier "if only to trigger downstream tool calls"
+  (https://www.anthropic.com/engineering/writing-tools-for-agents).
+- **`get_live_orders` no longer tells the model a DAY order is `TIF=CLOSE` (register F8).** The
+  order row's `timeInForce` reads `CLOSE` for a DAY order — a value in no IBKR enum, measured on
+  stocks (2026-09-24) and on a future (2026-10-02) — and the tool printed it as the TIF, which
+  reads as an at-the-close order. Each line now quotes IBKR's own description of the order
+  (`orderDesc`, "Buy 1 ES Dec18'26 Stop 8200.00, Day"); the raw field appears under its own name
+  only when the row has no description. Nothing is translated. (`CLOSE` there never meant an
+  order for the closing auction: the measured orders were plain DAY orders.)
+- **Gate 2 no longer shows `DAY` for a time in force that was not sent (register F10).** A body
+  without `tif` rendered `TIF: DAY` on the last screen before the write; it reads
+  `— (not sent)`, as an absent order type already did.
+- **A 503 is no longer reported as "Rate limit exceeded", and IBKR's own message is kept
+  (register F36).** `with_retry` raised `IBKRRateLimitError("Rate limit exceeded after 3 retries
+  (HTTP 503)")` for every 503. Found live: the status read of an order IBKR listed as `Inactive`
+  answered 503 `{"error": "Order … is not found"}` — the answer IBKR documents for an order it
+  holds no cached information about — and a host logged a rate limit once a minute per order.
+  The message now reads "IBKR answered HTTP 503 on all N attempts — not a pacing violation",
+  followed by IBKR's sentence when the body carried one, or by "the gateway may be unavailable"
+  when it did not; `IBKRRateLimitError.detail` holds that sentence ("" when none), and the tool
+  error the model reads quotes it instead of telling it to check the gateway container. The
+  type is unchanged. **A 503 carrying IBKR's sentence is not retried** (measured live the same
+  day: the read of an order IBKR did not hold took 28 s to fail — three paced retries of an
+  answer that cannot change): it is raised on the first attempt and its message reads "IBKR
+  answered HTTP 503 — not a pacing violation, not retried." A bodyless 503 keeps the three
+  retries, since it may be the gateway down for a moment.
+- **Every Drive request has its own connection (register F17).** `GDriveCache` and the web
+  scraper's Drive client each built one shared connection; httplib2 is not thread-safe, and a
+  host calling them from worker threads could crash the process (claudia_ui's own client did,
+  2026-09-23). Both now build through `gdrive_auth.build_drive_service`, Google's documented
+  one-`Http`-per-request pattern.
+- **The store's Drive backup no longer leaves a copy of the trade store behind when the process
+  dies mid-upload (register F31; claudia_ui gap #90 found six of its own twin's).**
+  `GDriveCache.upload_account_sqlite` writes a full snapshot of the database beside it and
+  removes it in a `finally`, which a killed or crashed process cannot run — and since this
+  release the upload runs inside every pull that changes the dataset. Each upload now first
+  removes the snapshots an earlier process left: its own names only (and a SQLite `-journal`,
+  `-wal` or `-shm` beside one), regular files only, and only those older than the running
+  process, since a newer one may be another thread's upload in flight. It never raises — a file
+  that cannot be removed is logged and the backup is still made — and one WARNING names what
+  went. Tests: twelve, the first to run the method at all (every caller's test replaced it):
+  four pin what it already did — the snapshot holds rows still in the WAL, and is removed on
+  success and on failure — and the sweep's were red first; sixteen mutations red after.
+- **`scripts/rebuild_flex_dataset.py` and `scripts/audit_flex_dataset.py` opened the store with a
+  hand-formatted `file:{path}?mode=ro`.** SQLite reads a URI's query after the first `?`, its
+  fragment after `#`, and decodes `%HH` escapes (https://www.sqlite.org/uri.html § 3.1–3.2),
+  so over a path holding any of the three the check that stops a rebuild destroying live fills
+  opened — and created — a different, empty file, counted no live row, and let the rebuild drop
+  the real tables (measured 2026-09-30). Both now open through `flex_dataset.open_read_only`,
+  and a structural test forbids a hand-built `mode=` URI anywhere else in the package or its
+  scripts.
+- **A bare futures root no longer resolves to an expired NYMEX contract after each monthly roll
+  (claudia_ui gap #71, register F16).** `_last_trade_key` — the one rule behind `get_futures`'
+  `front_month` flag, its ordering, and the FUT branch of `_resolve_snapshot_conid` that
+  `get_market_snapshot` and `preview_order` take — read `ltd` first, falling back to
+  `expirationDate`, a rule generalised from ES alone (Dec-26: `expirationDate` 20261218, `ltd`
+  20261217). For CL, IBKR's `ltd` is the first day of the contract month, after trading has
+  stopped: CLV6 reported `expirationDate` 20260922 and `ltd` 20261001, so on 2026-09-24 a bare
+  `CL` resolved to the expired October contract, its quote a prior close with no bid or ask
+  (measured live in claudia_ui, whose model caught it before any code did) — and it stayed the
+  front month for as long as IBKR still listed it: two days after expiry it did, by day seven
+  (2026-09-29) it no longer did; `ltd` alone would have allowed nine. The key is now the
+  **earlier** of the two dates — right for ES, CL, NG and DX as measured that day, and unable by
+  construction to keep a contract past either date. IBKR's definitions (`ltd` "Last trade date
+  of the future contract", `expirationDate` "Expiration date of the specific future contract")
+  were read 2026-09-28. Tests: the rule table-driven over seven shapes, the CL shape through
+  `get_futures` and through the resolver, and the ordering mirror where `expirationDate` is the
+  earlier field — four red before, `max` for `min` red after. claudia_ui carries the same rule
+  in `order_flow._last_trade_key` until its pin moves here; `docs/tools-reference.md` says so.
+- **`IBKRWebSocket.connect()` completes IBKR's handshake before it returns, so a topic
+  subscribed the moment it returns is delivered (claudia_ui gap #68, register F5).** IBKR drops
+  a topic sent before its `sts` frame — the unsolicited "Authentication Status" it sends "when
+  initially connecting" — and says nothing: the socket stays open, heartbeats flow, no frame
+  ever answers. Measured live 2026-09-24 from claudia_ui: `str+{"realtimeUpdatesOnly": false,
+  "days": 1}` sent the instant `connect()` returned produced **zero** frames, twice (with and
+  without a cookie); the same subscription sent after `sts authenticated: true` produced 37
+  executions carrying the exact ids the REST trades endpoint returned. Every consumer of this
+  class subscribed the instant `connect()` returned — the MCP server's `--stream` loop, the
+  README example, claudia_ui's execution listener — so claudia_ui's automatic fill report had
+  never delivered once in production, invisible because `_parse_message` dropped `sts` and
+  every other unlisted topic in silence. `connect()` now reads frames until `sts` reports
+  `authenticated: true` — frames read on the way are queued for `listen()`, so nothing is lost
+  — and raises `StreamingError`, the socket closed first, after `auth_timeout` seconds without
+  one (10 by default; one deadline over the whole wait, a heartbeat does not reset it) or on an
+  `sts` reporting the brokerage session as not authenticated, since `str`, `smd` and `act` all
+  need one (IBKR, ws/introduction). Folded into `connect()` rather than added as a method a
+  caller must remember to call: the early subscribe is now impossible, not merely avoidable. A
+  frame with no parser is logged at DEBUG by topic only (`system` carries the username, `act`
+  the session id) and an `sts` reporting unauthenticated mid-stream — "for example those
+  resulting from competing sessions" — at WARNING. Tests drive `connect()` against a socket
+  double that drops any send before it has delivered `sts`, the gateway's own rule; a double
+  that delivered regardless of ordering is how the consumer's listener tests stayed green for
+  three weeks. Eight mutations red (the wait removed, the buffer dropped or never cleared, a
+  per-frame timeout, the warning demoted, the payload logged, the socket left open, the flag
+  read as key presence). The constructor's docstring now names IBKR's documented cookie form,
+  `api=<session>` from `POST /tickle`; the gateway authenticated the socket with and without
+  it that day, so no code changed there. Sources: IBKR
+  ws/unsolicited-messages/authentication-status, ws/connection-guide/send-a-websocket-topic
+  (IBKR's example sleeps 3 s before its first topic), ws/introduction. `docs/consumers.md`
+  carries what a caller should expect from the changed `connect()`.
+- **`get_trade_date_coverage`'s `stale` flag no longer calls a store two trading days old
+  current, and the empty store returns the full key set (claudia_ui gap #72, register F19;
+  register F1).** The flag compared the newest settled *trade* date with the NYSE session before
+  the last one: on day D a store through D-2 read `stale: False` all day — measured 2026-09-24
+  at 13:01Z and 16:33Z with the store through 09-22 — and the consumer that trusted it pulled
+  nothing for a day; a weekday with no fills read as behind although its statement was held. It
+  now applies the operator's one sentence (claudia_ui, 2026-09-28): **a store is current when it
+  holds the statement for the weekday before today (ET)**. "Holds" is IBKR's own `toDate` from
+  the Flex archive (`flex_change_in_nav`, one row per statement; the settled `flex_trade` rows
+  as fallback) — never a trade date. "The weekday before today" is the new
+  `store.newest_statement_day(now)`, public so a consumer can stop carrying its own copy: no
+  clock time — IBKR publishes the day's inclusion cutoffs ("generally 5:15 PM EST" commodities,
+  "8:20 PM EST" securities, Client Portal statements guide, scraped 2026-09-29) and no retrieval
+  time — and no exchange calendar, because statement days are weekdays, holidays included (29
+  statements' `toDate` measured 2026-06-26 → 09-28; the Monday 07-06 pull came back through
+  Friday 07-03). The dict gains `statement_through` and `newest_statement_day`, loses
+  `last_trading_day` (the NYSE date the old rule needed), counts both day figures on the ET date
+  of `now`, and `get_trade_date_coverage(now=...)` takes the instant, aware. The empty path
+  returns every key with `stale: True` — it used to return four, so a consumer's
+  `cov.get("stale")` could not tell "no verdict" from "current", which is how claudia_ui's
+  first-ever Flex sync was skipped (F1; fixed consumer-side 2026-09-23, at the source now).
+  `check_flex_coverage`'s note reads `⚠ DATA STALE (statement through 2026-09-22; the newest
+  that can exist is through 2026-09-23)` — the verdict's own evidence, in the words claudia_ui's
+  startup line uses. `FlexQueryClient`'s "IBKR does not publish a specific cutoff time" is
+  corrected to what IBKR publishes and what it does not. Tests: the day rule over eight instants
+  (a weekday evening whose UTC date is already tomorrow, the weekend, Monday, the measured
+  holiday), the D-1 and D-2 verdicts at three hours, Friday's statement through the weekend and
+  Monday, the no-fill weekday that only the `toDate` gets right, the fallback without the NAV
+  table, a legacy-only store, the empty store's key set, the ET day count; the four tests that
+  pinned the NYSE rule went with it. Nine mutations red: `<` for `<=`, the weekend step removed,
+  the UTC date, the naive check removed, the trade date read instead of `toDate`, the fallback
+  removed, a missing statement read as current, day counts on the local clock, the formatter
+  dropping the expected day. `docs/flex-query-reference.md` § When a day's statement exists and
+  `docs/ibkr-api-behaviors-reference.md` carry the measurement and the sources.
+- **A Gate 2 timeout is its own outcome — `ConfirmationTimeoutError` — and is worded by what it
+  leaves, never as a cancellation (claudia_ui gap #67, register F21).** The dialog's auto-dismiss
+  raised the abandon button's `HumanAuthError("Order cancelled by user")` on all three renderers,
+  so a consumer could not tell a declined dialog from one nobody answered — and on 2026-09-25 told
+  its user "Order was cancelled at the confirmation dialog" for a CANCEL ORDER dialog the timeout
+  had **kept** (the order was still there to cancel a minute later). Now `_order_dialog.py`
+  prints a third word, `TIMED_OUT`, beside `CONFIRMED` and `CANCELLED` — `order_confirm` imports
+  the three from the script, so the reader cannot drift from the writer — and every renderer (the
+  AppKit subprocess, its process overrun, the osascript `gave up`, the tkinter countdown) raises
+  `ConfirmationTimeoutError`, a subclass of `HumanAuthError` exported from the package, whose
+  message is "Confirmation dialog timed out after 60 s with no decision — nothing was sent to
+  IBKR; the order is as it was" (operator rule, claudia_ui 2026-09-24: a timeout is described by
+  what it leaves). Existing `except HumanAuthError` handlers keep catching it; the dispatch still
+  never retries a timeout through the osascript fallback. The abandon button's own message is
+  unchanged — its rewording per dialog and the button colours are register F6, decided with the
+  operator. **The live re-read caught a defect eight green tests and eight red mutations could
+  not:** the first build keyed the timeout on `runModal()` returning −1000, the value a comment in
+  the script had asserted for `NSModalResponseAbort`, and the real dialog printed CANCELLED after
+  its timer. A probe printing the raw response measured **−1001** (−1000 is
+  `NSModalResponseStop`); Apple documents the constant by name only ("Modal session was broken
+  with abortModal()", scraped via Firecrawl). The script now records that its own timer fired and
+  decides `TIMED_OUT` from that fact first, with the measured value as the second signal; three
+  more mutations red (flag and code both removed, flag ignored, −1000 restored); the real dialog
+  then printed TIMED_OUT. README, SECURITY.md and `docs/security-architecture.md` no longer call
+  the timeout an "auto-cancel"; `docs/consumers.md` says what a caller should catch.
+- **`get_market_calendar_context` says who holds a session today, per exchange —
+  `sessions_today` (claudia_ui gap #78, register F24).** `is_trading_day` is the primary
+  exchange's flag (NYSE by default) and `holidays_by_exchange` is built from weekdays, so a
+  consumer asking "who is open today?" on a Saturday found nobody in any holiday list and read
+  every exchange as open — claudia_ui's startup briefing printed "All tracked exchanges open
+  today" on Saturday 2026-09-26 and had to carry a weekday rule of its own to stop it. The
+  calendars were already loaded; the answer was not in the dict. Now every exchange's own
+  calendar answers `is_session(today)` in the loop that builds its holiday list, the two
+  assigned together so a failure on either leaves the exchange out of both maps: a Saturday is
+  `False` everywhere, a Friday is `False` for Tadawul (Sun–Thu), a NYSE holiday says nothing
+  about CME or London. On the failure marker the key is `None` — unknown, never an empty map
+  that reads as "nobody open". New optional `today=` (a `date`): the verdicts for that day; the
+  process cache keys on it; `last_trading_day` / `next_trading_day` are then relative to that
+  day's midnight UTC. Operator rule (claudia_ui 2026-09-26): the regular weekly schedule decides
+  first, holidays only subtract, no exchange opens on its weekend — which is what a calendar's
+  session set encodes. Tests compute their dates — the next Saturday, the next Friday, the next
+  NYSE holiday read from the calendar itself — rather than pin one: one verdict per exchange
+  keyed like the holidays, the primary's equal to `is_trading_day`, nobody open on a Saturday,
+  Tadawul closed on a Friday while the others follow their holiday lists, a NYSE holiday decided
+  per exchange, the failure marker's `None`. Seven mutations red (a weekday rule for the
+  calendar, everyone open, the primary's verdict copied to all, the key missing or an empty map
+  on failure, the cache or the seam ignoring the day asked about). README and
+  `docs/api-usage-examples.md` print the key; `docs/consumers.md` says what a consumer can now
+  delete.
+
+### Security
+- **`ClaudeToolkit.execute` validates every call against the tool's input schema (2.2.0; gap 4
+  of `docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`).** Until now only the
+  MCP transport did (invariant 11): a host such as ClaudIA could hand a handler arguments the MCP
+  server refuses, an undeclared argument among them. One validator per tool is built once at
+  import, the way the MCP SDK builds one (`validator_for(schema)(schema)`, no format checker), and
+  a call that fails is refused before its handler runs, with the SDK's own text
+  (`Input validation error: ` and the best-matching error's message, through `redact_text`), and
+  recorded `invalid_input`. The arguments are copied once on entry and the handler runs on the
+  copy. MCP specification, "Servers MUST: Validate all tool inputs". **Breaking, narrowly:** a
+  malformed call is refused on a host's path as it already was over MCP, and a handler's own
+  refusal of a schema-invalid value (a `sec_type` outside `fetch_market_data`'s enum, a `tif` IBKR
+  does not list, an indicator source outside TradingView's list) is no longer reached through
+  `execute()`: the schema's sentence answers instead. ClaudIA's recorded calls were checked: of
+  471 core-tool rows, the same 2 are refused before and after (`get_market_snapshot` with an
+  older argument shape). Tests: 27 new in `tests/security/test_tool_input_validation.py`; five
+  existing tests that sent a schema-invalid value now send a valid one or expect the schema's
+  sentence.
+- **Every string parameter of the 46 tools carries a format (2.2.0; the open half of gap 4:
+  OWASP *MCP Security Cheat Sheet*, practice 2, "`pattern` (or similar) on string fields").**
+  74 fields take one of 15 kinds defined once in `claude_tools.py` (`_STRING_KINDS`, an anchored
+  `pattern` and a `maxLength`), 12 keep their `enum`, and 7 free-text and code fields carry a
+  `maxLength` alone (the queries 1,000, the names 256, `code` the sandbox's 4,096). A kind is the
+  format, never the policy: it accepts every value the handler-side check accepts, case variants
+  included, and a value a handler refuses in its own words still reaches it (`ytd`, `1S`,
+  `TRAIL`, `localhost`, a path outside `~/.ibkr_core`). Every pattern is anchored
+  `^…(?![\s\S])`, so a trailing newline is refused, and is ECMA-262 (compiled in Node, with and
+  without `u`). **Breaking, narrowly:** narrower than the handlers where the operator decided it
+  on 2026-12-02 (whitespace around a value, non-ASCII outside URLs and paths, a date other than
+  `YYYY-MM-DD`, an id over 19 digits), refused with the schema's sentence. ClaudIA's 471
+  recorded calls: no new refusal, no value near a limit. **The tools must be sent to the
+  Messages API non-strict**: Anthropic's strict tool use supports neither `maxLength` nor
+  lookahead (`docs/consumers.md`). The tool list grows by 5,084 characters (11.6%). SECURITY.md
+  § Tool inputs and outputs, *String kinds*. Tests: 65 new in
+  `tests/security/test_tool_schema_strictness.py`.
+- **`delete_cache` runs only on the approval of the host's approver (2.2.0; gap 25; invariant 14).**
+  Every tool definition declares `review`: `"required"` on `delete_cache`, `"not_required"` on the
+  other 45 by name (the operator's decision of 2026-12-01: the alert writes, `sync_flex_trades` and
+  the web tools among them, each with its reason in SECURITY.md § Capability declarations). Any
+  other value, or none, requires review: the declaration fails closed. After the schema check,
+  `execute()` shows the approver a copy of the arguments and runs the handler with its own copy only
+  if the answer is exactly `True`; nothing is kept. Refusals are recorded `review_no_approver`,
+  `review_denied` or `review_error`, an approved call `review: approved`. `public_tool_schema` strips
+  `review` as it strips `capabilities`. The audit record's `actor` is the caller's `actor`; a value
+  other than `model` or `host` is refused (`refused_invalid_actor`) and recorded `invalid`, never by
+  its value. Until now every record said `model`, a host's own calls included. **Breaking,
+  narrowly:** `delete_cache` is refused without an approver, in ClaudIA until it passes one and over
+  MCP, where `main()` passes none. OWASP *AI Agent Security Cheat Sheet* ("Only explicitly low-risk
+  tools skip review"); OWASP MCP guide § 4 (an approval checkpoint for "deleting data"). Not met, by
+  design: "Fail closed when … audit logging fails" (the record is evidence, not a gate;
+  `docs/security-architecture.md` § 9). Tests: 42 new in `tests/security/test_tool_review.py`; the
+  published-schema test now also checks `review`; the two `delete_cache` tests of
+  `tests/claude_tools/test_market_data.py` build their toolkit with an approver. Also corrected:
+  `invalid_input`, Part 1's decision, was missing from `audit.record`'s list and from SECURITY.md
+  § Audit Record.
+- **60 tool calls a minute per toolkit, refused at once above it (2.2.0; gap 8, first half;
+  invariant 16).** The MCP specification: "Servers **MUST**: … Rate limit tool invocations".
+  `rate_limiter.TOOL_CALL_LIMIT = 60` and `TOOL_CALL_WINDOW_S = 60.0` are the one place to change
+  it, with SECURITY.md's figure, which a test reads. `rate_limiter.ToolCallLimit` is a sliding
+  window that never waits: a wait inside a tool call holds the whole MCP server (measured
+  2026-12-01). Each `ClaudeToolkit` holds one; `execute()` asks it right after the actor check,
+  and the MCP server's two local tools count through the same one, so a server has one budget. A
+  call over the limit runs nothing, returns a sentence naming the limit and saying to wait, and is
+  recorded `rate_limited`; it is not counted, so refusals do not push the next admission back.
+  An admitted call counts whatever happens to it next. On MCP a call that fails its schema is
+  refused by the SDK first and is not counted. Why 60: ClaudIA's busiest minute was 10 core calls
+  and its busiest second 4 (471 rows, pre-production), and the operator's word of 2026-12-01. No
+  change in normal use. Tests: 10 new in `tests/security/test_tool_call_limit.py`, and one in
+  `tests/security/test_documented_controls.py` that SECURITY.md's figure equals the constant.
+- **Three audit documents read again against the 2.2.0 tool-layer change (2026-12-02; documents
+  only; nothing installed changes).** Dated addenda; the text above each is left as written.
+  `docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`: gap 4 closed, both halves on
+  both paths; gap 5's mechanism built and its offering unchanged by decision; gap 8's first half
+  closed, the page cap open; gap 25 closed for `delete_cache`, with the alert writes and
+  `sync_flex_trades` low-risk by decision, for the reasons given.
+  `docs/audits/owasp-mcp-guide-applicability-2026-09-14.md`, four rows: § 4's human-in-the-loop
+  answer had been YES for orders while the guide's first example is "deleting data"; § 3's input
+  schemas, now checked on both paths; § 3's resource limits, now with the tool-call limit; § 2's
+  minimal fields, `review` stripped as `capabilities` is.
+  `docs/audits/mcp-security-checklist-2026-11-09.md`: items 6.1, 6.2 and 6.3.
+- **Corrected after the independent review of the 2.2.0 tool-layer change (2026-12-02).** The
+  review read `c413f52..df8e2d4`; each finding was reproduced before any edit.
+  - **A value outside its format is refused with the format named whole.** `_input_refusal` ran
+    the whole message through `redact_text`, whose query-string rule took the `?` of every
+    pattern's end anchor for a query string and cut the pattern there: `get_trades` with
+    `start="2026/01/01"` was refused with `does not match '^(?[redacted]'`, which leaves the
+    model nothing to retry with. The quoted value still passes the redaction; the pattern, the
+    package's own text, no longer does, so the text is again the MCP SDK's. Held by two new tests
+    in `tests/security/test_tool_schema_strictness.py`. `SECURITY.md` § Tool inputs and outputs
+    says the same since a commit of its own: the fix's commit left its sentence as it was.
+  - **A blank `symbol` is accepted again.** `get_trades` reads a blank symbol as no filter, on
+    both its sources, and the agreed rule is that a kind takes blank where a handler reads it as
+    absent; the `symbol` kind refused it. It now takes blank, as `date`, `exchange` and four
+    other kinds do; every other handler receives it as before 2.2.0.
+  - **A dotted exchange code is accepted.** The `exchange` kind took letters, digits and `_`,
+    the characters of the 166 codes in the live capture, and so refused `ENEXT.BE`, a code IBKR
+    names on its own European fee page and one `search_contract` can hand back for the model to
+    re-call with. It now takes `.` too. The value reaches IBKR only as a query parameter.
+  - **A symbol may not end in a space.** The operator decided that whitespace around a value is
+    refused, and `docs/consumers.md` says so; the `symbol` kind, which takes a space inside for
+    share classes, took one at the end too (`"AAPL "` passed). A space is now accepted only
+    between two other characters. ClaudIA's 471 recorded core-tool calls give no new refusal.
+  - **Stated: a host's own calls share the tool-call budget** (documents only; nothing installed
+    changes). One budget per toolkit is the decision of 2026-12-01, and a host's calls are counted
+    with the model's, whatever their `actor`; neither `SECURITY.md` nor `docs/consumers.md` said
+    that the model can spend a budget the host's own calls then meet. Both do now.
+  - **Stated: an input that cannot be copied raises before any record** (a docstring; no
+    behaviour changes). `execute()` copies its arguments before the audited block, so a value
+    that cannot be deep-copied, such as a lock, raises from the copy and leaves no record, while
+    the docstring said every call leaves one. Inputs are JSON values, as the model and the MCP
+    SDK send them, and no caller in this package or in ClaudIA passes anything else; the
+    docstring now names the limit instead of code being added for a case no caller has.
+- **The 2026-12-01 corrections below, corrected after their own independent review
+  (2026-12-01). The wording of the two "not signed in" messages is the one installed change;
+  the rest is documents, docstrings and comments.**
+  - **The messages** said to add `--env-file` when the application reads its own `.env`. A
+    server set up in a client's `env` block, as `docs/mcp-server-reference.md` shows, has no
+    `.env`, so that advice sent its operator to sign in to another token file. They now say to
+    run the command with the application's own `GDRIVE_*` settings, `--env-file` naming a
+    `.env` that holds them. The library's still fits the 300-character cap whole.
+  - **Sentences:** the standard-output ones each name their exceptions, a server started with
+    standard error closed among them (measured); "each was run before the change and failed"
+    is replaced by the record (23 of 26 red, three controls passed; which test caught each
+    planted break was not recorded); what Google answers for a token granted for another
+    scope is no longer stated (not measured); token files that still raise `AttributeError`
+    are named; the full read's addendum lists every limit left and says which findings were
+    run and which read; the security-suite table rows and the logging sentences follow.
+- **The records of the 2026-11-30 sign-in and protocol-stream change, corrected after its
+  independent review (2026-12-01; documents, docstrings and comments only; nothing installed
+  behaves differently).** On the operator's word: "fixing the sentence rather than building
+  code to make it true".
+  - **Standard output** was said to be reserved for the protocol "by construction and by
+    test". It is while the stdio transport runs. Start-up before it and shutdown after it are
+    not covered, nor output buffered before it started, nor a write to `sys.__stdout__` that is
+    flushed after it ends (those two measured); the tests run in-process. A new addendum to
+    the full read answers its stdio line **PARTIAL**, not YES, and lists what is left as limits.
+  - **Also corrected:** which tools say "not signed in" (`firecrawl_search` does not); which
+    warning and error lines carry account data; "each test seen failing first"; a comment that
+    said the readers refuse a token granted for another scope (such a token loads as usable;
+    what Google then answers was not measured);
+    the Crawl4AI fact in the decision log, now attributed to its docstring; stale texts in
+    `docs/windows-setup.md` and in the `cache.py` and `web_scraper.py` docstrings.
+  - **Added:** the `RuntimeWarning` Python prints before the sign-in command starts is named as
+    harmless in `docs/mcp-server-reference.md`; `docs/consumers.md` has the entry for the
+    sign-in change.
+- **The Drive sign-in command reads only its two settings and signs in over a broken token
+  file; the "not signed in" messages name `--env-file` (2026-12-01).** From the same
+  independent review of the 2026-11-30 change, each reproduced first.
+  - `python -m ibkr_core_mcp.gdrive_auth` built a whole `Config`, whose loader exports every
+    line of the `.env` but this package's secret names into the process, and so into the
+    browser the command starts: with `--env-file` naming a host's `.env`, the host's own
+    secrets. That is what feedback A9 removed from every one-setting read on 2026-11-27. It now
+    reads `GDRIVE_TOKEN_FILE` and `GDRIVE_CREDENTIALS_FILE` one by one (`config._setting`).
+  - A token file that is empty, not JSON or missing a field raised `ValueError` through
+    `gdrive_auth.load_or_refresh_credentials`: the command crashed and a tool gave its generic
+    sentence. Such a file now counts as no usable token, which that function's docstring had
+    always promised ("never raises", corrected: it still raises when a refresh cannot reach
+    Google). The command signs in over it. **A consumer that calls the function gets `None`
+    for such a file** where it got the exception. Other malformed files (JSON that is not an
+    object; an `expiry` that is not a string) still raise google-auth's `AttributeError`.
+  - Both messages now say to run the command with the application's own `GDRIVE_*` settings,
+    `--env-file` naming a `.env` that holds them; run with other settings, it signs in to
+    another token file.
+  - Held by `tests/security/test_drive_sign_in.py`. Package files changed: `gdrive_auth.py`,
+    and one sentence in `claude_tools.py`.
+- **The MCP server's own warnings reach its standard-error handler when it runs as
+  `python -m` (2026-12-01).** The independent review of the 2026-11-30 change below found it,
+  and a fresh interpreter showed it: run as `python -m ibkr_core_mcp.mcp_server`, the server's
+  logger was named `__main__`, outside the package, so the new handler never saw a fired price
+  alert, the SSE token's line or a stream error; Python's last-resort handler printed them,
+  unscrubbed. The logger is now named `ibkr_core_mcp.mcp_server`, held by
+  `tests/security/test_protocol_stream.py`. The SSE token's line is reworded so that the scrub
+  keeps how a client sends the token (it read `clients must send '[redacted]`). And the
+  sentences that said these lines were discarded until 2026-11-30 are corrected: only the
+  package's own records were.
+- **The Google Drive grant stays the whole Drive, and an account used for nothing else is
+  recommended for it (2026-12-01; documents only; nothing installed changes).** Gap 3 of the full
+  read of 2026-11-30 (`docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`),
+  decided by the operator: "I want to migrate out of my personla Goog drive to a dedicated on with
+  more space and no contraints. We will add also to a readme that is is recommended to use a
+  dedicated good acc for it."
+  - **Why the scope is not narrowed.** Google publishes no OAuth scope limited to one folder.
+    `drive.file` reaches only files the application created or was given, so it cannot see the
+    Flex statements the operator places in Drive by hand; that is why `f036b9b` widened it on
+    2026-06-23. A service account cannot own files on a personal Google account. With the grant
+    wide, what it reaches is made small by the account instead. Researched 2026-11-30 against
+    Google's own pages and nine open-source projects.
+  - **What changed:** the README (a paragraph above the settings table, and the two Drive
+    credential rows); `SECURITY.md` § Google Drive Parquet Cache; `docs/security-architecture.md`
+    (a decision-log row; the known limit says the grant is kept and why); a dated addendum to the
+    full read.
+  - **Not changed:** the scope in the code (`auth/drive`, in `cache.py` and `web_scraper.py`).
+    Nothing makes a user take a dedicated account: it is a recommendation.
+  - Sources: https://developers.google.com/workspace/drive/api/guides/api-specific-auth and
+    https://support.google.com/cloud/answer/15549945
+- **A tool call can no longer start Google's sign-in; in the stdio transport standard output is
+  reserved for the protocol; and the server's warnings reach standard error (2026-11-30).** The
+  second fix after the full read of that day
+  (`docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`, gaps 14 and 18, both
+  found by reading), on the operator's word: "I propose we adress these and resolve".
+  - **What is asked.** MCP specification, revision `2026-07-28`, stdio transport: "The server
+    **MUST NOT** write anything to its `stdout` that is not a valid MCP message." And: "The
+    server **MAY** write UTF-8 strings to `stderr` for any logging purposes including
+    informational, debug, and error messages."
+    https://modelcontextprotocol.io/specification/2026-07-28
+  - **The sign-in.** With no usable token, `GDriveCache._get_service` and
+    `WebDocsStore._get_service` ran Google's interactive flow where the call stood. Tool handlers
+    reach both, so a model's tool call could open a browser on the operator's machine, start a
+    listener on a local port and block until somebody signed in; by its source
+    (google-auth-oauthlib 1.5.0, `flow.py`) the flow also prints its prompt to standard output.
+    Read, not run. Both classes now raise `DriveSignInRequiredError`, and a tool that reads the
+    Drive cache answers `Tool '<name>' failed: Google Drive is not signed in on this machine.
+    The operator runs `python -m ibkr_core_mcp.gdrive_auth` in a terminal with this
+    application's GDRIVE_* settings (`--env-file <path>` reads them from a .env) and signs in;
+    then retry.`
+    (`crawl_site` and the Flex sync's backup line carry the error's own text, which names the
+    command; `firecrawl_search` notes only that its Drive snapshot failed.) That command is
+    new: it opens the browser, writes the token with mode 0600 and never prints it.
+    `gdrive_auth.sign_in` is the one function of the package that starts the flow, and the
+    command is its one caller.
+  - **Standard output.** For as long as the stdio transport runs, file descriptor 1 and
+    `sys.stdout` point where standard error points, and the transport writes through a duplicate
+    of the real standard output taken first (`mcp_server._stdout_reserved_for_the_protocol`). A
+    stray `print`, a library's banner and a child process that inherits the descriptor land on
+    standard error. Checking this package's own `print` calls would not have held the sentence
+    above: libraries print too, and by version. Crawl4AI 0.9.2's logger defaults to standard
+    error "so that log output does not pollute stdout-based transports such as MCP stdio", the
+    default before that being standard output, and the floor here is 0.5.0. **Not covered:**
+    start-up before the transport and shutdown after it (by reading, nothing of this package
+    prints there), output a library had buffered before the transport started, a write to
+    `sys.__stdout__` during it, which reaches the real standard output when the process ends,
+    and a server started with standard error closed, where nothing is redirected (those three
+    measured 2026-12-01). The tests run in-process; none drives a real client.
+  - **The log records.** The package attaches only a `NullHandler` to its logger and the server
+    attached nothing else, so the stock server discarded the package's records, a failed write
+    of the audit record among them. The server's own lines (a fired price alert, the line
+    saying where the HTTP transport's token was written, a stream error) were printed instead,
+    unscrubbed, by Python's last-resort handler: run as `python -m`, the server's logger was
+    `__main__`, outside the package. Both measured in a fresh interpreter on 2026-12-01.
+    `mcp_server.main` now puts one handler on the package's logger before it reads the
+    configuration, and the server logs as `ibkr_core_mcp.mcp_server`: warnings and errors, one
+    line each, the message through `redact_text` and an attached exception through
+    `redact_error`, no traceback.
+    **Informational records stay off**; they were never read for what they hold.
+  - **Held by tests:** `tests/security/test_drive_sign_in.py` (16) and
+    `tests/security/test_protocol_stream.py` (9). Before the change 23 of the 26 new or
+    rewritten tests went red (19 failed, 4 errors) and the three that passed are controls; most
+    of the tracebacks the saved run keeps show a name that did not exist yet rather than the
+    behaviour. Sixteen planted breaks were each caught by the suite; which test caught each was
+    not recorded (this said "each seen failing first" until 2026-12-01). The test that required
+    a revoked token to send
+    the operator through the browser (audit finding WEB-03, 2026-09-16) now requires the
+    sign-in error instead; what WEB-03 was about, that the refusal is caught and not
+    propagated, is kept.
+  - **Not held.** Whether each library keeps quiet on standard error. And the warning lines are
+    not reviewed one by one; among them, a warning carries an account id, an error carries
+    IBKR's answer to an order that did not attach, and a warning carries up to five skipped
+    Flex trade records. They go to the operator's own standard error.
+  - Package files changed: `gdrive_auth.py`, `cache.py`, `web_scraper.py`, `mcp_server.py`,
+    `claude_tools.py` (one sentence in `_safe_error`), `exceptions.py`, `__init__.py`, and a
+    comment in `flex_query.py`. No module added.
+- **Every tool's input schema is closed: on the MCP transport an argument a tool does not declare
+  is refused before a handler runs (2026-11-30).** The first fix after the full read of that day
+  (`docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`, gap 4), on the operator's
+  word: "I propose we adress these and resolve".
+  - **What a client of the server sees:** a call that carries an argument the tool's schema does
+    not name is answered `Input validation error: Additional properties are not allowed ('<name>'
+    was unexpected)`, and the handler does not run. Until now the argument passed validation and
+    was ignored: `fetch_market_data` validated with an argument nobody had declared (measured
+    in-process that day).
+  - **What is asked.** OWASP, *MCP Security Cheat Sheet*, practice 2: "Use strict JSON Schema for
+    tool parameters: set `additionalProperties: false` and use `pattern` (or similar) on string
+    fields so only declared parameters and valid formats are accepted."
+    https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html
+  - **What changed:** `"additionalProperties": False`, written out in each of the 46 schemas: the
+    44 of `claude_tools.TOOL_DEFINITIONS` and the server's own two in `mcp_server.py`. Schema
+    literals only; no handler changed.
+  - **Held by tests.** `tests/security/test_tool_input_validation.py` drives three more
+    malformed sets through the server's real request handler: an undeclared argument on a tool
+    with properties, on one with none, and on a server-local one. Its existing probe shows each
+    reaches the handler once validation is off. New `tests/security/test_tool_schema_strictness.py`
+    holds two properties. Every object in every schema is closed, at any depth. And no handler
+    reads an argument its schema does not declare, followed into the helpers it hands its
+    arguments to, because with the schemas closed such an argument could no longer arrive over
+    MCP; none was found, and a use of the arguments the probe cannot follow fails the test
+    rather than passing it.
+  - **How the tests were checked.** Four of the 21 new tests were seen failing before the
+    change, for the behaviour: the three undeclared-argument sets and the test that every
+    schema is closed. The test that no handler reads an undeclared argument passes on the code
+    as it is, because none does; it is held by six planted breaks, run through
+    `scripts/audit/mutation_battery.py` and each caught, three of them a planted read or a use
+    the probe cannot follow. The other new tests check the two probes themselves. The probes'
+    limits, none of which occurs in the code today, are listed in the test's docstring.
+  - **Not done here: the `pattern` half.** No string field carries a `pattern`. A wrong pattern
+    refuses a real symbol or a real date, and the formats differ by instrument, so it is a pass
+    of its own, field by field. It followed later in 2.2.0 (*Every string parameter of the 46
+    tools carries a format*, above).
+  - **Who is affected:** a client of the MCP server that sends an argument a tool does not
+    declare, including one that adds keys of its own inside a call's arguments; it is now
+    refused where it was ignored. The MCP SDK carries `_meta` beside a call's arguments, not
+    inside them, so that key is not affected.
+  - **Who is not affected:** a host that calls `ClaudeToolkit.execute` directly. That path has no
+    schema step, before or after. The schema such a host shows a model now carries the key.
+  - Package files changed: `ibkr_core_mcp/claude_tools.py` and `ibkr_core_mcp/mcp_server.py`.
+- **The gateway image scan's findings are decided one by one, and the scan stops for anything new
+  (2026-11-29; CI, documents and one test file — nothing installed changes).** The
+  `gateway-image-scan` job had been red on every run since its first: 85 findings (15 critical,
+  70 high, under 83 advisory ids), every one in a library jar IBKR ships inside its Client Portal
+  Gateway zip. IBKR has published no build since 24 April 2023 and this package cannot patch
+  IBKR's jars, so a job that was always red could report nothing new.
+  - **Each finding was read and placed.** Against its advisory's own words (NVD's record for each
+    id) and against the gateway as shipped: the names every class file refers to, IBKR's launch
+    script and logging configuration, Vert.x 3.5.0's source for its defaults. 56 name a condition
+    this image does not meet (44 of them need Jackson's "Default Typing", which nothing in the zip
+    switches on; two critical ones apply on Windows only). 24 are in code nothing in the zip refers
+    to, or in a feature left off (HTTP/2, SNI, decompression, the DNS resolver). 5 are in code the
+    gateway uses and are an accepted risk: CVE-2019-20444 and CVE-2026-33870 in netty's HTTP/1.1
+    decoder, CVE-2025-52999, CVE-2020-36518 and CVE-2026-89425 in Jackson's JSON parsing. None was
+    tried against a running gateway, and the reading does not see a class loaded by name at run
+    time.
+  - **`security/trivy-ignores.txt`** lists every accepted id on a line of its own, under its
+    reason, and the job reads it. A finding that is not listed stops the job.
+  - **`security/gateway-zip.sha256`** records the build the list was made for, and the same job
+    checks IBKR's zip against it. A new build stops the job, and every entry is then placed again.
+  - **No entry expires by date.** A new advisory and a new build are what change an answer, and
+    each stops the job on the weekly run or at the next push; 25 of the 83 advisories were
+    published after IBKR's build date. The operator, 2026-11-29: "This blocking type seems much
+    better imo that using an arbitrary number of days".
+  - **Blocking came in two stages.** The job stayed informational until a green run and one
+    deliberate red run had both been seen, which they were the same day; then
+    `continue-on-error` went, in a commit of its own, and a CRITICAL or HIGH finding that has a
+    fix now fails the run (both below).
+  - **Leaving the jars' folder out of the scan was considered and rejected.** The operator,
+    after the standards were read: "avoiding the folder was not a good call". NIST SP 800-218
+    (RV.2.1, RV.2.2) asks that each vulnerability be analysed and its risk response recorded;
+    OWASP's Vulnerable Dependency Management Cheat Sheet that an ignore "must only cover the CVE";
+    this package's baseline, the OWASP MCP guide, to "monitor for new CVEs" and to "Break any build
+    which exceeds your risk tolerance".
+  - **Held by** `tests/security/test_image_scan_accepted_findings.py`, 21 tests: an id without a
+    reason, listed twice or carrying a date; a job that no longer reads the list or checks the
+    build; a listener that is no longer TLS, or a gateway no longer started by IBKR's own script,
+    which five and three accepted findings rest on. Each rule has a planted case that must be
+    reported. Seen red before the two files existed.
+  - **Documents:** `SECURITY.md` gains § "Supply Chain — the libraries inside IBKR's zip" and its
+    sentence on the scan is corrected; `docs/security-architecture.md` § 7's row, a decision-log
+    row and a recipe; `CLAUDE.md`; `docs/gateway-auth-reference.md`; `docs/test-coverage.md`
+    (2,909 unit tests).
+  - **Seen in CI the same day, both ways.** The scan passed on the list for the first time (run
+    46342096518). Then, with one id, CVE-2019-20444, taken off the list on a scratch branch, it
+    failed with that one finding and named it, while the check of IBKR's zip still passed (run
+    46343105597); that branch's pull request was closed unmerged. The job was still informational
+    then: the failing scan turned the job red, and the run concluded "success".
+  - **Blocking since 2026-11-29 (the second stage, a commit of its own).** `continue-on-error` is
+    removed from the job, so a failed scan, or a failed check of IBKR's zip, fails the run. The
+    operator had asked whether this was still needed once the red run had been seen ("is this
+    really necessary since we have evidence it turns red"); that run is what showed it: the job
+    failed and the run concluded "success", so while the job was informational a red scan stopped
+    nothing. The test file gains two rules, each seen failing first and each with planted cases:
+    neither the job nor one of its steps is `continue-on-error`, and the scan step exits 1 on a
+    finding. It is 28 tests now, and the suite 2,916. In `docs/security-architecture.md` the
+    job's row says blocking, and in the CI diagram the job is drawn as a gate. Not seen: a whole
+    run failed by the scan. That a job's failure fails its run once the setting is gone is
+    GitHub's documented behaviour: the setting "Prevents a workflow run from failing when a job
+    fails"
+    (https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idcontinue-on-error).
+  - **Corrected after a line-by-line check of the documents (2026-11-29).** The README and
+    `GatewayManager.build_image`'s docstring gave IBKR's zip as about 60 MB; it is 10,542,956
+    bytes, about 10 MB. The README's sentence on what CI adds named two jobs of four and now names
+    the SBOM and the image scan. `SECURITY.md` now says the 85 are the critical and high findings
+    that have a fix, the only ones the job asks for; gives all five kinds of group A and all of
+    group B; says three of the five HTTP/2 findings, not all, would be in reach on a cleartext
+    listener; counts eight accepted findings resting on the listener and the launch, not nine;
+    and has a row in its audit history. The security architecture's recipe said a finding outside
+    IBKR's jars "is fixed"; it now says fixed where this package can, and otherwise read, placed
+    and listed, as the rule is. An earlier wording of this entry said six where it now says five.
+  - Sources: https://cheatsheetseries.owasp.org/cheatsheets/Vulnerable_Dependency_Management_Cheat_Sheet.html ,
+    https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-218.pdf ,
+    https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-40r4.pdf ,
+    https://www.fedramp.gov/legacy/playbook/csp/authorization/poam/ ,
+    https://trivy.dev/docs/v0.70/guide/configuration/filtering/
+- **`SECURITY.md` no longer says a neighbouring container needs a session cookie (feedback B4
+  from the ClaudIA side, 2026-11-25; corrected 2026-11-29 — documents only, nothing installed
+  changes).** § "Residual risk — Docker bridge-network sibling containers" had accepted that
+  risk since 2026-07-12 for two reasons. The first, "exploiting this still requires a valid IBKR
+  session cookie", is false: the gateway serves a request with no cookie on its authenticated
+  session (measured 2026-10-13 and 2026-11-09, both already in that file), and on 2026-11-12 IBKR
+  accepted two order modifications and two cancellations from clients that had been given no
+  cookie. So, by reading and not measured from a container, a container on Docker's default
+  bridge can use the gateway's API while a session lives, order writes included, and such a
+  request passes neither of this package's gates. The second, "It also only matters if the host
+  is also running unrelated Docker workloads", is a condition nothing checks, and it was not met
+  on the development machine between 2026-11-12 and 2026-11-19. The section then said the risk is
+  not closed, and that a network of its own for the gateway was not built and not decided; the
+  entry below records the measurement and the decision of the same day.
+  `docs/security-architecture.md` § 9's line agrees with it, and so does the new section on
+  IBKR's jars, which said the reach of such a container "was not measured" when it had been seen
+  live in July 2026. Not corrected here: the other sentences on the cookie that the same feedback
+  names.
+- **A container on the same machine that has a network is answered by the gateway while a session
+  lives: measured (2026-11-29; documents, and a comment in the scan's accepted list; nothing
+  installed changes).** The entry above
+  corrected the reason "by reading". The same day the operator ran a look on Docker Desktop
+  (engine 29.9.3) with a session held: the package's reachability probe, `GET /tickle` with no
+  cookie, once from the host and seven times from throwaway containers made from the gateway's
+  own image, HTTP statuses only. A container on the default bridge and one on a Docker network of
+  its own were both answered 200, at the gateway container's address and through
+  `host.docker.internal:5055`; a port nothing listens on gave no answer (the control); a container
+  with `--network none` got none. Only the probe was sent from a container, and no order write.
+  - **What it means.** By reading, such a container can use the gateway's API while a session
+    lives, and its requests pass neither gate: the gates are in `IBKRClient`, and the gateway
+    cannot tell whether one ran. A network of its own for the other container kept nothing out,
+    which is not what Docker's port-publishing page leads one to expect of a port published on
+    the localhost address ("only the Docker host can access the published container port"); why
+    is not established. A network of its own for the gateway, which `SECURITY.md` once called
+    cheap, was not measured; by reading it would not close the way in through the host, and it is
+    not built.
+  - **Against the guidance.** The OWASP MCP guide asks a local MCP server on HTTP to "still
+    utilize explicit authorization/authentication"; the MCP security best practices give "Require
+    an authorization token" as an example. This package's own server does (invariant 10). The
+    gateway is not an MCP server, but it is the local HTTP service that holds the session. It is
+    IBKR's, it asks a caller for no credential, and its shipped settings name nothing that
+    identifies one. `SECURITY.md` says so, and that nothing is built in front of it.
+  - **What holds meanwhile is a rule, not a control** (the operator, 2026-11-29): a container
+    that needs no network runs with `--network none`; one that needs the network runs only while
+    the gateway holds no session. NIST SP 800-190 § 4.3.4 asks for more than that, one
+    sensitivity level for a host, and `SECURITY.md` says so.
+  - **Documents:** `SECURITY.md` § "Residual risk — Docker bridge-network sibling containers"
+    (what was measured, what follows by reading, the guidance, the rule, what is not built and
+    not measured); a paragraph under § "Order Execution Security — Two-Gate System" saying what
+    "all" and "no bypass" cover; a row in its audit history; the sentence in the section on
+    IBKR's jars; and five sentences elsewhere in the file that the measurement qualifies (network
+    policy as "not applicable", the §6 row, "local machine access", the SSE row's "whatever the
+    caller", the gateway container's "no access to … other containers").
+    `docs/security-architecture.md`: a principal added to § 1, a scope note above the invariants,
+    § 9's line and a decision-log row. A dated addendum in each of
+    `docs/audits/owasp-mcp-guide-applicability-2026-09-14.md` and
+    `docs/audits/mcp-security-checklist-2026-11-09.md`, whose rows are left as written.
+    `security/trivy-ignores.txt`: one sentence in the note above group C, written by the
+    generator as before; no id changes. Seven retrievals recorded in
+    `docs/audits/audit-evidence/scrapes/manifest.json`. Two lines of the entry above.
+  - **Read by a second reader before it was committed, twice.** A first version stated inferences
+    as measured (among them that such a container "can use the gateway's API", and that a network
+    of its own for the gateway "closes nothing"), used one sentence of Docker's page for more
+    than the page supports and left out two, and cited for helper containers an OWASP sentence
+    that speaks of the server's own processes. Those are corrected above. Every quotation, in the
+    first version and in this one, was found verbatim.
+  - **Not corrected here:** the sentences of `SECURITY.md` that still describe the session as
+    resting on the cookie (§ Gateway Session, and one row of the defense-in-depth table); the
+    file now says they are stale. And two sentences of the README, on the gates and on the
+    gateway's binding.
+  - Sources: https://docs.docker.com/engine/network/port-publishing/ ,
+    https://docs.docker.com/desktop/features/networking/networking-how-tos/ ,
+    https://genai.owasp.org/resource/a-practical-guide-for-secure-mcp-server-development/ ,
+    https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices ,
+    https://owasp.org/www-project-mcp-top-10/ ,
+    https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-190.pdf
+- **The gateway asks its callers for no credential: read again before any fix, and it is wider
+  than a container (2026-11-30; documents only; nothing installed changes).** The entry above
+  records the measurement. The operator asked for the issue to be read against OWASP and the MCP
+  guidance once more, and then that nothing be patched before the guidelines a fix is held to are
+  settled. The read is a new dated document, `docs/audits/gateway-caller-exposure-2026-11-30.md`.
+  Nothing was run against a gateway for it, and nothing is built.
+  - **What it finds.** The weakness is more than one of networks. The two gates are enforced in
+    `IBKRClient`, and the gateway, the last program before IBKR, authenticates nobody: CWE-306,
+    and CWE-602, a server that relies on the client for a protection meant to protect the
+    server. By reading, a program on the machine itself is answered too, not only a container:
+    the first row of the measurement is the host with no cookie, one request typed by the
+    operator. The package does not see such a caller: it lists no other container, reads the
+    gateway's log for the lines of a login only, and its audit record holds the tool calls it
+    served and the order and session writes it made, not every request.
+  - **Who could be shut out, by reading; nothing is built.** A caller without the operator's
+    identity, by a credential it cannot obtain, provided the gateway's own listener can be
+    confined to its container's loopback, which is not known. A program running as the operator
+    that merely finds the port could be held to what the SSE server already asks: a secret to
+    find. A program running as the operator and aimed at this setup could not be shut out by
+    this package on one account, and the documents say why.
+  - **IBKR.** Of the Web API's three authentication methods, its pages list the gateway alone
+    for an individual account ("OAuth 2.0 is not available to Individual account structures").
+    IBKR's other APIs were not read. The same pages describe a restriction set at IBKR that
+    blocks a user from placing orders; whether an individual account has it is not settled
+    there, and whether it blocks modifying and cancelling is not stated.
+  - **The guidance.** The package's two baselines and the OWASP MCP Top 10 are unchanged; the
+    other standards it cites were not checked. Four sources it has never been read against were
+    found: OWASP's *MCP Security Cheat Sheet*, *Securing Agentic Applications V2* and *A
+    Practical Guide for Securely Using Third-Party MCP Servers*, and the OpenSSF baseline for
+    open-source projects. They are read on this issue only. Nothing in the repository watches
+    such sources for a change; a watch is proposed and not built.
+  - **Found by the reader who reviewed the text, by reading and not run:** a second local
+    listener of the same kind. For a site with a saved login profile the scraper starts its
+    browser through Crawl4AI's managed mode, and Crawl4AI 0.9.2 launches that browser with a
+    remote-debugging port (9222 unless set). It concerns the web tools' saved logins, not the
+    brokerage session. Recorded in the audit document's § 9 and in the architecture's known
+    limits; nothing is changed for it.
+  - **Corrected in passing.** `SECURITY.md` and `docs/external-docs-reference.md` cited the MCP
+    transports specification at `2025-06-18`, two revisions back; they cite the current page,
+    whose three rules are the same. A cell of `SECURITY.md` § External Baselines still called the
+    client transcript the audit trail, three weeks after the package began keeping its own
+    record.
+  - **Noted, not changed.** `--transport sse` is the HTTP+SSE transport, which the MCP
+    specification lists as deprecated since protocol version `2025-03-26`, saying existing
+    implementations "SHOULD migrate to" Streamable HTTP. That is not done and no replacement is
+    decided. Its controls are unchanged and it is off by default.
+  - **Not built, and not adopted.** The document proposes eight requirements for a fix and
+    judges six designs against them: a front door for the gateway that asks every request for a
+    secret; the gates enforced at that front door; sessions under an IBKR user that cannot
+    trade; a comparison of the gateway's log with the package's own record; a separate machine
+    or account for the session; and doing without the gateway, which IBKR's pages do not list
+    for an individual account. By that read a narrower address list or another Docker network
+    would not close the finding alone, since an address is not by itself a credential
+    (CWE-291; NIST SP 800-207, by analogy); the sources still count such measures as a useful
+    part.
+  - **Checked before it was offered for a commit.** An independent reader was given the change
+    and the saved sources and asked to find what does not hold. It reported thirty points:
+    inferences written as facts ("can be shut out completely", "the audit record holds what
+    this package sent"), a regulation quoted short of the words that limit it, three sources
+    said to ask for more than they do, and the second listener above. All are applied; the
+    corrections were not read a second time.
+  - **Documents:** the new audit document; `SECURITY.md` (§ External Baselines, the paragraph
+    under § Two-Gate System, § MCP Transports, § Residual risk — Docker bridge-network sibling
+    containers, § Audit Record, the audit history); `docs/security-architecture.md` (§ 7, a
+    decision-log row, four lines of § 9, § 11); a dated addendum in
+    `docs/audits/owasp-mcp-guide-applicability-2026-09-14.md` and a dated follow-up in
+    `docs/audits/mcp-security-checklist-2026-11-09.md`, whose rows are left as written;
+    `docs/external-docs-reference.md`; the catalog row in `docs/README.md`; a paragraph in
+    `CLAUDE.md` saying what "There is no bypass" covers; 32 retrievals in
+    `docs/audits/audit-evidence/scrapes/manifest.json`.
+  - **Not corrected here:** the README's two sentences on the gates and on the gateway's binding,
+    and the sentences of `SECURITY.md` that still rest the session on the cookie, which that file
+    lists.
+  - Sources: https://cwe.mitre.org/data/definitions/306.html ,
+    https://cwe.mitre.org/data/definitions/602.html ,
+    https://github.com/OWASP/ASVS/tree/master/5.0/en ,
+    https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-207.pdf ,
+    https://pages.nist.gov/800-63-4/sp800-63b.html ,
+    https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html ,
+    https://genai.owasp.org/resource/securing-agentic-applications-v2/ ,
+    https://baseline.openssf.org/versions/2026-08-28 ,
+    https://modelcontextprotocol.io/specification/2026-07-28/deprecated ,
+    https://www.interactivebrokers.com/docs/web-api/authentication/introduction
+- **OWASP's MCP Security Cheat Sheet and the MCP specification's current revision, read against
+  the whole package (2026-11-30; documents only; nothing installed changes).** The entry above
+  followed one issue and met two sources the package had never been read against as a whole.
+  The operator asked for the full assessment before any plan of fixes: "we are risking overkill
+  for not actually solving the issue : IBKR's gateway itself". It is a new dated document,
+  `docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`. Nothing is built and
+  nothing was run against a server or a gateway.
+  - **The count.** The cheat sheet's 69 bullets: 10 held, 19 in part, 8 not held, 32 not
+    applicable, most of those because they are asked of the program that uses a server. Sixteen
+    lines selected from the specification at revision `2026-07-28`: 6 held, 2 in part, 5 not
+    held, 3 not applicable. The totals are counted from the document's tables by a script.
+  - **Twenty-five gaps, each listed once, with whose it is.** Two bear directly on an order, and
+    both rest on IBKR: the gateway authenticates no caller, and the session it serves has every
+    right of the login. The others are the package's own or shared with the host or the
+    operator.
+  - **In no document before this read.** When a tool needs Google Drive and finds no usable
+    token, the package runs Google's interactive sign-in from inside the server's process: by
+    its source it prints to standard output, which in stdio mode is the protocol stream, opens a
+    browser and listens on a local port (read, not run). The stock server discards the package's
+    own log records, because the package's logger has only a `NullHandler` and `main()`
+    configures none: a fired price alert and a failed audit write reach nobody (corrected
+    2026-12-01: only the audit write did; the alert was printed unscrubbed). No tool schema
+    sets `additionalProperties` to false or a `pattern`: measured in-process on the 44
+    definitions, an argument a schema does not declare passes validation, while a missing
+    required argument is refused. The server is what the specification calls a legacy one, at
+    revision `2025-11-25` at most by the installed SDK. And an unknown resource address is
+    answered as a success, where the specification asks for a JSON-RPC error.
+  - **On record only as a commit message.** The Google Drive grant is `auth/drive`, the whole
+    Drive. It was `drive.file` until commit `f036b9b` (2026-06-23), widened because that scope
+    "couldn't see user folders"; `docs/audits/security-audit-2026-05-26.md` still records the
+    narrow scope as a pass.
+  - **Named against a practice for the first time:** the brokerage tools and the web tools are
+    one server, where the cheat sheet asks that sensitive servers be kept apart from
+    general-purpose ones. The risk itself has been in `SECURITY.md` since 2026-09-14, and by
+    reading, two servers would not close it alone.
+  - **The operator's direction on the first report,** recorded in the decision log: for the two
+    gaps that rest on IBKR, understand them exactly and put a record and an alert around them,
+    and build nothing around the gateway; for the Drive grant, the tool schemas and standard
+    output, "I propose we adress these and resolve". Nothing is fixed in this entry.
+  - **Checked before it was offered for a commit.** An independent reader reported twenty-eight
+    points on the first text. Each held. Among them: the first text said nothing in the
+    server's path writes to standard output, which the sign-in path disproves; it said no
+    document discusses the Drive scope, where one does and says the opposite; eight answers
+    were too generous; three references named a test or an invariant that does not hold what
+    was said. All are applied, and the document's last section says what changed. The
+    corrections were not read a second time.
+  - **Documents:** the new audit document; a paragraph in `SECURITY.md` § External Baselines
+    and a row in its audit history; one bullet of `docs/security-architecture.md` § 9, a
+    decision-log row and one line of § 11; the catalog row in `docs/README.md`; one row of
+    `docs/external-docs-reference.md`; eleven retrievals in
+    `docs/audits/audit-evidence/scrapes/manifest.json`.
+  - Sources: https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html ,
+    https://modelcontextprotocol.io/specification/2026-07-28 ,
+    https://modelcontextprotocol.io/specification/2026-07-28/changelog
+- **A gated write's own request is sent once (feedback A8 from the ClaudIA side, 2026-11-25;
+  the operator, 2026-11-28: "yes agree to the fix, it is safer as well").** After one Touch ID
+  and one dialog, every gated write's POST and the cancel's DELETE went through `with_retry`,
+  which sends a request again on a 429 and on a 503 with no message of IBKR's: up to four
+  identical requests, 1, 2 and 4 s apart, and the accepted answer of a later one returned. An
+  empty 503 does not say whether IBKR took the order, so the second request could be a second
+  order nobody authorised. Measured by the feedback with a stand-in on 2.1.0 and 2.2.0; never
+  seen live. IBKR documents a 503 on its place, modify, cancel and reply endpoints as "service
+  is unavailable. For example if request takes more than 10s due to some internal service
+  unavailability, request aborted and this status returned", and not whether the order was
+  taken (https://www.interactivebrokers.com/docs/web-api/api-reference/trading/trading-orders/submit-new-order,
+  and the same sentence on `modify-open-order`, `cancel-open-order` and `confirm-order-reply`);
+  a 429 is documented on its pacing page, and what it leaves is not
+  (https://www.interactivebrokers.com/docs/web-api/v1/pacing-limitations). For the six POSTs,
+  RFC 9110 § 9.2.2: "A client SHOULD NOT automatically retry a request with a non-idempotent
+  method unless it has some means to know that the request semantics are actually idempotent,
+  regardless of the method, or some means to detect that the original request was never
+  applied." The cancel's DELETE is idempotent by the same section's definition; it is sent once
+  by the rule that one Touch ID and one dialog authorise one request (the operator, 2026-11-28,
+  on the review's question: "Keep sent once").
+  `IBKRClient._post` gains a keyword-only `max_retries`, its default unchanged, and seven
+  order-write requests pass 0: `place_order`, `modify_order`, `cancel_order`'s DELETE (to
+  `with_retry` itself), `reply_order` whatever `ibkr_confirmed` is, the chain's confirm in
+  `_resolve_one_reply`, `place_bracket_and_confirm` and `attach_order_and_confirm`. **The
+  chain's decline, `{"confirmed": false}`, keeps its retries:** a "no" can place, change or
+  cancel nothing, and sent once, a declined question that met an empty 503 would stay
+  unanswered at IBKR, with nobody left to answer it. Reads, the preview and every other request
+  are unchanged. At one attempt `IBKRRateLimitError`'s message no longer reads "on all 1
+  attempts" or "after 0 retries": it says the request was sent once and was not sent again,
+  that its outcome is not known, and to read the live orders before sending anything again; it
+  says neither placed nor not placed. The messages a read gets are unchanged (compared byte for
+  byte). **What a host can notice:** a gated write answered with a 429 or an empty 503 now
+  raises `IBKRRateLimitError` at once, where it used to be sent again and could return the
+  accepted answer. The type is the same; `status_code` says which. `docs/consumers.md` says
+  after which answers a host must not say "not placed" — these, a 503 that carries IBKR's
+  message unless that message says what became of the order, an `IBKRAPIError` from a 500 or
+  an HTML page, and a `requests` exception from the write's own request — and that it reads the
+  live orders first. **Breaking, narrowly:** a gated write answered with a 429 or a 503 with no
+  message of IBKR's raises `IBKRRateLimitError` on that first answer; 2.1.0 sent the same
+  request again, up to three more times, and could return the accepted answer of a later one.
+  The type is unchanged, so an `except IBKRRateLimitError` or `except IBKRCoreError` still
+  catches it. For a gated write's own request this supersedes "A bodyless 503 keeps the
+  three retries, since it may be the gateway down for a moment" (the F36 entry under *Fixed*).
+  Reworded with the change, because it makes them untrue: `docs/api-reference.md` § Error
+  Handling (its opening sentence, the diagram, the `IBKRRateLimitError` row and the paragraph
+  under the table, which were also behind F36 and said "up to 3 attempts" where four are made),
+  `SECURITY.md` § Rate Limiting and Retry Safety, item 2, `docs/gateway-auth-reference.md`
+  § Rate limits (where "over 3 attempts" was also three retries over four),
+  `docs/ibkr-api-behaviors-reference.md`'s order-status 503 entry, the module docstrings of
+  `client.py` and `rate_limiter.py`, `_rate_limit_message`'s and `IBKRRateLimitError`'s
+  docstrings, `with_retry`'s `max_retries`,
+  and one test docstring in `tests/test_rate_limiter.py`. Tests: fourteen in
+  `tests/test_client.py`, each of the seven requests answered an empty 503 and a 429, all red
+  before the change with the request sent twice; three controls there, a read, the preview and
+  the decline, still sent twice; the two messages at one attempt in `tests/test_rate_limiter.py`;
+  and in `tests/security/test_order_write_boundary.py`, a guard that every request primitive a
+  gated method calls passes `max_retries=0`, the decline its one exemption, named and reasoned,
+  beside the probe test showing the guard sees a call site without it. Under the mutation
+  battery 15 mutants were caught and two no-ops survived: `max_retries=0` removed at each of the
+  seven call sites, each caught by its two tests and by the guard; `with_retry` ignoring
+  `max_retries`; `_post` dropping it; the decline sent once, caught by its control alone; the
+  message at one attempt reverting to a read's; a mutant of its own for each of the read's and
+  the preview's controls; and two on the guard's own probe.
+- **A host's `.env` is no longer exported by the two reads that need one line of it (feedback
+  A9 from the ClaudIA side, 2026-11-25; built 2026-11-27).** `gateway.preflight.gateway_api_url`
+  — every `python -m ibkr_core_mcp.gateway` command through `--env-file`, and the session owner
+  when it is given no `url` — read `IBKR_GATEWAY_URL` through `Config.from_env`; and
+  `crawl4ai_profiles_dir_from_env` — the `local_browser` profile commands, and the default of
+  `Config.crawl4ai_profiles_dir`, so any `Config` built by hand without that field — read
+  `CRAWL4AI_PROFILES_DIR` through `load_env_file`. That loader exports every line of the file
+  but this package's two secret names, and a host's `.env` holds the host's own secrets: ClaudIA
+  keeps its model key there, and after `keepalive --print-url --env-file` on an invented file,
+  `docker info` and `docker inspect` inherited it (ClaudIA's probe, with a stand-in `docker`).
+  Each now reads its one line through `config._setting` — the environment where the name is set,
+  an empty value included, then that line of the file, then the default: the order
+  `load_env_file` gave them — and writes nothing to the environment. The gateway URL's default is
+  one constant beside the profiles one. `Config.from_env` and `load_env_file` are unchanged.
+  **What a host can notice:** after these calls the file's other settings are not in
+  `os.environ`; printing the URL resolves no secret, so it no longer reads the OS keychain; a
+  `.env` open to others is no longer warned about on these paths, since no secret is taken from
+  it; and the session owner, given no `url`, reads the file again at each call, where the first
+  call's export used to stand for the life of the process. **Breaking, narrowly:** after
+  `crawl4ai_profiles_dir_from_env()`, or a `Config` built without `crawl4ai_profiles_dir`, no
+  setting of the `.env` is in `os.environ`; 2.1.0 exported the whole file. The gateway half
+  breaks nothing released: `gateway.preflight` and the command line are new in this release.
+  Nine sentences that said these reads go through the loader are reworded with the change: the
+  `--env-file` help text and `main`'s docstring, `secret_store`'s module docstring, `SECURITY.md`
+  § API Keys and Tokens in Config, invariant 12's row in `docs/security-architecture.md`, and
+  four comments and docstrings in `tests/test_gateway_preflight.py` and
+  `tests/test_gateway_cli.py`. For these two functions this
+  supersedes "the URL through `Config.from_env`" and "read through `Config.from_env`" (the
+  `gateway.preflight` and command-line entries under *Added*), "the URL comes through the one
+  loader" (the `keepalive` entry), and "`load_env_file` the one reader of files" (the
+  `secret_store` entry): `config.py` now holds two readers of a `.env`, and the second exports
+  nothing. Tests: three that were red with the key in `os.environ` (`tests/test_gateway_cli.py`,
+  `tests/test_config.py`), and one holding the order, which
+  `test_load_env_file_does_not_override_a_setting_the_user_set` held while both reads went
+  through the loader; under the mutation battery seven mutants were caught and a no-op survived.
+  `test_env_example_gateway_url_matches_the_code_default` now reads the default as the two
+  readers resolve it, not out of `from_env`'s source, which holds a name now (four drifts caught,
+  a no-op survived). Not in this change: an `env=` on the docker starts and on `open`.
+- **The security documents said the sandbox caps every error in the child, and the decision log
+  still held two CI decisions that `3e3a09c` had reversed (2026-11-19; documentation and one code
+  comment, no behaviour changes).**
+  - **The cap.** `docs/security-architecture.md` § 6.3, `SECURITY.md`, the OWASP applicability
+    record and a comment in `claude_tools.py` said the child sends every sandbox error as one line
+    of at most 300 characters. That holds for a runtime error. A strategy that does not compile is
+    answered with RestrictedPython's messages, which the child does not cap: 3,890 characters of
+    source came back as one line of 30,182 (measured for the 2.2.0 sandbox plan). The tool layer's
+    cap of 1,000 is their only one, so the model sees at most that much; a direct caller of
+    `run_backtest` receives them whole. None of the strategy has run when they are sent, so they
+    carry nothing it computed, which is what the cap is for. The four places now say what is capped
+    where; the applicability record gets a dated addendum, and its row is left as written.
+  - **The CI.** On 2026-09-19 `3e3a09c` pinned every GitHub Action by SHA and added Dependabot
+    version updates for Actions and pip, and the § 8 decision log kept the two rows it reversed:
+    "GitHub Actions stay tag-pinned" (2026-09-14) and "no `dependabot.yml` version-update PRs"
+    (2026-09-13). Both are now marked superseded, and a 2026-09-19 row, written from the commit,
+    records what was done. The § 7 diagram's test job said "3.11 and 3.12"; it has run 3.13 too
+    since the same commit.
+  - **What changed:** four files, 35 lines in and 11 out, besides this entry. The § 7 diagram was
+    rendered through Mermaid's own renderer, and a copy with one bracket deleted was refused. No
+    test read the old phrases.
+- **No test of the suite is collected, and the pre-push hook runs no gate, while the environment
+  would change what they check (register F59, checklist B2g, 2026-11-18; the test suite and the
+  pre-push hook only, nothing in the installed package changes).**
+  - **The risk:** pytest prepends `PYTEST_ADDOPTS` to every command line, loads the plugins
+    `PYTEST_PLUGINS` names and honours `PYTEST_DISABLE_PLUGIN_AUTOLOAD`, and the command shows none
+    of it. Measured before the change, in scratch clones:
+    - a `-k` left in a shell made `.githooks/pre-push` print "all four gates green" after 9 tests
+      of 2,950;
+    - `--force-enable-socket` let a unit test create a socket;
+    - `--noconftest` switched off every guard of `tests/conftest.py` at once: the human-gate doors,
+      the socket block, the operator-data and desktop hooks, the null keychain, the secret scrub.
+  - **Not set anywhere:** checked 2026-11-18, nothing on the development machine or in CI sets any
+    of the three.
+  - **What changed:** three layers refuse them, each with a message that names the variable, never
+    its value.
+    - `tests/__init__.py` refuses to be imported while any is set. pytest imports it for every
+      module of the suite, conftest or not. It leaves `sys.modules` before refusing, because pytest's
+      importlib mode keeps a package whose `__init__` raised: without that, 2,814 tests collected
+      under `--import-mode=importlib --continue-on-collection-errors`.
+    - The root conftest's `pytest_configure` refuses a second session in one process.
+    - `.githooks/pre-push` refuses them in shell, before any gate, a value made only of newlines
+      included. It is the layer that holds for a value that makes pytest collect nothing of the
+      suite, `--help` or `--ignore=tests`, which meets no package to refuse it.
+  - **Held by** `tests/security/test_run_changing_environment.py`: 16 tests, 14 red before the
+    change, each safe on a broken guard. It also asks pytest's own `resolve_package_path` that
+    every test module resolves to the `tests` package, and that no `test*.txt` doctest file exists.
+    Fourteen mutants of the change were caught, and a no-op survived.
+  - **Left on purpose:** a `--noconftest`, `-p no:…` or `-o addopts=` typed on the command line
+    still runs without the guards, like `git push --no-verify`; so does a run the environment
+    steers away from the suite, outside the hook; `PYTEST_TIMEOUT` and `PYTEST_DEBUG_TEMPROOT` are
+    not refused, since neither changes which tests run (`docs/security-architecture.md` § 9).
+- **`docs/security-architecture.md` said no class is ever reachable from strategy code, which was
+  false as written (register F60, 2026-11-18; documentation only, nothing in the installed package
+  changes).**
+  - **What it said:** § 6.3, since 2026-09-13: `pd.DataFrame` and `pd.Series` are constructor
+    functions, "so no class — and no unbound method — is ever reachable". The sandbox diagram's box
+    and the § 8 decision row said the same, shorter.
+  - **What is true:** strategy code can name the exception classes, which are among its builtins,
+    and `ValueError.mro()` returns `[ValueError, Exception, BaseException, object]` (measured at
+    `5cfa1e3`). What the design meant holds by construction: the two pandas classes are handed out
+    as functions, so no unbound method of either reaches strategy code. `SECURITY.md` already said
+    that ("exposed as constructor functions, not classes").
+  - **What changed:** the four places now say it in those words, seven lines in and seven out. The
+    diagram was rendered through Mermaid's own renderer, and a copy with one bracket deleted was
+    refused. No code changed; no test read the old phrase.
+- **No unit test can reach a person — a Touch ID prompt, a Gate 2 dialog or the login window — and
+  pytest 9.2.0 no longer trips the guard that holds it (register F32, 2026-10-01; door 5, register F44,
+  2026-10-13; repaired as checklist B2d, 2026-11-16 and 17; the test suite only, nothing in the
+  installed package changes; neither the guard nor its false alarm was in a released version).**
+  - **Why the guard exists:** on 2026-10-01 a mutant skipped Gate 1 in `cancel_order`. A test had
+    replaced Touch ID alone, so the mutant walked on to the real Gate 2 dialog, which opened on the
+    operator's screen during a live session, for a fake order. Nothing reached IBKR: the DELETE was a
+    mock and sockets were blocked. Five older tests had the same shape.
+  - **What it does:** `tests/conftest.py` shuts the five doors a gate has to a person. Apple's
+    `LocalAuthentication` and `AppKit` are replaced in `sys.modules` by stand-ins that answer a read and
+    refuse a call; `tkinter.Tk` is replaced where tkinter exists; an audit hook refuses a child process
+    that would run `_order_dialog.py` or `osascript`, or open the Chrome login window. The refusal is a
+    `BaseException`, recorded, and the run fails at its end if one was swallowed. Nothing is exempt: a
+    test of a gate places its own double. `tests/security/test_no_human_reached.py` holds it, every test
+    safe on a broken guard.
+  - **What B2d repaired:** under pytest 9.2.0 every run exited 1 with the guard's own alarm, whatever
+    tests ran. pytest's fixture scan reads `_mock_name` off the objects it scans, and the stand-ins
+    counted that read as reaching a person; no test reached one.
+    - `ea86c10` ended the false alarm: the stand-ins are held in a dict, out of the namespaces pytest
+      scans. The guard's own test file gained the `security` mark it lacked, so `-m security` had never
+      run it.
+    - `00f9ea4` closed what the operator chose to close from the review of `ea86c10`, and `13d88c0`
+      what was chosen from the review of `00f9ea4`. Among them: a stand-in answers a read and refuses a
+      call; what `-m security` selects is measured by collecting `tests/security/`; and the doors are
+      shut while pytest imports the root conftest, before any other conftest of the suite. Until then a
+      folder named on the command line ran its conftest before the doors were shut, and
+      `tests/scripts/conftest.py` imports the package, so a GUI framework imported there, or at the top
+      of a module of the package, would have been the real one; none was. That gap was latent and
+      unrelated to pytest 9.2.0.
+  - **Held by** the tests of `tests/security/test_no_human_reached.py`; B2d's three commits had mutation
+    batteries of 14, 29 and 36 mutants, every one caught; CI run `44182225166`.
+  - **What it cannot see** is stated in `tests/conftest.py`, including: a framework it does not stand
+    in for (`Foundation`, `Security`, `objc`), a dialog shown by a child of a child under another name,
+    a browser opened through `webbrowser` on Linux (`xdg-open`), and anything that disables it on
+    purpose. It catches accidents.
+- **A test now names IBKR's cancel-all order id, `-1` (register F51, 2026-11-12).**
+  - **The risk:** IBKR's Cancel Order page says "Submitting '-1' will cancel all open orders". IBKR also
+    returns `order_id` `"-1"` itself, for a bracket child it failed to place, so a caller can read the
+    value straight out of a response.
+  - **What stopped it:** `cancel_order` already refused it before Gate 1, but only as a side effect of
+    the path-traversal rule (`^[0-9]+$`). Loosening that rule to admit a sign, in the code and in
+    SECURITY.md's quote together, passed the whole suite (2,723 passed).
+  - **What changed:** `test_cancel_order_refuses_ibkrs_cancel_all_id_before_any_gate` (`"-1"` and `-1`)
+    asserts a `ConfigError` with no gate reached and no `DELETE` sent. It is red against that mutant
+    ("Gate 1 reached"). `_validate_order_id`'s docstring names the reason. No behaviour changed.
+  - **Live, the same day:** the guard refused `"-1"` and `-1` on a live session with no gate reached.
+    IBKR's claim was then measured on the operator's word with one `DELETE …/order/-1` (sent around the
+    guard, behind both gates, two stock test orders working). It answered `{"msg": "Request was
+    submitted", "order_id": null, "conid": -1, "account": null}` and cancelled **both**: one placed through
+    this package, one on IBKR Mobile (`docs/ibkr-api-behaviors-reference.md`).
+- **The MCP security checklist's own text is in the repository, in full; the spreadsheet stays out
+  (2026-11-11; documentation only).** `docs/audits/mcp-security-checklist-2026-11-09.md` gains an
+  appendix generated from the operator's sheet, cell for cell — the four framing questions and
+  the 29 items with their best practice, expected risk, deployment pattern, provenance and
+  score — where the document had carried condensed questions and summarised columns. The item
+  IDs are restored from each row's section and position (the file stores them as dates) and
+  checked against those dates; the scores agree with the document's for all 29 items; where
+  one item's wording names an organisation the appendix reads "the project's", the checklist
+  being generic. `security/*.xlsx` and an office
+  suite's lock file beside it are ignored. `docs/security-architecture.md` § 11 points at it.
+- **The login window's Chrome profile is documented as a store at rest, with what its Chrome
+  sends to Google (2026-11-11; documentation only, no code).** `SECURITY.md` gains § The login
+  window's profile: what `~/.ibkr_core/login-chrome` holds after a login (the gateway's seven
+  `localhost` cookies, encrypted by Chrome, `0600` in a `0700` profile whose modes are Chrome's
+  and not enforced here; no saved password, autofill entry or card; a three-URL history), the
+  singleton lock Chrome leaves when the owner closes the window (no credential in it; Chromium
+  removes an orphaned lock at the next launch — cleaning it up was judged overkill and is not
+  built), and Google's own account of the traffic that Chrome makes by itself (the `NID` cookie,
+  the search-engine preconnect, Safe Browsing, the updater, usage statistics and crash reports),
+  with the switches that exist and the decision not to pass any. Not determined, and said so:
+  which request sets `NID`, and whether crash reports are enabled in that profile. The OWASP
+  decision gains a dated addendum re-answering §1's lifecycle row (NO-D → PARTIAL: "nothing is
+  cached per session" stopped being true when the login window got a profile of its own); the
+  MCP checklist a follow-up with a line under 3.2, 4.3 and 7.1; `docs/security-architecture.md`
+  a decision-log row and a known limit. Sources retrieved with Firecrawl beside a fabricated
+  control, recorded with their SHA-256 in the evidence manifest.
+- **The gateway's CORS origin is its own, not IBKR's wildcard (MCP security checklist 5.4,
+  2026-11-09).** `gateway/conf.yaml` `cors.origin.allowed` `"*"` → `"https://localhost:5055"`;
+  `allowCredentials` stays `false`. Nothing legitimate is cross-origin — the login page is the
+  gateway's own origin and every client here is a process without an `Origin` header. Held in
+  source by `test_documented_controls.py` (no wildcard, an https loopback origin, `SECURITY.md`
+  quoting the same value). The image must be rebuilt: `docker rmi -f ibkr-core-gateway`, then
+  `startup()`. **The wildcard was not mitigated**, as `SECURITY.md` had said: measured 2026-11-09
+  before the rebuild, a foreign origin's preflight was approved for `POST`/`DELETE`/`PUT` with
+  `Content-Type`, and a request with no cookie and that origin was served on the authenticated
+  session — the session is the gateway process's, so `allowCredentials: false` protected nothing.
+  After the rebuild (measured 13:07 EST, fresh login authenticated): the foreign origin's
+  preflight and its plain `GET` are refused by the gateway itself, `403 CORS Rejected - Invalid
+  origin`; the gateway's own origin is approved; a request with no `Origin`, as every client
+  here sends, is served.
+- **Door 7: no unit test can reach the operator's keychain (2026-11-09).** `pytest_configure`
+  sets `keyring`'s null backend for the whole run, before any test imports `secret_store`; a test
+  of the store sets an in-memory stand-in for its own duration; `test_no_live_io.py` holds that
+  the backend under pytest is null and that `keyring` has one importer. Mutation: the door
+  removed → red.
+- **CI publishes an SBOM and scans the gateway image; the release attestations are verified
+  (MCP security checklist 1.2, 1.3, 2.2 — 2026-11-09).** `ci.yml` gains `sbom` — a CycloneDX 1.6
+  JSON of what a user installs (`.[server,scraper]` resolved on the runner, the package itself
+  included), an artifact per push and per week — and `gateway-image-scan` — the gateway image
+  built from `ibkr_core_mcp/gateway/` as `GatewayManager` builds it, scanned by `trivy` for
+  CRITICAL and HIGH findings in its OS packages and Java libraries, unfixed ignored;
+  **informational until its first run has been seen**, then blocking on CRITICAL (changed
+  2026-11-29: the entry "The gateway image scan's findings are decided one by one", above). PEP 740:
+  `pypi-attestations verify pypi --repository https://github.com/stephus182/ibkr_core_mcp` answered
+  `OK` for the 2.1.0 wheel and sdist, and `docs/consumers.md` gives a consumer the recipe to
+  verify the release it pins. Dependencies stay floors, not hashes (the 2026-09-13 decision; the
+  attestation covers the integrity gap a lock would).
+- **`IBKRWebSocket.connect` pins TLS 1.2 as the minimum on its own context (MCP security
+  checklist 5.1, 2026-11-09).** The one `SSLContext` the package builds now says
+  `minimum_version = TLSVersion.TLSv1_2` itself, held in source by `test_tls_policy.py`; the
+  interpreter's default was already TLS 1.2 when measured (Python 3.11.18, OpenSSL 3.5.9), so
+  the change makes the floor the package's statement rather than the host's OpenSSL
+  configuration. Every other connection is `requests` over urllib3 ≥ 2.2.2, whose documented
+  default minimum is TLS 1.2 (`SECURITY.md` § TLS Policy).
+- **Invariant 13 — the model layer never reaches the gateway package (register F45, condition
+  A).** `tests/security/test_gateway_boundary.py` holds that `claude_tools.py` and
+  `mcp_server.py` import nothing from `ibkr_core_mcp.gateway` (either statement form, any
+  depth) and name no session write — `logout`, `reauthenticate`, `release_session`,
+  `attempt_soft_recovery`, `GatewaySession`, `SuspendLock`, `GatewayManager`, `get_session`,
+  `read_login_events`, `KeepAwake`, `restart_refusal`; that the three session endpoints
+  (`ssodh/init`, `/logout`, `reauthenticate`) are *called* only in the owner set
+  (`IBKRClient.logout` and `reauthenticate` until step 2); and that a `GatewayManager` is
+  *driven* (`start`, `restart`, `stop`, `startup`) and the login page opened only inside the
+  gateway package — a host constructs a manager and hands it to the owner. The two owner-set
+  checks are the consumer's AST tests, ported. Why: the review's probe M1 — a READ_ONLY handler
+  importing `GatewayManager` under `if False:` and calling `.restart()` — passed the whole
+  security suite on 2026-11-08, and M2 showed a handler that declared `ACCOUNT_STATE` could call
+  `logout`; the tree was clean, nothing held it so. Proven by applying M1 to `_get_positions`:
+  three checks red, nothing else.
+- **Every function that disables certificate verification pins its URL to loopback first, through
+  one helper, and the set of such functions is held by test (register F45, condition C).**
+  `config.LOOPBACK_HOSTS`, `config.is_loopback_url(url)` and `config.require_loopback_url(url)`
+  (returns the URL; raises `ConfigError` naming the host, never the URL) replace the two inline
+  tuples of `IBKRClient.__init__` and `IBKRWebSocket.connect`, and the manager's two polls —
+  `is_gateway_reachable`, `is_authenticated` — pin before their `verify=False` for the first
+  time. `SECURITY.md` had said "exactly three code paths … every one pinned to loopback" since
+  2026-07 and nothing held either half (F45 security review, probe M6).
+  `tests/security/test_tls_policy.py` now holds both: an AST scan over the package finds every
+  function with a `verify=False` keyword, a `.verify = False`, a `check_hostname = False` or a
+  `verify_mode = ssl.CERT_NONE`, requires the set to equal a declared allowlist, and requires the
+  first call to a pin helper to sit on a line before the first disabling line in each. The
+  client's and the socket's errors and messages are unchanged (`ConfigError`, `StreamingError`).
+- **No unit test can start `docker`, `open` or `caffeinate` (register F45, door 6 — the first
+  commit of the gateway session owner's move into the core).** An audit hook in
+  `tests/conftest.py`, armed from `pytest_configure`, refuses a child process by the name of what
+  would run — each word's last path component — with a `BaseException` that `except Exception`
+  cannot swallow and a record that turns the run red at its end; integration tests alone are
+  exempt, from setup to teardown, because the live gateway test reads the gateway's own log
+  through `docker exec` by design. Why now: the gateway package is about to hold the session
+  owner, whose recovery path restarts the container holding the live IBKR session, and every
+  manager test patched the spawn by name — a test that patched one call and not another, or a
+  mutant that moved the call, could have restarted the operator's live gateway from a unit run
+  (register F32's class, on the machine instead of the screen). Inventoried first, with a
+  recording hook over one full run: 16 starts, all `git`, `python3.11` or `ruff` — and one
+  `security find-generic-password … "Chrome Safe Storage"`: a unit test building
+  `IBKRClient(cfg)` with the default `BrowserCookieAuth`, so browser_cookie3 asked the operator's
+  keychain for Chrome's cookie-encryption password on every run. **That test now passes
+  `auth=NoAuth()`** as every other client in the suite does (OWASP least privilege; invariant 7),
+  and the start is gone (measured after: 16 starts, none `security`).
+  `tests/security/test_no_desktop_reached.py`: eight tests, every one safe on a broken guard.
+- **A secret read from `.env` never enters the process environment (register F48; claudia_ui
+  gaps #100/#103; CWE-526).** `Config.from_env()` and `crawl4ai_profiles_dir_from_env()` ran
+  `load_dotenv(override=False)`, which copied the whole file — `IBKR_FLEX_TOKEN` and
+  `FIRECRAWL_API_KEY` included — into this process's environment, and so into every child it
+  starts: the Gate 2 dialog, `osascript`, the docker CLI, none of which needs a token. One
+  loader, `load_env_file`, now reads the file with `dotenv_values`: a setting is exported where
+  the environment does not already hold it (unchanged), a secret comes back as a
+  `pydantic.SecretStr` in `EnvFile.secrets` and is written nowhere. **`Config.flex_token` and
+  `Config.firecrawl_api_key` are `SecretStr`** (a plain string given to the constructor is
+  coerced at runtime; typed code passes a `SecretStr`; a consumer that reads the value calls
+  `.get_secret_value()`; truthiness is unchanged). On POSIX a `.env` accessible to group or
+  others (any bit of `0o077`) has its secrets **refused**, with `chmod 600 <path>` in the
+  message and the settings still loaded, as OpenSSH ignores a key file that is accessible by
+  others; that warning is the fifth `collapse_home` surface. A secret the user set in the real
+  environment is still read — the MCP server's and README's contract — and never written
+  back. Exported: `load_env_file`, `EnvFile`, `SECRET_NAMES`. `scripts/fetch_flex_archive.py`,
+  `scripts/audit/count_tool_tokens.py` and `scripts/audit/sortino_calmar_worked_example.py`
+  read the file the same way; no `load_dotenv` remains in the package or `scripts/`
+  (`test_the_package_and_scripts_read_env_through_the_one_loader`). Encryption at rest is a
+  stated limit, not built. Design: claudia_ui `docs/plans/2026-10-16-secrets-out-of-environment-design.md`.
+
 ## [2.1.0] — 2026-09-22
 
 ### Fixed
@@ -1759,7 +4013,9 @@ fail" pattern this audit found in the live suite and the order-write boundary.
 
 ---
 
-[Unreleased]: https://github.com/stephus182/ibkr_core_mcp/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/stephus182/ibkr_core_mcp/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/stephus182/ibkr_core_mcp/compare/v2.0.1...v2.1.0
+[2.0.1]: https://github.com/stephus182/ibkr_core_mcp/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/stephus182/ibkr_core_mcp/compare/v1.2.2...v2.0.0
 [1.2.2]: https://github.com/stephus182/ibkr_core_mcp/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/stephus182/ibkr_core_mcp/compare/v1.2.0...v1.2.1

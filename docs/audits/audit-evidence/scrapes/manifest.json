@@ -101,7 +101,7 @@
     "method": "firecrawl",
     "status": "ok",
     "bytes": 20398,
-    "note": "OWASP GenAI Security Project, 'A Practical Guide for Secure MCP Server Development' v1.0 (February 2026), complete: title page, CC BY-SA 4.0 licence, TOC, all 8 sections, minimum-bar checklist, acknowledgements, sponsors, supporters. Licensed CC BY-SA 4.0 \u2014 kept verbatim, licence block included. Saved as owasp-secure-mcp-server-development-v1.md"
+    "note": "OWASP GenAI Security Project, 'A Practical Guide for Secure MCP Server Development' v1.0 (February 2026), complete: title page, CC BY-SA 4.0 licence, TOC, all 8 sections, minimum-bar checklist, acknowledgements, sponsors, supporters. Licensed CC BY-SA 4.0 — kept verbatim, licence block included. Saved as owasp-secure-mcp-server-development-v1.md"
   },
   {
     "url": "https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices",
@@ -238,5 +238,485 @@
     "status": "ok",
     "bytes": 33792,
     "note": "StockCharts' own worked-example spreadsheet, linked from the page above. Binary not committed; its columns are transcribed verbatim in tests/test_indicators_worked_examples.py, which is the durable evidence."
+  },
+  {
+    "url": "https://policies.google.com/technologies/cookies?hl=en-US",
+    "retrieved_at": "2026-11-11T22:18:36Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 19481,
+    "note": "Login-window profile, SECURITY.md § The login window's profile (2026-11-11). Google's own description of the NID cookie; keyless `firecrawl scrape`. Not committed; sha256 571fabe1c8a8105c71c76f247345df085e92c13b12726d00c77a573a48b7d3dd."
+  },
+  {
+    "url": "https://www.google.com/chrome/privacy/whitepaper.html",
+    "retrieved_at": "2026-11-11T22:18:36Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 8515,
+    "note": "Login-window profile, SECURITY.md § The login window's profile (2026-11-11). The privacy whitepaper's URL now serves the Help page 'Understand privacy in Chrome' (support.google.com/chrome/answer/14225066), which links the four pages below. Not committed; sha256 52d378b432d360d63016a3047691dcda237faafca57ed5b399482023fa13336f."
+  },
+  {
+    "url": "https://support.google.com/chrome/answer/13730681?hl=en",
+    "retrieved_at": "2026-11-11T22:19:12Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 6246,
+    "note": "Login-window profile, SECURITY.md § The login window's profile (2026-11-11). 'How Chrome keeps your URL & search data private' — the background preconnect to the default search engine; `--only-main-content`. Not committed; sha256 bc1f075161d302d350e835648c95bbce9bc658ef607ee17699528645e0f86ba9."
+  },
+  {
+    "url": "https://support.google.com/chrome/answer/13844634?hl=en",
+    "retrieved_at": "2026-11-11T22:19:12Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 9357,
+    "note": "Login-window profile, SECURITY.md § The login window's profile (2026-11-11). 'How Chrome Safe Browsing keeps your browsing data private'; `--only-main-content`. Not committed; sha256 5c58d2acf5ff672417c55f8eeffdbcc416f2c3de4adcab6a596be91540855546."
+  },
+  {
+    "url": "https://support.google.com/chrome/answer/14697318?hl=en",
+    "retrieved_at": "2026-11-11T22:19:12Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 5042,
+    "note": "Login-window profile, SECURITY.md § The login window's profile (2026-11-11). 'How your data stays safe when you install and update Chrome'; `--only-main-content`. Not committed; sha256 d73aeb87808c192054081a075281a2cec28faea998e4db34931abb943a8af940."
+  },
+  {
+    "url": "https://support.google.com/chrome/answer/14746339?hl=en",
+    "retrieved_at": "2026-11-11T22:19:12Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 10808,
+    "note": "Login-window profile, SECURITY.md § The login window's profile (2026-11-11). 'How Chrome keeps your usage statistics and crash reports private'; `--only-main-content`. Not committed; sha256 c3475f59d2f40e1172c5f4fe091abb67c9b71ab84f3899efcaa36c6381284e66."
+  },
+  {
+    "url": "https://raw.githubusercontent.com/GoogleChrome/chrome-launcher/main/docs/chrome-flags-for-tools.md",
+    "retrieved_at": "2026-11-11T22:18:36Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 22416,
+    "note": "Login-window profile, SECURITY.md § The login window's profile (2026-11-11). The Chrome team's reference of command-line switches, § Background networking. Not committed; sha256 e8de2c182ffe036b647ad862694fefba9c8c4420814876baaca7e47ca77f3832."
+  },
+  {
+    "url": "https://policies.google.com/technologies/this-page-does-not-exist-control",
+    "retrieved_at": "2026-11-11T22:18:36Z",
+    "method": "firecrawl",
+    "status": "failed",
+    "bytes": 98,
+    "note": "Login-window profile, SECURITY.md § The login window's profile (2026-11-11). A fabricated URL scraped in the same batch as the control: '404. That's an error.' — the proof that a real page and a missing one read differently. Not committed; sha256 01370a32169d169f8dab5beba427f67591ddd77021569e81b8399901b4dfe4dd."
+  },
+  {
+    "url": "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/process_singleton_posix.cc",
+    "retrieved_at": "2026-11-11T21:23:00Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 42539,
+    "note": "Login-window profile, SECURITY.md § The login window's profile (2026-11-11). Chromium's profile lock on macOS and Linux: the SingletonLock symlink, the orphaned-lock rule, the kill after retries. HTTP 200; a fabricated sibling path answered 404 in the same batch. Not committed; sha256 24b462dd5926703103ff881757749dd47d2e89941604c4e9669c5fb0372a88d4."
+  },
+  {
+    "url": "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/process_singleton_win.cc",
+    "retrieved_at": "2026-11-11T21:23:00Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 19045,
+    "note": "Login-window profile, SECURITY.md § The login window's profile (2026-11-11). Chromium's profile lock on Windows: `lockfile`, opened FILE_FLAG_DELETE_ON_CLOSE. HTTP 200. Not committed; sha256 47be7b2d75e3672f6fbf54f8466a5a4748031f51dfc4007d38d90dfb5c167dcc."
+  },
+  {
+    "url": "https://docs.docker.com/engine/network/port-publishing/",
+    "retrieved_at": "2026-11-30T03:28:24Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 37566,
+    "note": "The gateway's reach from containers, SECURITY.md § Residual risk — Docker bridge-network sibling containers (2026-11-29). Docker on a port published with the localhost address (\"only the Docker host can access the published container port\") and on other bridge networks (\"can only access published ports via the host addresses they are published to\"). Not committed; sha256 f98a8de7cf36977af8b70136dd60dae2e0fefedc793a944d6731e4fc7c0ea269."
+  },
+  {
+    "url": "https://docs.docker.com/desktop/features/networking/networking-how-tos/",
+    "retrieved_at": "2026-11-30T03:29:06Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 24887,
+    "note": "The gateway's reach from containers, SECURITY.md § Residual risk — Docker bridge-network sibling containers (2026-11-29). Docker Desktop's name for the host, `host.docker.internal`. Not committed; sha256 fd016403efe7931d91ea5b146c521d4d47bc8883e32096a1f5d90af06e3fae6b."
+  },
+  {
+    "url": "https://owasp.org/www-project-mcp-top-10/",
+    "retrieved_at": "2026-11-30T03:47:20Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 23745,
+    "note": "The gateway's reach from containers, SECURITY.md § Residual risk — Docker bridge-network sibling containers (2026-11-29). The OWASP MCP Top 10's landing page: the ten items, and that the list is in beta. Not committed; sha256 ebb2fdd71ffe7de4fb44042ef98e0a58a77e997bfc3d5854fe6a1972645ca0c2."
+  },
+  {
+    "url": "https://raw.githubusercontent.com/OWASP/www-project-mcp-top-10/165fe0f78ef104459237b4a8e0f6e78db9b02391/2025/MCP07-2025%E2%80%93Insufficient-Authentication%26Authorization.md",
+    "retrieved_at": "2026-11-30T03:47:39Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 7641,
+    "note": "The gateway's reach from containers, SECURITY.md § Residual risk — Docker bridge-network sibling containers (2026-11-29). MCP07:2025, \"Missing or optional API key or token validation\". Not committed; sha256 f46951bcad33029fa21fc7ce78298162920bf758a833a94196a99d511fd69870."
+  },
+  {
+    "url": "https://raw.githubusercontent.com/OWASP/www-project-mcp-top-10/165fe0f78ef104459237b4a8e0f6e78db9b02391/2025/MCP04-2025%E2%80%93Software-Supply-Chain-Attacks%26Dependency-Tampering.md",
+    "retrieved_at": "2026-11-30T03:47:39Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 5105,
+    "note": "The gateway's reach from containers, SECURITY.md § Residual risk — Docker bridge-network sibling containers (2026-11-29). MCP04:2025, the conditions of exposure and \"Restrict filesystem + network access\". Not committed; sha256 89c6921309eda354b795327a7668b2ac0b7851287706443502026f9bfb124b67."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices",
+    "retrieved_at": "2026-11-30T03:55:37Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 174552,
+    "note": "The gateway's reach from containers, SECURITY.md § Residual risk — Docker bridge-network sibling containers (2026-11-29). The MCP security best practices again, to confirm the sentences on local servers quoted from the 2026-09-14 capture are still on the page. Not committed; sha256 4fbd2ff7eeb29a95aa44aeeed586fd0d7a777019ff752d91dc4f558e093cd93b."
+  },
+  {
+    "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-190.pdf",
+    "retrieved_at": "2026-11-30T01:32:38Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 162915,
+    "note": "The gateway's reach from containers, SECURITY.md § Residual risk — Docker bridge-network sibling containers (2026-11-29). NIST SP 800-190 § 4.3.4, \"a given host kernel only runs containers of a single sensitivity level\". Not committed; sha256 4cad26d9ead4632290d0f1e7befd315816028b73cc2e865f3981b65fe19d44df."
+  },
+  {
+    "url": "https://genai.owasp.org/resource/a-practical-guide-for-secure-mcp-server-development/",
+    "retrieved_at": "2026-11-30T17:45:20Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 14579,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. The OWASP MCP guide's landing page again: still dated February 16, 2026, the same download link and stamp. Not committed; sha256 8af71f0cd25bf1bda7469c4e025d45e0c05cd95b9e588ba602ca1a1a48af80f4."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices",
+    "retrieved_at": "2026-11-30T17:47:16Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 164877,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. The MCP security best practices again, main content, compared line by line with the 2026-09-14 capture. Not committed; sha256 e64101a35722c2584ef6636177f2479fa04faa4d3f05a0844a47f7547f0b5797."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/versioning",
+    "retrieved_at": "2026-11-30T17:45:16Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 44004,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. The MCP specification's versioning page: the current protocol version is 2026-07-28. Not committed; sha256 95ae016ad0424654fa778a80a329eafbdcf340fbb1b150727c1cb46d0e06d196."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http",
+    "retrieved_at": "2026-11-30T17:47:18Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 164921,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. The Streamable HTTP page of the current revision: the three security rules, and HTTP+SSE as deprecated. Not committed; sha256 440115cb3fcd89b6d0dd938364fd1fd04c7016785aab480f91ad88a25f9d1445."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/deprecated",
+    "retrieved_at": "2026-11-30T18:20:11Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 45451,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. The specification's registry of deprecated features: the HTTP+SSE transport, deprecated in 2025-03-26. Not committed; sha256 1c6147653a73140cac9f837fdd1b51cef6416f8f904652d5c60781fc126c749e."
+  },
+  {
+    "url": "https://owasp.org/www-project-mcp-top-10/",
+    "retrieved_at": "2026-11-30T17:45:16Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 23156,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. The OWASP MCP Top 10 again: still in beta, unchanged from the day before but for a count and a sponsor. Not committed; sha256 d40931f4c733e3ecf726e5aa511a7dcfb67da569fbbf82c26d93d38f791597cd."
+  },
+  {
+    "url": "https://raw.githubusercontent.com/OWASP/www-project-mcp-top-10/165fe0f78ef104459237b4a8e0f6e78db9b02391/2025/MCP08-2025%E2%80%93Lack-of-Audit-and-Telemetry.md",
+    "retrieved_at": "2026-11-30T17:49:49Z",
+    "method": "github-api",
+    "status": "ok",
+    "bytes": 8258,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. MCP08:2025, \"There is no alerting for anomalous tool use, unauthorized API calls, or unexpected model behaviors.\" Not committed; sha256 c038c9e4c4f20d48967920ac5abb4da1221b5d3b9b95cd16ecf92af7395365fc."
+  },
+  {
+    "url": "https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html",
+    "retrieved_at": "2026-11-30T17:46:38Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 21308,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. OWASP's MCP Security Cheat Sheet, never read by the package: its practices 1, 3, 6 and 10. Not committed; sha256 436891e54905718d8b47bd7105fbef2597eb1518d0b7b38624c247cf0da11c6e."
+  },
+  {
+    "url": "https://genai.owasp.org/download/58849/?tmstv=1794197547",
+    "retrieved_at": "2026-11-30T17:47:21Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 206886,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. OWASP, Securing Agentic Applications V2 (v2.0, October 2026), the PDF: § 3.2.3, \"the execution sink must authenticate the caller\". Searched, not read whole. Not committed; sha256 edeee09563e948fbad142a597631dfacc8212e0804979e32a5ce8481e943e3f1."
+  },
+  {
+    "url": "https://genai.owasp.org/download/51928/?tmstv=1762283701",
+    "retrieved_at": "2026-11-30T17:47:19Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 21920,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. OWASP, A Practical Guide for Securely Using Third-Party MCP Servers v1.0, the PDF: its sentence on Docker containers and the host's network. Not committed; sha256 c9ab4719e722c4807f48cf303e63c10fff805055ea561bdbbea54d65f440d90c."
+  },
+  {
+    "url": "https://raw.githubusercontent.com/OWASP/ASVS/master/5.0/en/0x17-V8-Authorization.md",
+    "retrieved_at": "2026-11-30T18:15:29Z",
+    "method": "github-api",
+    "status": "ok",
+    "bytes": 5920,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. OWASP ASVS 5.0, 8.3.1: authorization enforced \"at a trusted service layer\". The repository's 5.0 folder as it stood, ahead of the tagged 5.0.0. Not committed; sha256 60c188b1703cab2086841d8f1b4adc0ededf66ed38c676a11bb92347646b5330."
+  },
+  {
+    "url": "https://raw.githubusercontent.com/OWASP/ASVS/master/5.0/en/0x22-V13-Configuration.md",
+    "retrieved_at": "2026-11-30T18:15:28Z",
+    "method": "github-api",
+    "status": "ok",
+    "bytes": 7828,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. OWASP ASVS 5.0, 13.2.1 and 13.2.2: communications between backend components authenticated, least privilege. Not committed; sha256 f66ef1306eba07e04fcd0f23b52d082747f1b4fba0a19934167fb35507afba6d."
+  },
+  {
+    "url": "https://raw.githubusercontent.com/OWASP/ASVS/master/5.0/en/0x25-V16-Security-Logging-and-Error-Handling.md",
+    "retrieved_at": "2026-11-30T18:15:29Z",
+    "method": "github-api",
+    "status": "ok",
+    "bytes": 8174,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. OWASP ASVS 5.0, 16.3: what is logged. Not committed; sha256 23b0c0d4a54cc62a53e8669cbd15bb97f323249e9d837d3055f95873b2ef1652."
+  },
+  {
+    "url": "https://cwe.mitre.org/data/definitions/306.html",
+    "retrieved_at": "2026-11-30T18:14:34Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 44956,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. CWE-306, Missing Authentication for Critical Functionality: its description, its mitigation naming CWE-602. Not committed; sha256 99ef71e714651dd2176f6e754284484c625de48548e4038b0d17a1ffa2666cd5."
+  },
+  {
+    "url": "https://cwe.mitre.org/data/definitions/291.html",
+    "retrieved_at": "2026-11-30T18:14:37Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 19074,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. CWE-291: \"The product uses an IP address for authentication.\" Not committed; sha256 83460c7573857f0e88250a63102be2ea94766aeb8b9c12110cae47afee558896."
+  },
+  {
+    "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-207.pdf",
+    "retrieved_at": "2026-11-30T18:14:34Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 158123,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. NIST SP 800-207, tenets 2 and 6: \"Network location alone does not imply trust.\" Searched, not read whole. Not committed; sha256 989f88ed328de7bf339782ba8b06e5a9ff987bf04e84897a365addae0697a3d4."
+  },
+  {
+    "url": "https://pages.nist.gov/800-63-4/sp800-63b.html",
+    "retrieved_at": "2026-11-30T18:14:34Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 289168,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. NIST SP 800-63B-4, the section Authentication Intent. Not committed; sha256 6c9441a02d7a2d2ff808840870f0688463ce5e4883537ee14bd0bc041585e4f0."
+  },
+  {
+    "url": "https://raw.githubusercontent.com/usnistgov/oscal-content/main/nist.gov/SP800-53/rev5/json/NIST_SP-800-53_rev5_catalog.json",
+    "retrieved_at": "2026-11-30T18:15:43Z",
+    "method": "github-api",
+    "status": "ok",
+    "bytes": 10448237,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. NIST SP 800-53 Rev. 5.2.0, the OSCAL catalogue: SI-5, IA-9, AC-6. Not committed; sha256 64ca6b4161de51ab6af098a7d101d326f14c95e1abf721396cd8a049e8115eeb."
+  },
+  {
+    "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32018R0389",
+    "retrieved_at": "2026-11-30T18:14:36Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 80164,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. Commission Delegated Regulation (EU) 2018/389, Articles 5 and 9. Not committed; sha256 0e1b1d50bbbfbb40d3c8c51d29e54432f90b1c0a623f067e123d480668043cee."
+  },
+  {
+    "url": "https://baseline.openssf.org/versions/2026-08-28",
+    "retrieved_at": "2026-11-30T18:15:18Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 152825,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. OpenSSF OSPS Baseline v2026.08.28: OSPS-SA-03.01, SA-03.02, VM-04.01. Not committed; sha256 2f61b98c8e6fcf4f5f0e30fc3792de132dbe7c690f197ad68703ee70d72a4da5."
+  },
+  {
+    "url": "https://jupyter-server.readthedocs.io/en/latest/operators/security.html",
+    "retrieved_at": "2026-11-30T18:14:35Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 33187,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. Jupyter Server's security page: token authentication on by default. Not committed; sha256 f673da3d6cd8e12032b74393be366f6e2f58451dfa895df5ad3e466047af9fcd."
+  },
+  {
+    "url": "https://docs.docker.com/engine/security/",
+    "retrieved_at": "2026-11-30T18:14:36Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 15433,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. Docker Engine security: \"only trusted users should be allowed to control your Docker daemon\". Not committed; sha256 79f06549f4b40590042ff89d5c49f2ce3e4f27f16b6f384ff641848c1480c580."
+  },
+  {
+    "url": "https://www.interactivebrokers.com/docs/web-api/authentication/introduction",
+    "retrieved_at": "2026-11-30T18:13:24Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 3084,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. IBKR Web API, authentication introduction (.md form): three ways to authenticate and the account types of each. Not committed; sha256 c4d7762033749a06b9e044c85ff76772a832636031b2ffe8cddfa006e6606fdc."
+  },
+  {
+    "url": "https://www.interactivebrokers.com/docs/web-api/authentication/sessions",
+    "retrieved_at": "2026-11-30T18:13:25Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 2202,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. IBKR Web API, session authentication (.md form): permissions are carried by usernames. Not committed; sha256 7f4096917e7b78df323febad9210cfe826f266a97c02c7da1ad14ec350b7917c."
+  },
+  {
+    "url": "https://www.interactivebrokers.com/docs/web-api/authentication/faq",
+    "retrieved_at": "2026-11-30T18:13:26Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 2171,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. IBKR Web API, authentication FAQ (.md form): a session lasts up to 24 hours; ssodh/init starts a new brokerage session. Not committed; sha256 1cb386b9b735561a2f64e039de43b3caf730b111484a78c12788dd8e48d981ab."
+  },
+  {
+    "url": "https://www.interactivebrokers.com/docs/web-api/authentication/additional-security-features",
+    "retrieved_at": "2026-11-30T18:13:25Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 3808,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. IBKR Web API, additional security features (.md form): Pre-Trade Compliance and its two statements of availability. Not committed; sha256 ae4de78a7500a3c989564e0da39ba265ec2a63b597091265428c1db644f5b97f."
+  },
+  {
+    "url": "https://www.interactivebrokers.com/docs/web-api/authentication/cpgw/limitations-of-the-client-portal-gateway",
+    "retrieved_at": "2026-11-30T18:13:26Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 815,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. IBKR Web API, limitations of the gateway (.md form): calls must be made on the same machine. Not committed; sha256 4087a41cbcfe755de43db1213d2678275d29721e2995615bbaed0db8ed61445a."
+  },
+  {
+    "url": "https://www.interactivebrokers.com/docs/web-api/authentication/oauth-1a/introduction",
+    "retrieved_at": "2026-11-30T18:13:27Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 968,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. IBKR Web API, OAuth 1.0a introduction (.md form): who it is for. Not committed; sha256 4bf382aaee43b32b60ad0deb0624c257c7cdd0407a2f637e898379b0d5d2da9f."
+  },
+  {
+    "url": "https://www.interactivebrokers.com/docs/web-api/authentication/oauth-2/register",
+    "retrieved_at": "2026-11-30T18:13:28Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 1102,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. IBKR Web API, OAuth 2.0 registration (.md form): \"OAuth 2.0 is not available to Individual account structures\". Not committed; sha256 e2c0f155f2cbc9ae6c2c2ae32dde52402c2d3403e87902dfb0720be65adaf2af."
+  },
+  {
+    "url": "https://cwe.mitre.org/data/definitions/602.html",
+    "retrieved_at": "2026-11-30T18:53:32Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 31318,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. CWE-602, Client-Side Enforcement of Server-Side Security: its description. Fetched after the review; until then it was named from CWE-306's entry. Not committed; sha256 845061efc5ca762db0e3b193ce9e031d4bb2ba9cbf0f6c79e8f0a2e525d5e3d5."
+  },
+  {
+    "url": "https://www.interactivebrokers.com/docs/web-api/authentication/oauth-2/introduction",
+    "retrieved_at": "2026-11-30T18:13:28Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 957,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. IBKR Web API, OAuth 2.0 introduction (.md form): requests go directly to api.ibkr.com, without the gateway. Not committed; sha256 d4659309833a356078a901c427ab85aadf54353bece23a52bb0727a5a835f4f3."
+  },
+  {
+    "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-218.pdf",
+    "retrieved_at": "2026-11-30T01:32:37Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 115451,
+    "note": "The gateway's callers, docs/audits/gateway-caller-exposure-2026-11-30.md. NIST SP 800-218 (SSDF), the copy of 2026-11-29: PO.1 and PO.1.1, RV.1.1. Not committed; sha256 8b061904b94771a037da4debafb5a67e2b344d84e9cd17fbd8a8286f96ba594b."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/index",
+    "retrieved_at": "2026-11-30T21:45:17Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 6212,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. The specification's index: its key principles on consent, privacy and tool safety. The page's .md form. Not committed; sha256 3367805038b443c1d2100d683eebe7d582c9cdf3354b4b53cb9e6f11b64dbbb6."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/server/tools",
+    "retrieved_at": "2026-11-30T21:45:19Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 25089,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. Tools: the four things a server MUST do, and the human in the loop. The page's .md form. Not committed; sha256 e4fcffe263254cb7cc6b95854436091a541e77ea88cd53431ab26f9e2429f9b7."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/server/resources",
+    "retrieved_at": "2026-11-30T21:45:19Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 14729,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. Resources: the security considerations. The page's .md form. Not committed; sha256 94844c5515ec78d9a101e73a7a83d013c48c46dde6e88d2c9500835fa4bf69f7."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio",
+    "retrieved_at": "2026-11-30T21:45:18Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 7769,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. stdio: what a server may write to standard output. The page's .md form. Not committed; sha256 1ac628f38df3e4660064374cfa3e1a45760382dbc43f2882c0c18e3d808f7b75."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization",
+    "retrieved_at": "2026-11-30T21:45:18Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 26106,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. Authorization: optional, and not for stdio. The page's .md form. Not committed; sha256 aaa76e15c4955b3836db7739d6d3176439194a44fe2c36bbacbcb78c3ce2033e."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning",
+    "retrieved_at": "2026-11-30T21:45:17Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 9507,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. Versioning: legacy and modern servers, and the compatibility table. The page's .md form. Not committed; sha256 db86ee144346aa9c6141d08a423000f4cddc40659b7255754bbfb1e436877010."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/changelog",
+    "retrieved_at": "2026-11-30T21:45:20Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 12546,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. The changelog of revision 2026-07-28: the major changes and what is deprecated. The page's .md form. Not committed; sha256 fd286a50738078eb7d8a815b13a547eaa430e4abb517d3989bb25983466da37a."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/basic",
+    "retrieved_at": "2026-11-30T21:45:17Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 25380,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. The base protocol: the rule on `$ref` in schemas. The page's .md form. Not committed; sha256 6decb4289e571657d07f0adc44871c7ac6fb90637059ee567b433bdebfcfadfb."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http",
+    "retrieved_at": "2026-11-30T21:45:18Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 31362,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. Streamable HTTP: the three security rules, and the HTTP+SSE transport as deprecated. The page's .md form. Not committed; sha256 30ca2d07f890ed66bede3cf6703af5169fe3fa86fb8e06c602c001bd743ce798."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/server/utilities/logging",
+    "retrieved_at": "2026-11-30T21:45:19Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 4633,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. Logging: deprecated as of this revision. The page's .md form. Not committed; sha256 1ffe0721dce18dc5b318b8f95bd12cb102e2c15bac6e99612ea2b51789e1a009."
+  },
+  {
+    "url": "https://modelcontextprotocol.io/specification/2026-07-28/deprecated",
+    "retrieved_at": "2026-11-30T21:45:20Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 3952,
+    "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. The registry of deprecated features. The page's .md form. Not committed; sha256 6794ad847ab03628d8a800d53c5e325dc7dab3307750806d987cc2301f4ad1fa."
   }
 ]

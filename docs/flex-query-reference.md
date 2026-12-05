@@ -44,8 +44,9 @@ count, raw `<Trade>` element count, import/verified timestamps) via `SQLiteStore
 SQLite (unlimited history); there is no separate OHLCV-style parquet snapshot of trades on
 Drive — GDrive parquet caching (`cache.check`/`.load`/`.save`) is for market data bars only.
 A Drive archive/manifest failure is logged but does not abort a successful SQLite sync (trades
-are already upserted by that point). Run `flex.fetch_trades()` daily (cron or agent schedule)
-to keep the store current.
+are already upserted by that point). When the pull changed the trades, it then backs `store.db`
+up to the same folder (§ What a pull leaves on Drive, below). Run `flex.fetch_trades()` daily
+(cron or agent schedule) to keep the store current.
 
 ## What one `fetch_trades` actually does
 
@@ -93,12 +94,117 @@ Three things in that path are easy to get wrong and have been:
 The Drive branch is the only non-fatal one: trades are in SQLite before the upload is
 attempted, so an archive or manifest failure is logged and the sync still succeeds.
 
+## What a pull leaves on Drive (2026-12-04)
+
+A pull writes to Drive `account_data/` twice, and the two grow differently:
+
+| File | Written | On Drive |
+|---|---|---|
+| The raw statement, `flex_{account_id}_{YYYY-MM-DD}_{ref_code}.xml` (`_archive_and_log`) | Every pull | A new file. A file of the same name (same day, same reference code) is replaced. The package deletes none. |
+| `store.db` (`_backup_if_changed`, through `GDriveCache.upload_account_sqlite`) | After the pull, when the trades changed | The same file, replaced in place (`files().update`). Drive keeps the content it replaces as an older version. |
+
+"The trades changed" is `flex_sync.dataset_fingerprint`, taken before and after the pull: the
+rows of `flex_trade`, those whose source is Flex, and the newest Flex trade date. It reads
+trades only. A pull that brings no new trade still writes to the store (its `flex_import_log`
+row at least) and leaves the copy on Drive as it was, until a pull that changes the trades. A
+fingerprint that cannot be taken uploads.
+
+**Older versions of `store.db`, by Google's pages** (read 2026-12-04 with Firecrawl, two
+made-up control pages answering "not found"; the Drive v3 discovery document is revision
+`20261123`):
+
+- The upload sets no `keepRevisionForever`, and its default is `false` on `files.update` and
+  `files.create` (the discovery document). So the version a backup replaces is not pinned:
+  "Purgeable revisions are typically preserved for 30 days, but can be purged earlier if a file
+  has 100 revisions that aren't designated as "Keep Forever" and a new revision is uploaded"
+  ([Manage file revisions](https://developers.google.com/workspace/drive/api/guides/manage-revisions)).
+- What a file counts against the account, `quotaBytesUsed`: "This includes the head revision as
+  well as previous revisions with `keepForever` enabled"
+  ([files resource](https://developers.google.com/workspace/drive/api/reference/rest/v3/files)).
+  No page says whether a purgeable version counts. Drive Help's two pages on storage
+  ([9312312](https://support.google.com/drive/answer/9312312),
+  [6374270](https://support.google.com/drive/answer/6374270)) do not mention versions.
+- A version marked "Keep forever", by hand in Drive's *Manage versions* or by another program,
+  stays until it is deleted: "Up to 200 revisions can be set to "Keep Forever" and they count
+  towards your storage limit" (the same guide). This package never sets it. Whether Drive's web
+  upload sets it on a file's first version, no Google page says.
+- An older store can be restored only while its version exists: about 30 days, unless it is
+  marked "Keep forever".
+
+**Seen on 2026-12-03**, the first changed pull on the dedicated Drive account: "Storage used"
+read 120.6 MB for `store.db` with two versions. Both count in full: the new store (63,385,600
+bytes) and the first version, uploaded through Drive's web page on 2026-12-01 (63,029,248
+bytes), are 120.56 MiB together. Read against the `quotaBytesUsed` description, that points to
+a first version marked "Keep forever"; *Manage versions* shows whether it is.
+
+**Seen on 2026-12-04**, in *Manage versions*: the first version, listed as "Version 1" under the
+uploaded file's own date (Nov 29, 2:12 PM), offers Download and Delete only. The dialog says to
+keep a temporary version by choosing **Keep forever** from that menu, and Google's guide says
+"Once a blob file revision is set to "Keep Forever", it can only be downloaded or deleted". So
+the web upload of 2026-12-01 marked it, and its 60.1 MiB stay until it is deleted (⋮ →
+Delete). The package's own uploads leave no such mark. Other files first uploaded through
+Drive's web page and since replaced by a program may hold a first version the same way (only
+`store.db` was looked at); on this account those are small (`claudia.db`, ClaudIA's, is 3.2 MiB).
+
+**What it adds up to.** At most, if every purgeable version counted: the store's size times the
+changed pulls in 30 days, and a changed pull is at most one a day with a trade (Flex is T+1).
+On 2026-12-04 the store is 60.4 MiB, and no month of the last twelve held more than 20 days
+with a Flex trade (median 16): about 1.2 GiB at most. By the `quotaBytesUsed` description the
+lasting cost is the current version plus any pinned one. The statements add a file per pull and
+are kept: 53 on 2026-12-01, median 0.95 MiB, largest 4.49 MiB. At the 47 pulls on record since
+2026-06-26, about 9 a month, that is under 10 MiB a month at the median size. "Each Google
+Account includes up to 15 GB of storage, which is shared across Gmail, Google Drive, and Google
+Photos" ([9312312](https://support.google.com/drive/answer/9312312)).
+
+**The package's other Drive writes** are small. The market-data cache (`GDriveCache.save`) adds
+a parquet file per new key, and the key holds the end date, so a new day is a new file; a key
+saved again is replaced, and `manifest.json` is replaced on every save. `WebDocsStore.save_crawl`
+replaces a page of the same name and the folder's `index.json`; `save_search` adds a new file
+each time. On 2026-12-01 the market data held 0.2 MiB and the core's web docs 2.7 MiB.
+
+## When a day's statement exists (2026-09-29)
+
+IBKR publishes the **inclusion** cutoffs of a day's statement and no **availability** time:
+"The statement cutoff time for commodities is generally 5:15 PM EST, and the statement cutoff
+time for securities is generally 8:20 PM EST. Any trades executed for those asset classes
+before the cutoff times will be reflected in your statement for the day" — and "IB-JP clients
+have a statement cutoff time of around 6:00 AM ET" (Client Portal statements guide,
+https://www.ibkrguides.com/clientportal/performanceandstatements/statements.htm, scraped
+2026-09-29). Every Flex page, the Campus glossary and the ibkrguides Flex pages were read for
+a retrieval time on 2026-09-25 and none states one.
+
+**Measured instead, on the statements' own `<FlexStatement toDate>`** — 29 pulls by claudia_ui,
+2026-06-26 → 09-28, at hours from 08:17 to 22:09 ET:
+
+| When the pull ran (ET) | `toDate` |
+|---|---|
+| Mornings, the earliest 08:17 | the weekday before the pull's date — every one |
+| Afternoons and evenings, the latest 22:09 | the weekday before — never the pull's own day |
+| Saturday, Sunday, Monday | the Friday — every one |
+| Monday 07-06, after the 07-03 US holiday | 07-03: statement days are **weekdays**, not exchange days |
+
+A repeat request the same day returns IBKR's **cached** statement (the same reference number
+and `whenGenerated`), so an extra pull costs one request and changes nothing; a statement that
+is not finished is answered with an error code (1004 incomplete, 1005–1008 not ready, 1019 in
+progress) and nothing is written.
+
+**The rule that follows needs no clock and no exchange calendar** (operator, claudia_ui
+2026-09-28): the newest statement that can exist at any instant is the one for the weekday
+before today (ET) — `ibkr_core_mcp.store.newest_statement_day(now)` — and a store is current
+when it holds that statement, read from the archive's own `stmt_to_date` (`toDate`), never
+from a trade date, because a weekday with no fills still has a statement.
+`SQLiteStore.get_trade_date_coverage`'s `stale` flag applies exactly this (claudia_ui #72,
+register F19); before 2026-09-29 it compared the newest settled *trade* date with the NYSE
+session before the last one and called a two-trading-day-old store current.
+
 ## Complete capture (2026-08-04)
 
 `fetch_trades` / `import_from_file` write **two** representations of every statement:
 
-1. the legacy `trades` table — 10 fields, unchanged, still what `get_trades`,
-   `check_flex_coverage` and ClaudIA's opening status read;
+1. the legacy `trades` table — 10 fields, unchanged. Since 2.2.0 no reader in this package
+   uses it: `get_trades`, `verify_flex_import`, `ibkr://trades/recent` and
+   `get_trade_date_coverage` read the Flex dataset (`flex_dataset.FlexDataset`), and only the
+   deprecated `SQLiteStore.get_trades` / `get_all_execution_ids` still read this table;
 2. the complete archive — **one table per XML element type, one column per attribute**,
    generated by `scripts/audit_flex_xml.py` into `ibkr_core_mcp/flex_schema.py`.
 
