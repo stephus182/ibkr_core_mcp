@@ -260,8 +260,10 @@ IBKR **refused** is named and the page still opens (the step-1 gate had refused 
 operator's rule of 2026-10-12 stands), and a login IBKR is still **validating** gets no second
 page. `GatewayManager.start()` / `restart()` raise `RestartRefusedError` (`.code`, `.reason`)
 on a LIVE, REFUSED or VALIDATING session unless `force=True`; `recover()` reports that refusal
-as a reading, never an exception. Every session write — the logout, the soft recovery, the
-restart — leaves a redacted `session_write` record in the audit log.
+as a reading, never an exception — and, since 2026-12-05, a restart Docker cannot do as well
+(until then that one raised `GatewayError` and left no record). Every session write — the
+logout, the soft recovery, the restart — leaves a redacted `session_write` record in the audit
+log.
 
 **The command line.** `python -m ibkr_core_mcp.gateway up [--wait-timeout S] [--allow-restart]`
 (0 LIVE · 1 DOWN · 3 otherwise; no `--no-wait`), `reset [--force]` (the before verdict, the

@@ -1023,8 +1023,11 @@ def _recover(
     The restart is guarded inside `manager.start()` (condition F): a LIVE, REFUSED or
     VALIDATING session raises `RestartRefusedError`, which this turns into a reading — the
     phase read off the wire, the refusal as `detail` — never an exception to a button, and
-    never a session left in RECOVERING. `force` is passed through, and only an operator's
-    explicit `--force` sets it; `_establish` never does.
+    never a session left in RECOVERING. A restart Docker cannot do (not running, `docker run`
+    failing) gets the same treatment since 2026-12-05: an `error` audit record naming the
+    exception's type, then the wire's reading with the redacted failure as `detail`. Until then
+    it escaped as an exception, with no record and RECOVERING left behind. `force` is passed
+    through, and only an operator's explicit `--force` sets it; `_establish` never does.
 
     ## Why this does not call `POST /logout`
 
@@ -1069,6 +1072,19 @@ def _recover(
             )
             say(f"✕ Restart refused: {exc.reason}")
             session.publish(session.read_now(api_url).stale_copy(exc.reason))
+            return session.state()
+        except Exception as exc:
+            reason = f"Restart failed: {redact_error(exc)}"
+            audit.record(
+                "session_write",
+                actor="operator",
+                decision="error",
+                outcome=type(exc).__name__,
+                action="restart",
+                params={"force": force},
+            )
+            say(f"✕ {reason}")
+            session.publish(session.read_now(api_url).stale_copy(reason))
             return session.state()
         audit.record("session_write", actor="operator", decision="restarted", action="restart", params={"force": force})
         if not manager.wait_for_gateway(timeout=reach_timeout):

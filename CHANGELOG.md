@@ -110,7 +110,8 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   (`action: logout` — `released` / `not_released` / `error`), `attempt_soft_recovery`
   (`action: ssodh_init`, `actor: owner` — `recovered` / `not_recovered` / `error`) and the
   owner's `_recover` (`action: restart`, `params: {force}` — `restarted`, or `refused` with the
-  guard's code as `outcome`). A failed write records the exception's type, never its text. Held
+  guard's code as `outcome`; since 2026-12-05 also `error`, the first entry under *Fixed*). A
+  failed write records the exception's type, never its text. Held
   in source by `test_gateway_boundary.py::test_every_session_write_records_an_audit_entry`.
 - **`python -m ibkr_core_mcp.gateway keepalive [--print-url] [--interval S]`, the package's own
   host-side tickler (register F45, step 2, commit 11/13).** `gateway.session.keepalive_loop`:
@@ -938,6 +939,30 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   and `FlexDataset.trade_ids`. Both keep working until 3.0, and the table is still written.
 
 ### Fixed
+- **A restart Docker cannot do leaves an audit record and a reading, not an exception
+  (2026-12-05; the consumer's feedback of 2026-11-25, B6).** `gateway.session._recover` caught
+  only the guard's refusal. When `GatewayManager.restart()` failed any other way (Docker not
+  running, `docker run` failing: `GatewayError`), the exception left `GatewaySession.recover()`,
+  no `session_write` record was written, and the published phase stayed `RECOVERING`. That was
+  against the function's own docstring ("never an exception to a button, and never a session left
+  in RECOVERING") and against "every session write leaves a `session_write` audit record"
+  (`SECURITY.md` § The gateway session's owner). Now any failure but the refusal is recorded as
+  `action: restart`, `decision: error`, with the exception's type as `outcome` and never its
+  text; the session is then read off the wire, and that reading is published and returned with
+  the redacted failure as its `detail`, as a refusal already was.
+  - **`python -m ibkr_core_mcp.gateway reset`**, the one caller in this package, used to end in
+    a traceback. By reading, not run: it now prints `✕ Restart failed: …` and goes on to its
+    "After" verdict, whose code it exits with (1 when the gateway is down, as the traceback's
+    was). Its closing "Still not free …" line is the generic one and says nothing of Docker.
+  - **For a host:** `recover()` no longer raises when the restart fails; read the returned
+    state's `phase` and `detail`. An `except GatewayError` around it still compiles and no longer
+    runs for this case.
+  - **Evidence.** Not seen live: the operator recalls no failed Docker start. Reproduced offline
+    with a stand-in manager, then fixed test-first: four new cases in
+    `tests/test_gateway_session.py`, red before the change because the exception escaped. Each of
+    seven deliberate breaks of the new branch is caught by them, and a no-op survives
+    (`scripts/audit/mutation_battery.py`). The headline of `docs/test-coverage.md` is taken
+    again: 3,152 unit tests.
 - **A copy of `.env` is never committed, and the example Drive file names are the dedicated
   account's (2026-12-01; nothing installed changes).** After the operator moved Google Drive to an
   account used for nothing else (the README, `3aa2e37`):

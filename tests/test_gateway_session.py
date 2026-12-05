@@ -26,7 +26,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from ibkr_core_mcp.exceptions import ConfigError, RestartRefusedError
+from ibkr_core_mcp.exceptions import ConfigError, GatewayError, RestartRefusedError
 from ibkr_core_mcp.gateway import session as session_module
 from ibkr_core_mcp.gateway.preflight import EXIT_READY, GatewayState, LoginEvent
 from ibkr_core_mcp.gateway.session import (
@@ -691,6 +691,47 @@ def test_a_refused_restart_is_published_as_the_current_reading_with_the_reason(w
     assert gm.calls.count("restart") == 1 and "restart(force)" not in gm.calls
     assert not lock.path.exists(), "the lock leaked after a refused restart"
     assert any("refused" in line.lower() for line in lines), lines
+
+
+class FailingManager(FakeManager):
+    """A manager whose restart fails — what the real `start()` does when Docker is not running or
+    `docker run` fails (`GatewayError`), or when the `docker` binary is absent (`OSError`)."""
+
+    def __init__(self, error: Exception) -> None:
+        """Hold the failure the restart will raise."""
+        super().__init__(running=True)
+        self._error = error
+
+    def restart(self, *, force: bool = False) -> None:
+        """Record the attempt and fail."""
+        self.calls.append("restart")
+        raise self._error
+
+
+@pytest.mark.parametrize(
+    ("reading", "phase"),
+    [(_down, SessionPhase.DOWN), (_free, SessionPhase.FREE)],
+    ids=["gateway down", "gateway still answering"],
+)
+def test_a_failed_restart_is_published_as_the_current_reading_with_the_failure(wire, reading, phase):
+    """A restart Docker cannot do gets the refusal's treatment: the phase read off the wire, the
+    failure as `detail`, redacted — never an exception to a button, and never a session left in
+    RECOVERING. Until 2026-12-05 the exception escaped and RECOVERING stayed (feedback B6)."""
+    home = str(Path.home())
+    gm = FailingManager(GatewayError(f"Docker could not run {home}/.docker/run/docker.sock"))
+    lock = wire(gm, [reading()])
+    session = GatewaySession()
+    lines: list[str] = []
+
+    result = session.recover(gm, url=_URL, emit=lines.append, lock=lock)
+
+    assert result.phase is phase, "the phase is the wire's, not an assumption"
+    assert "Docker could not run" in result.detail
+    assert home not in result.detail and home not in "\n".join(lines), "condition G: redacted"
+    assert result.is_suspended is False
+    assert gm.calls.count("restart") == 1
+    assert not lock.path.exists(), "the lock leaked after a failed restart"
+    assert any("failed" in line.lower() for line in lines), lines
 
 
 def test_force_reaches_the_manager_and_overrides_the_guard(wire):
@@ -1511,3 +1552,24 @@ def test_recover_records_the_restart_or_its_refusal(wire, tmp_path, refused):
         assert record["decision"] == "refused" and record["outcome"] == f"code {EXIT_READY}"
     else:
         assert record["decision"] == "restarted" and record["outcome"] == "ok"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [GatewayError("Docker is not running: MARKER-B6"), FileNotFoundError("MARKER-B6: no such binary")],
+    ids=["GatewayError", "FileNotFoundError"],
+)
+def test_recover_records_a_restart_that_failed(wire, tmp_path, error):
+    """The restart's third outcome. Any failure but the guard's refusal is recorded by its type,
+    never its text. Until 2026-12-05 it left no record at all (feedback B6)."""
+    gm = FailingManager(error)
+    lock = wire(gm, [_down()])
+    session = GatewaySession()
+
+    session.recover(gm, url=_URL, emit=lambda _: None, lock=lock)
+
+    (record,) = [r for r in _records(tmp_path) if r["kind"] == "session_write"]
+    assert record["action"] == "restart" and record["actor"] == "operator"
+    assert record["params"] == {"force": False}
+    assert record["decision"] == "error" and record["outcome"] == type(error).__name__
+    assert "MARKER-B6" not in json.dumps(record)
