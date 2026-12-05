@@ -81,7 +81,10 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     `keepRevisionForever` and its default is `false`; purgeable after about 30 days; and only
     the current and the "Keep forever" versions named in `quotaBytesUsed`;
   - the 120.6 MB seen on 2026-12-03 for two versions, and the arithmetic: at most about 1.2 GiB
-    of `store.db` versions in 30 days, against a Google account's 15 GB.
+    of `store.db` versions in 30 days, against a Google account's 15 GB;
+  - the operator's look of 2026-12-04: the first version, uploaded through Drive's web page on
+    2026-12-01, is marked "Keep forever" (its menu offers Download and Delete only), so its
+    60.1 MiB stay until deleted. The package's own uploads leave no such mark.
 
   Read with Firecrawl against two made-up control pages, both "not found". The section's earlier
   paragraph left out the backup 2.2.0 added and now names it. Asked for by the consumer's

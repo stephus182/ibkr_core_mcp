@@ -137,6 +137,15 @@ bytes) and the first version, uploaded through Drive's web page on 2026-12-01 (6
 bytes), are 120.56 MiB together. Read against the `quotaBytesUsed` description, that points to
 a first version marked "Keep forever"; *Manage versions* shows whether it is.
 
+**Seen on 2026-12-04**, in *Manage versions*: the first version, listed as "Version 1" under the
+uploaded file's own date (Nov 29, 2:12 PM), offers Download and Delete only. The dialog says to
+keep a temporary version by choosing **Keep forever** from that menu, and Google's guide says
+"Once a blob file revision is set to "Keep Forever", it can only be downloaded or deleted". So
+the web upload of 2026-12-01 marked it, and its 60.1 MiB stay until it is deleted (⋮ →
+Delete). The package's own uploads leave no such mark. Other files first uploaded through
+Drive's web page and since replaced by a program may hold a first version the same way (only
+`store.db` was looked at); on this account those are small (`claudia.db`, ClaudIA's, is 3.2 MiB).
+
 **What it adds up to.** At most, if every purgeable version counted: the store's size times the
 changed pulls in 30 days, and a changed pull is at most one a day with a trade (Flex is T+1).
 On 2026-12-04 the store is 60.4 MiB, and no month of the last twelve held more than 20 days
