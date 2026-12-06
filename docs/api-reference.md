@@ -365,6 +365,18 @@ non-list shape is `[]`.
 **Endpoint:** `GET /trsrv/futures`
 Source: https://www.interactivebrokers.com/docs/web-api/v1/endpoints/contract/security-future-by-symbol
 
+### `front_month(rows, *, today=None) -> FrontMonth` — module-level, no network
+The front month among one root's `get_futures` rows: the earliest dated row that can still be
+traded, or no row and the reason. It reads today's date in UTC unless `today` is given, and
+nothing else. Importable from `ibkr_core_mcp` (since 2026-12-06); it lives in
+`claude_tools.py`, beside the tools that apply it.
+
+`FrontMonth` carries `row` (the row passed in, or `None`), `reason` (`None`,
+`"nothing_listed"`, `"all_expired"` or `"no_dated_row"`) and `last_trade_date` (`YYYYMMDD`:
+the earlier of the row's `ltd` and `expirationDate`; the latest such day with `"all_expired"`;
+otherwise 0). How a host uses it: `docs/consumers.md`, "the front-month rule has a public
+name".
+
 ---
 
 ### `get_stocks(symbols) -> list[StockSearchResult | dict]`

@@ -10,6 +10,44 @@
 
 ## Changes consumers should know about
 
+### Unreleased — the front-month rule has a public name: `front_month`
+
+`from ibkr_core_mcp import front_month, FrontMonth` (since 2026-12-06). A host that resolves a
+bare futures root itself asks this function and carries no copy of the rule:
+
+```python
+answer = front_month(client.get_futures(["ES"]))
+if answer.row is None:
+    raise LookupError(f"no front month for ES: {answer.reason}")
+conid = answer.row["conid"]
+```
+
+- `answer.row` is the earliest dated row that can still be traded: the very row that was
+  passed in, a `FutureContract` or a dict. `None` when there is none.
+- `answer.reason` is `None` with a row. Without one it is `"nothing_listed"` (no rows),
+  `"all_expired"` (every row is past its last trade date) or `"no_dated_row"` (rows remain
+  that are not known to be past, and none of them carries a date).
+- `answer.last_trade_date` is a `YYYYMMDD` int: the day the row stops trading, which is the
+  earlier of its `ltd` and `expirationDate` and neither field alone for every root (ES reports
+  `ltd` as the earlier, CL `expirationDate`). With `"all_expired"` it is the latest such day
+  among the rows, for a refusal to show. Otherwise 0.
+- `today=` (a `datetime.date`) fixes the day to judge by; left out, it is today's date in UTC.
+  A contract is kept through its last trade date.
+- Pass the rows of one root. Rows of several roots are not told apart.
+- **`"no_dated_row"` is an answer, not a contract.** `/trsrv/futures` returns its rows in no
+  date order, so the first row listed is not the nearest. This package's quote path takes the
+  first row that carries no date there, as a last resort; the answer does not carry that row,
+  and which rows carry no usable date is not public.
+- It is the rule the `get_futures` tool's `front_month` flag and the toolkit's resolver of a
+  bare root apply: both call it.
+
+**What to do (ClaudIA):** its order path's copy of the rule (`order_flow._last_trade_key` and
+the lines that use it) can go once its pin reaches the release that carries this name, with one
+decision to take first. On a chain where no contract still tradeable carries a date, the copy
+takes the first one listed; with `"no_dated_row"` the order path has to refuse before the
+gates, or ask which contract was meant. Keeping the old answer would mean keeping the copy.
+IBKR sent both dates for every root measured, so the case has not been seen.
+
 ### Unreleased — 60 tool calls a minute per toolkit
 
 Each `ClaudeToolkit` admits 60 tool calls a minute; the 61st is refused at once with a sentence

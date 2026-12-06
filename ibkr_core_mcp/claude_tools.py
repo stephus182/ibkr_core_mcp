@@ -28,8 +28,9 @@ import logging
 import math
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -2398,7 +2399,8 @@ def _last_trade_key(row: Mapping[str, Any]) -> int:
     The earlier date is right for every root this account trades and, by construction, can
     never keep a contract past either date. Until 2.2.0 this read `ltd` first; claudia_ui
     carries the same rule in `order_flow._last_trade_key` until its pin moves to the release
-    that has this one, and says so in that docstring.
+    that has this one, and says so in that docstring. Since 2026-12-06 the rule has a public
+    name for that host to import in the copy's place, `front_month`.
 
     Sources: https://www.interactivebrokers.com/docs/web-api/v1/endpoints/contract/security-future-by-symbol
     (read 2026-09-28) and the CME CL contract specs,
@@ -2435,6 +2437,63 @@ def _still_tradeable(rows: Sequence[Any], today: int) -> list[Any]:
     return [r for r in rows if _last_trade_key(r) == 0 or _last_trade_key(r) >= today]
 
 
+@dataclass(frozen=True)
+class FrontMonth:
+    """`front_month`'s answer: the row, or why there is none.
+
+    - `row`: the front-month row, the same object that was passed in; `None` when there is
+      none.
+    - `reason`: `None` with a row. Without one, why: `"nothing_listed"` (no row was given),
+      `"all_expired"` (every row is past its last trade date) or `"no_dated_row"` (rows
+      remain that are not known to be past, and none of them carries a date).
+    - `last_trade_date`: a `YYYYMMDD` int. With a row, the day that contract stops trading:
+      the earlier of its `ltd` and `expirationDate`, which is neither field alone for every
+      root (`_last_trade_key`). With `"all_expired"`, the latest such day among the rows.
+      Otherwise 0.
+    """
+
+    row: Mapping[str, Any] | None
+    reason: Literal["nothing_listed", "no_dated_row", "all_expired"] | None
+    last_trade_date: int
+
+
+def front_month(rows: Sequence[Mapping[str, Any]], *, today: date | None = None) -> FrontMonth:
+    """The front month among one root's `/trsrv/futures` rows: the earliest dated row still tradeable.
+
+    The rule this package's own paths apply, under a name a host can import: the
+    `get_futures` tool's `front_month` flag and the resolver of a bare root both ask this
+    function. It was private until 2026-12-06, so a host that resolves a bare root itself
+    carried a copy, and the copy drifted on a row without a date (claudia_ui's feedback of
+    2026-11-25, A5).
+
+    - A row past its last trade date never wins: IBKR goes on listing a contract after it
+      stops trading (`_still_tradeable`). A contract is kept through its last trade date.
+    - The rows are ordered by the earlier of `ltd` and `expirationDate` (`_last_trade_key`).
+    - Only a row with a date competes. A row with none is not known to be past, and not
+      known to be the nearest either: when no remaining row carries a date the answer is no
+      row, `"no_dated_row"`, and not the first one listed. `/trsrv/futures` returns its
+      rows in no date order (measured 2026-09-10).
+
+    `rows` are the rows of ONE root, as `IBKRClient.get_futures([root])` returns them, typed
+    or plain; rows of several roots are not told apart. Nothing is changed: no flag is
+    written and no copy is made. `today` is the day to judge by; left out, it is today's
+    date in UTC (`_today_date`), the one thing read here, so the function is pure when it
+    is given.
+    """
+    listed = list(rows)
+    if not listed:
+        return FrontMonth(row=None, reason="nothing_listed", last_trade_date=0)
+    day = today if today is not None else _today_date()
+    tradeable = _still_tradeable(listed, int(day.strftime("%Y%m%d")))
+    if not tradeable:
+        return FrontMonth(row=None, reason="all_expired", last_trade_date=max(map(_last_trade_key, listed)))
+    dated = [r for r in tradeable if _last_trade_key(r) > 0]
+    if not dated:
+        return FrontMonth(row=None, reason="no_dated_row", last_trade_date=0)
+    front = min(dated, key=_last_trade_key)
+    return FrontMonth(row=front, reason=None, last_trade_date=_last_trade_key(front))
+
+
 def _sorted_with_front_month(rows: Sequence[IBKRResponse | dict[str, Any]]) -> list[dict[str, Any]]:
     """`/trsrv/futures` rows sorted by root symbol then expiry, the earliest dated row of
     each root flagged `front_month: true` — the rule `_resolve_snapshot_conid` applies,
@@ -2462,15 +2521,14 @@ def _sorted_with_front_month(rows: Sequence[IBKRResponse | dict[str, Any]]) -> l
     # contract after its last trade date, so "earliest dated row" alone flagged an expired
     # one for days after each roll (gap #58, measured 2026-09-20). Expired rows are still
     # LISTED — the caller asked for the chain — they are merely never flagged as front.
-    today = int(_today_date().strftime("%Y%m%d"))
-    tradeable_ids = {id(r) for r in _still_tradeable(ordered, today)}
-    flagged: set[str] = set()
+    # Which row that is, per root, is `front_month`'s answer: the rule has one definition.
+    today = _today_date()
+    by_root: dict[str, list[dict[str, Any]]] = {}
     for row in ordered:
-        sym = str(row.get("symbol") or "")
-        is_front = sym not in flagged and _last_trade_key(row) > 0 and id(row) in tradeable_ids
-        row["front_month"] = is_front
-        if is_front:
-            flagged.add(sym)
+        by_root.setdefault(str(row.get("symbol") or ""), []).append(row)
+    fronts = [front_month(group, today=today).row for group in by_root.values()]
+    for row in ordered:
+        row["front_month"] = any(row is front for front in fronts)
     return ordered
 
 
@@ -4694,23 +4752,23 @@ class ClaudeToolkit:
                 return _Resolved(0, None, f"No futures contracts found for root symbol {sym}.")
             # Front month = earliest contract STILL TRADEABLE. IBKR keeps returning a contract
             # after its last trade date, so "earliest expiry" alone resolves a bare root to a
-            # dead contract for days after each roll (gap #58).
-            tradeable = _still_tradeable(futures, int(_today_date().strftime("%Y%m%d")))
-            if not tradeable:
-                latest = max((_last_trade_key(f) for f in futures), default=0)
+            # dead contract for days after each roll (gap #58). The rule is `front_month`,
+            # the one a host imports.
+            answer = front_month(futures)
+            if answer.reason == "all_expired":
                 return _Resolved(
                     0,
                     None,
                     f"Every futures contract IBKR returned for {sym} has passed its last trade date "
-                    f"(latest {latest or 'unknown'}). Refusing to resolve an expired contract.",
+                    f"(latest {answer.last_trade_date}). Refusing to resolve an expired contract.",
                 )
             # Only rows with a known date compete for "earliest". `min` over
             # `_expiration_key` keyed an undated row to 0, so a row carrying NO date beat
             # every dated one and a bare root resolved to the contract we know least about.
-            # If nothing is dated there is no earliest, and the first tradeable row is as
+            # If nothing still tradeable is dated there is no earliest and `front_month`
+            # names no row; this path then takes the first row that carries no date, as
             # good an answer as exists — an unknown date is still not a claim of expiry.
-            dated = [f for f in tradeable if _last_trade_key(f) > 0]
-            front = min(dated, key=_last_trade_key) if dated else tradeable[0]
+            front = answer.row if answer.row is not None else next(f for f in futures if not _last_trade_key(f))
             conid = front.get("conid")
             try:
                 conid_int = int(conid) if conid else 0

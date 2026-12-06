@@ -1,4 +1,6 @@
+import copy
 import json
+from datetime import date
 from unittest.mock import patch
 
 import pytest
@@ -1226,6 +1228,191 @@ def test_a_contract_with_no_usable_date_is_kept_not_silently_dropped(toolkit):
     ]
     rows = json.loads(toolkit.execute("get_futures", {"symbols": ["ES"]})[0])
     assert {r["conid"] for r in rows} == {333, 444}, "a row with no date must still be listed"
+
+
+# ============================================================================
+# The front-month rule under its public name (claudia_ui's feedback of 2026-11-25, A5)
+# ============================================================================
+#
+# The rule above was private, so a host that resolves a bare futures root for itself had to
+# carry a copy of it, and the two drifted: claudia_ui's order path ordered the tradeable rows by
+# `expirationDate` alone, so a row with no date, or with `ltd` only, came first (its probe of
+# 2026-11-24, four chains). `front_month` is the rule under a name a host can import, and the
+# two paths tested above ask it too.
+
+
+def _front(rows, **kwargs):
+    """`front_month` through the package root. Imported here, so that a missing name fails
+    the test that needs it and not the collection of this whole file."""
+    from ibkr_core_mcp import front_month
+
+    return front_month(rows, **kwargs)
+
+
+def _es(conid, expiration=None, ltd=None):
+    """One `/trsrv/futures` row for ES, carrying only the dates it is given."""
+    row = {"symbol": "ES", "conid": conid}
+    if expiration is not None:
+        row["expirationDate"] = expiration
+    if ltd is not None:
+        row["ltd"] = ltd
+    return row
+
+
+# Two days after the September roll of gap #58. Passed in as `today`, so the dates below are
+# fixed and can never change meaning the way a date compared with the real clock does.
+_ON = date(2026, 9, 20)
+_DEC = (20261218, 20261217)  # ES Dec-26 as IBKR sent it: expirationDate, then ltd one day earlier
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        pytest.param(_es(2, 20270319, 20270318), id="two dated rows: the nearer"),
+        pytest.param(_es(2, 20260918, 20260918), id="one past its last trade date: the other"),
+        pytest.param(_es(2), id="a row with no date and a dated one: the dated one"),
+        pytest.param(_es(2, ltd=20270318), id="a later row with ltd only and a dated one: the dated one"),
+    ],
+)
+def test_front_month_names_the_dated_nearer_row_on_each_of_the_feedbacks_four_chains(other):
+    """The table of feedback A5, its right-hand column. The row that must not win is listed
+    first each time. That the resolver names the same row is held further down."""
+    december = _es(1, *_DEC)
+    assert _front([other, december], today=_ON).row is december
+
+
+def test_front_month_of_an_empty_chain_is_no_row_because_nothing_is_listed():
+    answer = _front([], today=_ON)
+    assert (answer.row, answer.reason, answer.last_trade_date) == (None, "nothing_listed", 0)
+
+
+def test_front_month_of_a_chain_wholly_past_is_no_row_and_carries_the_latest_of_its_dates():
+    """The latest day any of them still traded: what a refusal can show the reader."""
+    rows = [_es(1, 20260918, 20260917), _es(2, 20260619, 20260618)]
+    answer = _front(rows, today=_ON)
+    assert (answer.row, answer.reason, answer.last_trade_date) == (None, "all_expired", 20260917)
+
+
+def test_front_month_is_no_row_when_no_contract_still_tradeable_carries_a_date():
+    """No date, no earliest. The answer is not a list position: `/trsrv/futures` returns its
+    rows in no date order (measured 2026-09-10). The row known to be past is not the reason."""
+    answer = _front([_es(1, 20260918, 20260918), _es(2), _es(3)], today=_ON)
+    assert (answer.row, answer.reason, answer.last_trade_date) == (None, "no_dated_row", 0)
+
+
+def test_front_month_carries_the_day_its_row_stops_trading_the_earlier_of_the_two_dates():
+    """ES reports `ltd` as the earlier field, CL `expirationDate` (gap #71); a host that read
+    either field alone would show the wrong day for one of them."""
+    es = _front([_es(1, *_DEC)], today=_ON)
+    cl = _front([_es(2, 20260922, 20261001)], today=_ON)
+    assert (es.reason, es.last_trade_date) == (None, 20261217)
+    assert (cl.reason, cl.last_trade_date) == (None, 20260922)
+
+
+def test_front_month_orders_by_the_earlier_date_whichever_field_holds_it():
+    by_ltd, not_by_expiration = _es(1, 20261101, 20261015), _es(2, 20261020, 20261025)
+    assert _front([not_by_expiration, by_ltd], today=_ON).row is by_ltd
+    by_expiration, not_by_ltd = _es(3, 20261010, 20261030), _es(4, 20261025, 20261015)
+    assert _front([not_by_ltd, by_expiration], today=_ON).row is by_expiration
+
+
+def test_front_month_skips_a_row_past_either_of_its_dates():
+    past_by_expiration = _es(1, 20260918, 20261001)
+    past_by_ltd = _es(2, 20261218, 20260918)
+    december = _es(3, *_DEC)
+    assert _front([past_by_expiration, past_by_ltd, december], today=_ON).row is december
+
+
+def test_a_contract_is_still_the_front_month_on_its_last_trade_date_and_not_the_day_after():
+    last_day, december = _es(1, 20260920, 20260920), _es(2, *_DEC)
+    assert _front([december, last_day], today=_ON).row is last_day
+    assert _front([december, last_day], today=date(2026, 9, 21)).row is december
+
+
+def test_front_month_reads_todays_date_when_none_is_passed():
+    yesterday = _es(1, _dated(-1), _dated(-1))
+    tomorrow = _es(2, _dated(1), _dated(1))
+    assert _front([yesterday, tomorrow]).row is tomorrow
+
+
+def test_front_month_returns_the_typed_row_it_was_given():
+    """`get_futures` returns `FutureContract` rows; a host keeps the row it passed in."""
+    from ibkr_core_mcp.models import FutureContract, parse_many
+
+    rows = parse_many(FutureContract, [_es(2, 20270319, 20270318), _es(1, *_DEC)])
+    answer = _front(rows, today=_ON)
+    assert isinstance(rows[1], FutureContract), "the control: the rows must be typed for this to mean anything"
+    assert answer.row is rows[1]
+    assert answer.row["conid"] == 1
+
+
+def test_front_month_changes_neither_its_rows_nor_their_order():
+    """Unlike the `get_futures` tool, which answers with flagged copies."""
+    rows = [_es(2, 20270319, 20270318), _es(1, *_DEC), _es(3)]
+    before = copy.deepcopy(rows)
+    _front(rows, today=_ON)
+    assert rows == before
+
+
+def test_the_front_month_rule_and_its_answer_are_public_names_of_the_package():
+    import ibkr_core_mcp
+
+    assert {"front_month", "FrontMonth"} <= set(ibkr_core_mcp.__all__)
+    assert isinstance(ibkr_core_mcp.front_month([]), ibkr_core_mcp.FrontMonth)
+
+
+def _chains():
+    """Chains dated against the real clock, for the two paths that read it themselves."""
+    near, far, past = _dated(30), _dated(120), _dated(-2)
+    return [
+        pytest.param([_es(2, far, far), _es(1, near, near)], id="two dated rows"),
+        pytest.param([_es(2, past, past), _es(1, near, near)], id="one past its last trade date"),
+        pytest.param([_es(2), _es(1, near, near)], id="a row with no date and a dated one"),
+        pytest.param([_es(2, ltd=far), _es(1, near, near)], id="a later row with ltd only and a dated one"),
+        pytest.param([_es(2, far, near), _es(1, far, far)], id="the earlier date is ltd"),
+        pytest.param([_es(2), _es(3)], id="no dated row"),
+        pytest.param([_es(2, past, past), _es(3, past, past)], id="every row past"),
+    ]
+
+
+@pytest.mark.parametrize("rows", _chains())
+def test_the_futures_tool_flags_exactly_the_row_front_month_names(toolkit, rows):
+    """One rule, one definition: the tool's flag and the public name cannot disagree."""
+    toolkit._client.get_futures.return_value = rows
+    named = _front(rows).row
+    listed = json.loads(toolkit.execute("get_futures", {"symbols": ["ES"]})[0])
+    assert [r["conid"] for r in listed if r["front_month"]] == ([named["conid"]] if named else [])
+
+
+@pytest.mark.parametrize("rows", _chains()[:5])
+def test_a_bare_root_resolves_to_the_row_front_month_names(toolkit, rows):
+    toolkit._client.get_futures.return_value = rows
+    named = _front(rows).row
+    assert toolkit._resolve_snapshot_conid("ES", "FUT", None).conid == named["conid"]
+
+
+def test_a_bare_root_with_no_dated_contract_still_resolves_to_the_first_one_not_known_past(toolkit):
+    """What the quote path did before the rule had a public name, kept: where `front_month`
+    names no row for want of a date, the resolver takes the first row that carries none. The
+    row known to be past is listed first here, so list position alone would pick it."""
+    past = _dated(-3)
+    toolkit._client.get_futures.return_value = [
+        {"symbol": "XX", "conid": 5, "expirationDate": past, "ltd": past},
+        {"symbol": "XX", "conid": 6},
+        {"symbol": "XX", "conid": 7},
+    ]
+    assert toolkit._resolve_snapshot_conid("XX", "FUT", None).conid == 6
+
+
+def test_a_bare_root_whose_every_contract_is_past_is_refused_naming_the_latest_date(toolkit):
+    older, latest = _dated(-90), _dated(-2)
+    toolkit._client.get_futures.return_value = [
+        {"symbol": "XX", "conid": 1, "expirationDate": latest, "ltd": latest},
+        {"symbol": "XX", "conid": 2, "expirationDate": older, "ltd": older},
+    ]
+    resolved = toolkit._resolve_snapshot_conid("XX", "FUT", None)
+    assert resolved.conid == 0, resolved
+    assert f"has passed its last trade date (latest {latest})" in resolved.error, resolved
 
 
 _ES_INFO = {

@@ -8,7 +8,7 @@ from ibkr_core_mcp import analytics, indicators, pinescript
 from ibkr_core_mcp.auth import AuthStrategy, BrowserCookieAuth, NoAuth, TokenAuth
 from ibkr_core_mcp.backtest import BacktestResult, run_backtest
 from ibkr_core_mcp.cache import GDriveCache
-from ibkr_core_mcp.claude_tools import ClaudeToolkit
+from ibkr_core_mcp.claude_tools import ClaudeToolkit, FrontMonth, front_month
 from ibkr_core_mcp.client import BracketPairing, IBKRClient, attached_entry, pair_bracket_response
 from ibkr_core_mcp.config import SECRET_NAMES, Config, EnvFile, load_env_file
 from ibkr_core_mcp.exceptions import (
@@ -100,6 +100,10 @@ __all__ = [
     "pair_bracket_response",
     "BracketPairing",
     "attached_entry",
+    # The front-month rule: module-level, like the three above. A host that resolves a bare
+    # futures root itself asks this, and carries no copy of the rule.
+    "front_month",
+    "FrontMonth",
     # Auth
     "AuthStrategy",
     "BrowserCookieAuth",

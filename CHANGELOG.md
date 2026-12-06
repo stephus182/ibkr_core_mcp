@@ -32,6 +32,41 @@ audit record for every session write; then the documents. The entries live in th
 below. The consumer's half — importing the owner, deleting its own copies — waits for the pin.
 
 ### Added
+- **`front_month` and `FrontMonth`: the front-month rule has a public name (2026-12-06; the
+  consumer's feedback of 2026-11-25, A5).** `front_month(rows, *, today=None)` takes the
+  `/trsrv/futures` rows of one root, as `IBKRClient.get_futures([root])` returns them, and
+  answers with the earliest dated row that can still be traded, or with no row and the reason.
+  Both names are importable from `ibkr_core_mcp`; no module is added. The rule was private
+  until now, so a host that resolves a bare futures root itself carried a copy, and the two
+  drifted: claudia_ui's order path ordered by `expirationDate` alone, so a row with no date, or
+  with `ltd` only, came first (its probe of 2026-11-24). Latent there: IBKR sent both dates for
+  every root that host measured.
+  - *The answer:* `FrontMonth.row` is the row that was passed in, typed or plain, or `None`.
+    `reason` is `None` with a row, else `"nothing_listed"`, `"all_expired"` or
+    `"no_dated_row"`. `last_trade_date` is the day the row stops trading, the earlier of its
+    `ltd` and `expirationDate`; with `"all_expired"` it is the latest such day among the rows;
+    otherwise 0.
+  - *One choice a host should know:* when no row still tradeable carries a date, the answer is
+    no row, and not the first one listed: `/trsrv/futures` returns its rows in no date order.
+    This package's own quote path then takes the first row that carries no date, as it did
+    before. That last resort is the resolver's and is not part of the public rule.
+  - *Not changed:* what the `get_futures` tool flags, and what a bare root resolves to. Both
+    now ask `front_month`, so the rule has one definition; every older test of the two passes
+    unedited.
+  - *Evidence:* twenty-nine new cases in `tests/claude_tools/test_market_data.py`. Twenty-seven
+    were red first, for the missing name. Two pin what the resolver already did, on a chain
+    with no dated row and on a chain wholly past; they passed before the change and each is
+    held by a deliberate break. Twenty-two breaks are each caught and a no-op survives
+    (`scripts/audit/mutation_battery.py`); 3,190 unit tests. For "not changed": the two paths
+    as committed before this change were run beside the two as changed on 120,000 random
+    chains (plain rows, typed rows, and chains holding an element that is not a row), with no
+    difference in an answer or in an exception, and a control that must show differences
+    showed them. An independent review found no wrong answer on a chain of rows. Applied from
+    it: a filter that skipped an element that is not a row is gone, so the resolver raises on
+    one as it did; "pure" is said only of a call that is given `today`; the sample and the
+    consumer's note in `docs/consumers.md`; one test name. Not taken: the answer does not
+    carry the first undated row (the choice above). Nothing was run against a gateway: the
+    function reads no network.
 - **`TypeBreakdown.wash_sale`: the loss IBKR deferred, so a class's row adds up (2026-12-06; the
   consumer's feedback of 2026-11-25, A4).** `FlexDataset.realised_by_type` now reads
   `flex_wash_sale` too, windowed by the row's own `trade_date` as the lots are, and each row
