@@ -40,7 +40,7 @@ from ibkr_core_mcp.flex_dataset import (
     open_read_only,
 )
 from ibkr_core_mcp.store import SQLiteStore
-from tests.flex_fixtures import lot, seed_flex_dataset, statement, trade
+from tests.flex_fixtures import element, lot, seed_flex_dataset, statement, trade
 
 _TODAY = date(2026, 8, 6)  # a Thursday; its week starts Monday 2026-08-03
 
@@ -559,6 +559,147 @@ def test_gain_pct_over_rows_is_computed_on_the_summed_gross_figures():
     assert gain_pct_over(rows) == 61.5
     assert gain_pct_over(iter(rows)) == 61.5, "a one-pass iterable must give the same answer"
     assert gain_pct_over([]) is None
+
+
+# ── The loss IBKR deferred, which makes a class's row add up ──────────────────
+
+
+def _wash(day: str, asset: str, deferred: float) -> str:
+    """One `<WashSale>` row on compact trade date `day`: a loss IBKR disallowed. Fabricated."""
+    return element(
+        "WashSale",
+        accountId="U0000000",
+        symbol="TEST",
+        assetCategory=asset,
+        tradeDate=day,
+        fifoPnlRealized=str(deferred),
+    )
+
+
+def _seed_rows(config, *rows: str) -> None:
+    seed_flex_dataset(config, statement("".join(rows), from_date="20250101", to_date="20260806"))
+
+
+@pytest.fixture
+def deferred(mock_config):
+    """A stock lot of -80.00 with 30.00 of it deferred on 2026-08-05, a future that deferred
+    nothing, and two other stock deferrals: 11.00 dated 2026-07-31 and 7.00 dated 2026-08-07."""
+    _seed_rows(
+        mock_config,
+        _trade(1, "2026-08-05", "STK", "USD", "C", -50.00),
+        _trade(2, "2026-08-05", "FUT", "USD", "C", 100.00),
+        lot(tradeDate="20260805", assetCategory="STK", fifoPnlRealized="-80.0"),
+        lot(tradeDate="20260805", assetCategory="FUT", fifoPnlRealized="100.0"),
+        _wash("20260805", "STK", 30.00),
+        _wash("20260731", "STK", 11.00),
+        _wash("20260807", "STK", 7.00),
+    )
+    with FlexDataset.open(mock_config.sqlite_path) as dataset:
+        yield dataset
+
+
+def test_breakdown_carries_the_loss_ibkr_deferred_per_asset_class(deferred):
+    """`Trade == Lot + WashSale`: the third term is on the row, not left to a subtraction."""
+    by = {r.asset_class: r for r in deferred.realised_by_type(date(2026, 8, 3), date(2026, 8, 6))}
+    assert by["STK"].wash_sale == pytest.approx(30.00)
+    assert by["FUT"].wash_sale == 0.0
+
+
+def test_net_is_gross_win_plus_gross_loss_plus_the_deferred_loss(deferred):
+    rows = deferred.realised_by_type(date(2026, 8, 3), date(2026, 8, 6))
+    assert {r.asset_class for r in rows} == {"STK", "FUT"}
+    for row in rows:
+        assert row.net == pytest.approx(row.gross_win + row.gross_loss + row.wash_sale), row.asset_class
+
+
+def _stock_deferral(dataset: FlexDataset, start: date, end: date) -> float:
+    return next(r for r in dataset.realised_by_type(start, end) if r.asset_class == "STK").wash_sale
+
+
+def test_a_deferred_loss_is_windowed_by_its_own_trade_date_on_both_sides(deferred):
+    """2026-08-03..06 holds the 30.00 alone: the 11.00 is before its start and the 7.00 after
+    its end. Moving one bound takes in the one row beyond it, and only that one."""
+    assert _stock_deferral(deferred, date(2026, 8, 3), date(2026, 8, 6)) == pytest.approx(30.00)
+    assert _stock_deferral(deferred, date(2026, 7, 31), date(2026, 8, 6)) == pytest.approx(41.00)
+    assert _stock_deferral(deferred, date(2026, 8, 3), date(2026, 8, 7)) == pytest.approx(37.00)
+
+
+def test_two_classes_that_deferred_in_one_window_each_carry_their_own(mock_config):
+    _seed_rows(
+        mock_config,
+        _trade(1, "2026-08-05", "STK", "USD", "C", -50.00),
+        _trade(2, "2026-08-05", "OPT", "USD", "C", -20.00),
+        lot(tradeDate="20260805", assetCategory="STK", fifoPnlRealized="-80.0"),
+        lot(tradeDate="20260805", assetCategory="OPT", fifoPnlRealized="-25.0"),
+        _wash("20260805", "STK", 30.00),
+        _wash("20260805", "OPT", 5.00),
+    )
+    with FlexDataset.open(mock_config.sqlite_path) as dataset:
+        by = {r.asset_class: r for r in dataset.realised_by_type(date(2026, 8, 5), date(2026, 8, 5))}
+    assert by["STK"].wash_sale == pytest.approx(30.00)
+    assert by["OPT"].wash_sale == pytest.approx(5.00)
+
+
+def test_the_deferred_loss_is_rounded_to_the_cent_like_the_other_figures(mock_config):
+    _seed_rows(
+        mock_config,
+        _trade(1, "2026-08-05", "STK", "USD", "C", -50.00),
+        lot(tradeDate="20260805", assetCategory="STK", fifoPnlRealized="-80.0"),
+        _wash("20260805", "STK", 10.004),
+        _wash("20260805", "STK", 20.003),
+    )
+    with FlexDataset.open(mock_config.sqlite_path) as dataset:
+        row = dataset.realised_by_type(date(2026, 8, 5), date(2026, 8, 5))[0]
+    assert row.wash_sale == 30.01
+
+
+def test_a_deferred_loss_with_no_asset_class_joins_the_row_of_the_unclassed(mock_config):
+    """Trades and lots with no class are reported as `?`; their deferral goes there too."""
+    _seed_rows(
+        mock_config,
+        _trade(1, "2026-08-05", "", "USD", "C", -50.00),
+        lot(tradeDate="20260805", assetCategory="", fifoPnlRealized="-80.0"),
+        _wash("20260805", "", 30.00),
+    )
+    with FlexDataset.open(mock_config.sqlite_path) as dataset:
+        by = {r.asset_class: r for r in dataset.realised_by_type(date(2026, 8, 5), date(2026, 8, 5))}
+    assert by["?"].wash_sale == pytest.approx(30.00)
+
+
+def test_a_wash_sale_row_with_no_figure_defers_nothing(mock_config):
+    """IBKR emits an inapplicable attribute empty, and the writer stores it as NULL."""
+    _seed_rows(
+        mock_config,
+        _trade(1, "2026-08-05", "STK", "USD", "C", -80.00),
+        lot(tradeDate="20260805", assetCategory="STK", fifoPnlRealized="-80.0"),
+        element("WashSale", accountId="U0000000", symbol="TEST", assetCategory="STK", tradeDate="20260805"),
+    )
+    with FlexDataset.open(mock_config.sqlite_path) as dataset:
+        row = dataset.realised_by_type(date(2026, 8, 5), date(2026, 8, 5))[0]
+    assert row.wash_sale == 0.0
+
+
+def test_a_store_without_the_wash_sale_table_claims_no_deferral(mock_config):
+    """A state this package's writer never produces, since it creates every Flex table at
+    once: a store from elsewhere holding trades and lots and no `flex_wash_sale`. The row is
+    still answered, with no deferral claimed, as the host's own reader answered it."""
+    _seed_rows(
+        mock_config,
+        _trade(1, "2026-08-05", "STK", "USD", "C", -50.00),
+        lot(tradeDate="20260805", assetCategory="STK", fifoPnlRealized="-80.0"),
+    )
+    _write(mock_config, "DROP TABLE flex_wash_sale")
+    with FlexDataset.open(mock_config.sqlite_path) as dataset:
+        row = dataset.realised_by_type(date(2026, 8, 5), date(2026, 8, 5))[0]
+    assert row.wash_sale == 0.0
+    assert row.net == pytest.approx(-50.00)
+    assert row.gross_loss == pytest.approx(-80.00)
+
+
+def test_the_deferred_loss_is_the_last_field_and_defaults_to_none_deferred():
+    """A host that builds a breakdown from seven arguments keeps working (claudia_ui does)."""
+    assert TypeBreakdown("FUT", 0.0, 1.0, -1.0, 1, 1, 0).wash_sale == 0.0
+    assert TypeBreakdown("STK", -50.0, 0.0, -80.0, 0, 1, 0, 30.0).wash_sale == 30.0
 
 
 # ── Settled execution ids, and the statements' trade ids ──────────────────────

@@ -26,7 +26,7 @@ checks 17 and 17c; `docs/flex-query-reference.md` § How to compute realised P&L
    is flagged `O` and still realises.
 2. `flex_lot` is **pre-wash-sale** tax-lot detail; summing it overstates losses.
    `Trade == Lot + WashSale`. Lots are the right basis for a *count* of round trips and the
-   wrong one for money, which is why `TypeBreakdown` reads both tables and labels each.
+   wrong one for money, which is why `TypeBreakdown` reads all three tables and labels each.
 
 `source='flex'` rows are statement rows. A `source='live'` row is this package's own
 placeholder for a fill whose statement has not arrived: it carries no trade date and no
@@ -66,7 +66,9 @@ side (`SQLiteStore`) owns all of that.
 A figure that cannot be read is not a zero. Every method of `FlexDataset` raises
 `StoreError` when the file, a table or a column is missing, when the database is damaged,
 or when a stored date it has to parse does not parse; the caller decides what an unreadable
-dataset means on its surface. The window sums compare trade dates as text and parse none, so
+dataset means on its surface. One exception, decided 2026-12-06: `realised_by_type` answers
+a store that has no `flex_wash_sale` table with no deferral, 0.0, and not an error (its
+docstring). The window sums compare trade dates as text and parse none, so
 a row whose date is not an ISO date is simply outside every window — which is why the full
 dataset audit proves every stored trade date is ISO (`scripts/audit_flex_dataset.py`, check
 5b). The never-raising questions about the dataset's *state* — is it sound, what does it
@@ -291,10 +293,19 @@ class TypeBreakdown:
     * `gross_win` / `gross_loss` / the counts come from `flex_lot`, which is
       **pre-wash-sale** tax-lot detail (`Trade == Lot + WashSale`). Summing lots as the
       money figure overstates losses by the disallowed amount.
+    * `wash_sale` is that amount, from `flex_wash_sale.fifo_pnl_realized`: the losses IBKR
+      deferred into the basis of the replacement shares, windowed by the row's own
+      `trade_date` as the lots are (since 2026-12-06; the consumer's feedback A4).
 
     So `gross_win + gross_loss` will not always equal `net`, and that is correct rather
-    than a bug. A surface showing both must say which is which — the same rule
-    `RoundTripStats` carries.
+    than a bug: the third term is `wash_sale`. In IBKR's data
+    `net == gross_win + gross_loss + wash_sale`; on a row here it can differ by a cent,
+    because each figure is rounded on its own. Measured in claudia_ui on one real account's
+    2026, month by month (its gap #92, 2026-10-06), where stocks were the only class with
+    wash-sale rows and a stock row without the third term "looks broken and inaccurate".
+    It rests on a wash-sale row carrying its lot's trade date; the tests here set both dates
+    by hand, so they hold the arithmetic and not that. A surface showing these must say
+    which is which — the same rule `RoundTripStats` carries.
 
     A lot is the right unit for a *count*: it is a genuine round trip (open -> close),
     whereas an execution list includes opening legs and wash-sale-zeroed closes that are
@@ -310,6 +321,8 @@ class TypeBreakdown:
     winners: int
     losers: int
     scratches: int
+    #: Last and defaulted, so a seven-argument construction written before it keeps working.
+    wash_sale: float = 0.0
 
     @property
     def closed_lots(self) -> int:
@@ -631,6 +644,12 @@ class FlexDataset:
         `flex_trade` has `trade_date_iso` (ISO) and `source`, and the sum is filtered to
         `source='flex'` with **no open/close filter**; `flex_lot` has neither column, so it
         takes compact `YYYYMMDD` bounds and no source predicate.
+
+        `flex_wash_sale` shares `flex_lot`'s compact `trade_date`, so the lots' bounds window
+        the deferred losses too. A store with no such table claims no deferral, the one
+        exception to *Errors* in the module docstring (the operator, 2026-12-06: zero rather
+        than an error). This package's writer creates that table with the others, so it is a
+        store from elsewhere, and the host's own reader answered it the same way.
         """
         lo_iso, hi_iso = start.isoformat(), end.isoformat()
         lo_c, hi_c = start.strftime("%Y%m%d"), end.strftime("%Y%m%d")
@@ -661,6 +680,16 @@ class FlexDataset:
                 (lo_c, hi_c),
             )
         }
+        washes: dict[str, float] = {}
+        if self._rows("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'flex_wash_sale'"):
+            washes = {
+                str(r["asset_category"] or "?"): float(r["deferred"] or 0.0)
+                for r in self._rows(
+                    "SELECT asset_category, SUM(fifo_pnl_realized) AS deferred FROM flex_wash_sale "
+                    "WHERE trade_date BETWEEN ? AND ? GROUP BY asset_category",
+                    (lo_c, hi_c),
+                )
+            }
 
         out = [
             TypeBreakdown(
@@ -671,6 +700,7 @@ class FlexDataset:
                 winners=int(lot["wins"] or 0) if lot is not None else 0,
                 losers=int(lot["losses"] or 0) if lot is not None else 0,
                 scratches=int(lot["flat"] or 0) if lot is not None else 0,
+                wash_sale=round(washes.get(asset, 0.0), 2),
             )
             for asset in sorted(set(nets) | set(lots))
             if (lot := lots.get(asset)) is not None or nets.get(asset)

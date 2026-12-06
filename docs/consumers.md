@@ -644,6 +644,15 @@ What changes for a caller:
   shown as zero. The connection is `mode=ro`; nothing the reader does can write. The path is
   opened as `SQLiteStore` opens it — no `~` expansion, a relative path against the working
   directory — and a path holding a NUL is refused rather than cut at it.
+- **A class's row adds up: `TypeBreakdown.wash_sale` (since 2026-12-06).** Each row of
+  `realised_by_type` carries the loss IBKR deferred for that asset class, read from
+  `flex_wash_sale` over the same window as the lots. In IBKR's data
+  `net == gross_win + gross_loss + wash_sale`; on a row it can differ by a cent, since each
+  figure is rounded on its own. The field is last and defaults to `0.0`: a seven-argument
+  `TypeBreakdown(...)` keeps working, and a row where nothing was deferred reads `0.0`.
+  **One exception to the rule above:** a store that has no `flex_wash_sale` table also
+  reads `0.0` here, not an error; this package's writer creates that table with the others.
+  A host's own query on `flex_wash_sale` can go.
 - **The dataset's state is `ibkr_core_mcp.flex_sync`:** `validate_dataset`,
   `dataset_fingerprint`, `last_import`, `statement_through`, `pull_due`. These never raise.
   claudia_ui carried them as `claudia/flex_sync.py`; same names, same signatures, same answers.

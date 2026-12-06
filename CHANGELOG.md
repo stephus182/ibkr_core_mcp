@@ -32,6 +32,30 @@ audit record for every session write; then the documents. The entries live in th
 below. The consumer's half — importing the owner, deleting its own copies — waits for the pin.
 
 ### Added
+- **`TypeBreakdown.wash_sale`: the loss IBKR deferred, so a class's row adds up (2026-12-06; the
+  consumer's feedback of 2026-11-25, A4).** `FlexDataset.realised_by_type` now reads
+  `flex_wash_sale` too, windowed by the row's own `trade_date` as the lots are, and each row
+  carries the sum for its asset class. In IBKR's data
+  `net == gross_win + gross_loss + wash_sale`; claudia_ui measured it on one real account's
+  2026, month by month (its gap #92, 2026-10-06), where stocks were the only class with
+  wash-sale rows. On a row it can differ by a cent, since each figure is rounded on its own.
+  Until now the reader had no third term: a stock row with a wash sale did not add up, and a
+  host reading only through this API could not show why.
+  - *For a host:* the field is last and defaults to `0.0`, so a seven-argument
+    `TypeBreakdown(...)` keeps working.
+  - *One exception to "a figure that cannot be read is not a zero":* a store that has no
+    `flex_wash_sale` table reads `0.0` here and raises nothing (the operator, 2026-12-06: zero
+    rather than an error; the consumer's own reader did the same). This package's writer
+    creates that table with the others, so it is a store from elsewhere.
+  - *Not changed:* `net`, the gross figures, the counts, and every other reader.
+  - *Evidence:* nine new cases in `tests/test_flex_dataset.py`. Seven were red first, for the
+    missing field; a row with no figure and two classes in one window were added after, and
+    each is held by a deliberate break. Thirteen breaks are each caught and a no-op survives
+    (`scripts/audit/mutation_battery.py`); 3,161 unit tests. An independent review found no
+    defect in the code; its points on four sentences and two tests are applied. Not run on a
+    real store in this change: the query is the host's own, in use there since 2026-10-06, and
+    the identity rests on a wash-sale row carrying its lot's trade date, which no test here
+    can show.
 - **`ClaudeToolkit(…, approver=…)` and `ClaudeToolkit.execute(…, actor=…)` (2.2.0; gap 25 of
   `docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`).** Both keyword-only, with
   defaults. `approver(name, shown, actor)` decides each call of a tool whose definition requires
