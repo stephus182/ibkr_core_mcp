@@ -51,7 +51,8 @@ try:
     # terminal response. One fingerprint, one dialog per reply.
     # Verified live 2026-07-06: a single order needed 3 sequential replies
     # (price-band %, no-market-data, mandatory-cap-price) before Submitted.
-    # A reply that is not confirmed — declined, or nobody answered the dialog —
+    # A reply that is not confirmed — declined, nobody answered the dialog, or
+    # its own Touch ID not passed once the 300 s have run out (since 2026-12-07) —
     # POSTs {"confirmed": False} to IBKR before raising ReplyNotConfirmedError
     # (a HumanAuthError; its message says which, and quotes IBKR's question) —
     # unlike bare reply_order() below, which raises without ever telling IBKR,

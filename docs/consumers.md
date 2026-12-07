@@ -608,10 +608,21 @@ Reviewed with the operator on the rendered dialogs, one at a time (register F6, 
   already been posted when IBKR asked, so a row that says "nothing was sent" must not claim it.
   The message says what happened and why, and quotes IBKR's question on one line — "IBKR asked
   for a confirmation before accepting the request, and it was declined at the dialog — IBKR was
-  answered no. IBKR's question: "…"" — with "nobody answered the dialog in time" or "the dialog
-  could not be completed (…)" as the other two reasons; `__cause__` is the dialog's own error.
-  It was `HumanAuthError("User declined IBKR order reply")` for all three, a timeout included.
-  **A consumer that matched "declined IBKR order reply" must match the type.**
+  answered no. IBKR's question: "…"" — with "nobody answered the dialog in time", "the dialog
+  could not be completed (…)" or "Touch ID was not passed for it" as the other three reasons;
+  `__cause__` is the dialog's own error, or Touch ID's in the last case.
+  It was `HumanAuthError("User declined IBKR order reply")` for the first three, a timeout
+  included. **A consumer that matched "declined IBKR order reply" must match the type.**
+  The fourth reason is new since 2026-12-07 (feedback A3): once a chain's 300 s authorization
+  has run out, IBKR's question asks for Touch ID again, and a Touch ID not passed there left the
+  question unanswered and raised Touch ID's bare `HumanAuthError`, which reads like nothing was
+  sent although the write had been posted. Now IBKR is answered no first. **What a consumer sees
+  change for that case:** the type, `ReplyNotConfirmedError` in place of a bare
+  `HumanAuthError`; the message, the sentence above in place of Touch ID's own words, which stay
+  in `__cause__`; and the audit record's word, `declined` in place of `denied`. If the no itself
+  cannot be delivered, that request's error is raised in its place, as for a declined dialog:
+  `IBKRRateLimitError` after its retries, or `requests`' own `ConnectionError`, with Touch ID's
+  error only as `__context__` and the audit word `error`.
 - **One colour rule on every dialog: the button that validates is blue, the button that
   discards is red.** The banner says what the action is; the colour says go ahead or back out.
 - **The cancel dialog's buttons are now `VALIDATE` and `DISCARD`** (were `CANCEL ORDER` and

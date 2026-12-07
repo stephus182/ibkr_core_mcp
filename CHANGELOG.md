@@ -1036,6 +1036,46 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   and `FlexDataset.trade_ids`. Both keep working until 3.0, and the table is still written.
 
 ### Fixed
+- **A question whose own Touch ID is not passed answers IBKR no (2026-12-07; the consumer's
+  feedback of 2026-11-25, A3; register F34).** Inside an order chain IBKR can ask a question
+  before it accepts the write. Once the 300 s of the chain's one Touch ID have run out, the
+  question asks for Touch ID again. When that was not passed (refused, no answer in 60 s, or
+  unavailable), IBKR's question stayed unanswered and the caller got Touch ID's bare
+  `HumanAuthError`, which reads like "nothing was sent" although the write had been posted.
+  Now IBKR is answered no first (`{"confirmed": false}`, from the decline's own call site, with
+  its retries), then `ReplyNotConfirmedError` is raised with a fourth reason: "IBKR asked for a
+  confirmation before accepting the request, and Touch ID was not passed for it — IBKR was
+  answered no. IBKR's question: "…"". One sentence for the three ways Touch ID fails;
+  `__cause__` is Touch ID's own error. The audit record reads `declined`, as for every question
+  answered no, where it read `denied`.
+  - *When it can happen:* only past the 300 s, which takes about five dialogs each left near
+    its 60 s, the write's own and four questions'; the longest chain seen on one order is three
+    questions. Not seen live, and not reachable live without shortening the lifetime: the tests
+    are the evidence.
+  - *If the no cannot be delivered:* that request's error is raised in place of
+    `ReplyNotConfirmedError`, as for a declined dialog: `IBKRRateLimitError` after its retries,
+    or `requests`' own `ConnectionError`. Touch ID's error is then only `__context__`, and the
+    audit word is `error`.
+  - *Not changed:* Gate 1 and Gate 2 of the write itself (a refusal there still sends
+    nothing); the standalone `reply_order()`, which still posts nothing when a gate refuses;
+    what is sent on a yes; the order of the gates. No new type, parameter, timeout or retry
+    rule. `tests/security/test_order_write_boundary.py` passes unedited.
+  - *Documents:* the one exception `CLAUDE.md`, `SECURITY.md` and
+    `docs/security-architecture.md` § 6.1 state (a reply not confirmed inside a chain answers
+    IBKR no, and only then raises) gains this case, as do `docs/api-reference.md`,
+    `docs/consumers.md` and `docs/order-management-examples.md`. And `docs/api-reference.md`'s
+    `ConfigError` row no longer says a bad `reply_id` is always caught before any request:
+    inside a chain the write has been posted, and a question whose id fails the rule cannot be
+    answered. `SECURITY.md`'s Gate 1 *Timeout* row described Gate 2's timeout; it now says
+    Touch ID's own, a plain `HumanAuthError` handled as a denial. Its audit `decision` row now
+    files every question answered no as `declined`.
+  - *Evidence:* seven new cases, six in `tests/test_client.py` and one in `tests/test_audit.py`.
+    Five were red first, each for its reason; two came from the independent review. Twelve
+    deliberate breaks are each caught and a no-op survives (`scripts/audit/mutation_battery.py`),
+    as does one equivalent break: a second call site sending the same no with the same retries.
+    3,218 unit tests. The independent review found no defect in the code against the design.
+    Three breaks it found no test caught (the flag set before the check, a no of its own sent
+    once, Touch ID asked twice) are caught now; its points on five sentences are applied.
 - **A restart Docker cannot do leaves an audit record and a reading, not an exception
   (2026-12-05; the consumer's feedback of 2026-11-25, B6).** `gateway.session._recover` caught
   only the guard's refusal. When `GatewayManager.restart()` failed any other way (Docker not

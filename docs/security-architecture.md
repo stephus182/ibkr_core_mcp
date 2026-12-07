@@ -282,7 +282,10 @@ SHA-256 of the account id plus the canonical body (`_order_write_scope`; the acc
 added 2026-09-17, SEC-07 — without it an authorization for one account covered a
 byte-identical body sent to another), 300 s, frame-local, checked identically
 at the write and at every IBKR precaution reply, expiring closed. Every reply still gets its
-dialog. The value is minted only by `_authorize_order_write`, right after Touch ID succeeds;
+dialog. A reply that is not confirmed — its dialog declined or not answered, or, since
+2026-12-07 (feedback A3), its own Touch ID not passed once the 300 s have run out — is answered
+no to IBKR before `ReplyNotConfirmedError` is raised: the write was posted when IBKR asked.
+The value is minted only by `_authorize_order_write`, right after Touch ID succeeds;
 the AST test holds that to one function. The body the dialog shows is a private copy taken at
 method entry, so the caller's dict cannot change what is sent.
 

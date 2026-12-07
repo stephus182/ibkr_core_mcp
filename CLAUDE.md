@@ -491,7 +491,9 @@ If either gate fails (denied, timeout, cancelled), `HumanAuthError` is raised im
 
 One deliberate exception, and it is not an execution path: a reply declined inside
 `place_order_and_confirm` / `modify_order_and_confirm` POSTs `{"confirmed": false}` to tell IBKR
-the human said no, and only then raises (`_resolve_one_reply`). The standalone `reply_order`
+the human said no, and only then raises (`_resolve_one_reply`) — and so, since 2026-12-07
+(feedback A3), does a reply whose own Touch ID is not passed, asked once the chain's 300 s
+authorization has run out: the write was posted when IBKR asked. The standalone `reply_order`
 contacts nothing on a decline.
 
 **Gated endpoints:**

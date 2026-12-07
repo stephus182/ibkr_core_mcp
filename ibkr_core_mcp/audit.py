@@ -18,8 +18,9 @@ Where a record is written from:
   its two server-local tools the same way, as `model`;
 - the seven gated order writes of `IBKRClient`, through `client._audited_write`
   (`kind: order_write`, `actor: operator` — the human at the gates; `decision` is the gates'
-  own outcome: `sent`, `denied` at Gate 1, `declined` or `timed_out` at Gate 2, `refused` before
-  any gate, `error` for anything else, the exception's type as `outcome`);
+  own outcome: `sent`, `denied` at Gate 1, `declined` at Gate 2 or for a question IBKR was
+  answered no to, `timed_out` at Gate 2, `refused` before any gate, `error` for anything else,
+  the exception's type as `outcome`);
 - the session owner's writes — `/logout`, `ssodh/init`, a container restart, the login page
   (`kind: session_write`; register F45 step 2).
 

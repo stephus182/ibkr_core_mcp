@@ -231,6 +231,32 @@ def test_a_denied_gate_1_records_denied_and_nothing_was_sent(client, tmp_path):
     assert rec["action"] == "cancel_order" and rec["decision"] == "denied" and rec["outcome"] == "HumanAuthError"
 
 
+def test_a_reply_whose_touch_id_is_not_passed_records_declined(client, tmp_path):
+    """Feedback A3. Once a chain's authorization has run out, IBKR's question asks for Touch ID
+    again; not passed, the question is answered no. The write had been posted when IBKR asked,
+    so the record is `declined`, the word for every question answered no, and not Gate 1's
+    `denied`, which a reader takes for "nothing was sent"."""
+    import time
+
+    from ibkr_core_mcp.human_auth import OrderWriteAuthorization
+
+    path = tmp_path / "audit.jsonl"
+    audit.configure(path)
+    stale = OrderWriteAuthorization("place:x", "BUY 1 AAPL", granted_at=time.monotonic() - 10_000.0, ttl_s=1.0)
+    with (
+        patch("ibkr_core_mcp.client.require_touch_id", side_effect=HumanAuthError("Touch ID timed out after 60s")),
+        patch("ibkr_core_mcp.client.confirm_reply_dialog"),
+        patch.object(client, "_post"),
+        pytest.raises(HumanAuthError),
+    ):
+        client._resolve_one_reply(
+            {"id": "11111111-1111-4111-8111-111111111111", "message": ["x"]}, authorization=stale, scope="place:x"
+        )
+    (rec,) = _order_records(path)
+    assert rec["action"] == "_resolve_one_reply"
+    assert rec["decision"] == "declined" and rec["outcome"] == "ReplyNotConfirmedError"
+
+
 @pytest.mark.parametrize(
     ("error", "decision"),
     [

@@ -153,9 +153,13 @@ class ReplyNotConfirmedError(HumanAuthError):
     bracket, after the `{"confirmed": false}` POST. Its own type because it is neither Gate 2
     outcome: the write had already been sent when IBKR asked, so "nothing was sent" is not true
     of it. The message says what happened and why — declined at the dialog, nobody answered in
-    time, or the dialog could not be completed — and quotes IBKR's question; `__cause__` is the
-    dialog's own error for a consumer that wants the reason as a type. Until 2.2.0 all three
-    arrived as `HumanAuthError("User declined IBKR order reply")` (register F34).
+    time, the dialog could not be completed, or Touch ID was not passed for it — and quotes
+    IBKR's question; `__cause__` is the dialog's own error, or Touch ID's, for a consumer that
+    wants the reason as a type. Until 2.2.0 the first three arrived as
+    `HumanAuthError("User declined IBKR order reply")` (register F34). The fourth (feedback A3,
+    2026-12-07) is the question's own Touch ID, asked once the chain's 300 s authorization has
+    run out: until then a failure there left IBKR's question unanswered and arrived as Touch
+    ID's bare `HumanAuthError`.
     """
 
 

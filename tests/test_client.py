@@ -1938,6 +1938,29 @@ def _resolve_a_reply_the_dialog_refuses(
     return caught.value, mock_post
 
 
+def _resolve_a_reply_whose_touch_id_is_not_passed(
+    client: Any, refusal: HumanAuthError, reply_log: list[dict[str, Any]] | None = None
+) -> tuple[HumanAuthError, MagicMock, MagicMock, MagicMock]:
+    """Run one reply the chain's authorization no longer covers (its 300 s have run out), Touch
+    ID ending in `refusal`; hand back what was raised, the POSTs, the reply dialog and Touch ID.
+    Any `HumanAuthError` is caught, so each test fails on its own assertion: the one about the
+    type asks for it."""
+    import time as _time
+
+    from ibkr_core_mcp.human_auth import OrderWriteAuthorization
+
+    stale = OrderWriteAuthorization("place:x", "BUY 1 ES", granted_at=_time.monotonic() - 10_000.0, ttl_s=1.0)
+    with (
+        _patch("ibkr_core_mcp.client.require_touch_id", side_effect=refusal) as touch_id,
+        _patch("ibkr_core_mcp.client.confirm_reply_dialog") as dialog,
+        _patch.object(client._session, "post") as mock_post,
+    ):
+        mock_post.return_value = _make_ok_response({"confirmed": False})
+        with pytest.raises(HumanAuthError) as caught:
+            client._resolve_one_reply(dict(_REPLY_ENTRY), reply_log, authorization=stale, scope="place:x")
+    return caught.value, mock_post, dialog, touch_id
+
+
 def test_a_declined_reply_says_what_ibkr_asked_and_that_it_was_declined(client):
     """What happened, why, and the question itself on one line — tags, entities and line
     breaks cleaned as the dialog showed it — so the sentence can be shown as it is."""
@@ -1965,6 +1988,53 @@ def test_a_reply_nobody_answered_is_not_reported_as_declined(client):
     assert "nothing was sent" not in str(error)
     assert error.__cause__ is timed_out
     assert posts.call_args.kwargs.get("json") == {"confirmed": False}
+
+
+@pytest.mark.parametrize(
+    "touch_id_failed",
+    [
+        HumanAuthError("Touch ID denied: 'Authentication was cancelled by the user.'"),
+        HumanAuthError("Touch ID timed out after 60s"),
+        HumanAuthError("Touch ID unavailable: pyobjc-framework-LocalAuthentication not installed"),
+    ],
+    ids=["refused", "no-answer-in-60-s", "unavailable"],
+)
+def test_a_reply_whose_touch_id_is_not_passed_says_so_in_one_sentence(client, touch_id_failed):
+    """Feedback A3. One sentence for the three ways Touch ID is not passed, in the three forms
+    `require_touch_id` raises (the denial's detail stands in for the OS error it quotes); the
+    detail stays in `__cause__`. Not the fallback "the dialog could not be completed (…)": no
+    dialog was shown. And none of the words a consumer reads as "nothing happened": a no WAS
+    sent, after the write itself."""
+    error, _posts, _dialog, _touch_id = _resolve_a_reply_whose_touch_id_is_not_passed(client, touch_id_failed)
+
+    assert str(error) == _ASKED_AND + "Touch ID was not passed for it" + _ANSWERED_NO + _THE_QUESTION
+    for phrase in ("timed out", "cancelled", "nothing was sent", "dialog"):
+        assert phrase not in str(error).lower()
+    assert error.__cause__ is touch_id_failed
+
+
+def test_a_covered_question_declined_at_its_dialog_is_not_reported_as_touch_id(client):
+    """Feedback A3, from its independent review (its M11). Inside the 300 s the chain's
+    authorization covers the question and Touch ID is not asked; a dialog declined there keeps
+    the dialog's reason. The sentence tests above run with no authorization or with one that has
+    run out, so a flag set before the check, true for every question, went unseen."""
+    import time as _time
+
+    from ibkr_core_mcp.human_auth import OrderWriteAuthorization
+
+    covering = OrderWriteAuthorization("place:x", "BUY 1 ES", granted_at=_time.monotonic(), ttl_s=300.0)
+    declined = ConfirmationDeclinedError("Not confirmed — the order was not placed.")
+    with (
+        _patch("ibkr_core_mcp.client.require_touch_id") as touch_id,
+        _patch("ibkr_core_mcp.client.confirm_reply_dialog", side_effect=declined),
+        _patch.object(client._session, "post") as mock_post,
+    ):
+        mock_post.return_value = _make_ok_response({"confirmed": False})
+        with pytest.raises(ReplyNotConfirmedError) as caught:
+            client._resolve_one_reply(dict(_REPLY_ENTRY), authorization=covering, scope="place:x")
+
+    touch_id.assert_not_called()
+    assert str(caught.value) == _ASKED_AND + "it was declined at the dialog" + _ANSWERED_NO + _THE_QUESTION
 
 
 def test_reply_not_confirmed_is_its_own_public_type():
@@ -2145,6 +2215,29 @@ def test_a_reply_with_an_expired_or_foreign_authorization_prompts_again(client):
                 {"id": "11111111-1111-4111-8111-111111111111", "message": ["x"]}, authorization=auth, scope="place:x"
             )
         touch_id.assert_called_once()
+
+
+def test_a_reply_whose_own_touch_id_is_not_passed_answers_ibkr_no(client):
+    """Feedback A3 (register F34). Inside a chain the write was posted when IBKR asked. Once the
+    chain's 300 s have run out, the question asks for Touch ID again, once; when that is not
+    passed, IBKR is answered no, as for a declined dialog, and `ReplyNotConfirmedError` is raised
+    with Touch ID's error as its cause. It was a bare `HumanAuthError`, which reads like "nothing
+    was sent", and IBKR's question was left unanswered. Asked once: no retry rule (the
+    independent review's M4)."""
+    touch_id_failed = HumanAuthError("Touch ID timed out after 60s")
+    reply_log: list[dict[str, Any]] = []
+
+    error, posts, dialog, touch_id = _resolve_a_reply_whose_touch_id_is_not_passed(client, touch_id_failed, reply_log)
+
+    touch_id.assert_called_once()
+    posts.assert_called_once()
+    assert posts.call_args.args[0].endswith(f"/iserver/reply/{_REPLY_ID}")
+    assert posts.call_args.kwargs.get("json") == {"confirmed": False}
+    assert isinstance(error, ReplyNotConfirmedError)
+    assert error.__cause__ is touch_id_failed
+    dialog.assert_not_called()
+    (record,) = reply_log
+    assert record["confirmed"] is False
 
 
 def test_place_order_prompts_when_the_body_no_longer_matches_the_authorization(client):
@@ -5525,5 +5618,25 @@ def test_the_chains_decline_answered_an_empty_503_is_still_sent_again(client):
         pytest.raises(ReplyNotConfirmedError),
     ):
         client.place_order_and_confirm(_A8_ACCOUNT, dict(_A8_ORDER))
+    declines = [body for method, path, body in gateway.sent if (method, path) == ("POST", _A8_REPLY)]
+    assert declines == [{"confirmed": False}, {"confirmed": False}]
+
+
+def test_the_no_after_a_touch_id_not_passed_answered_an_empty_503_is_still_sent_again(client):
+    """Control, feedback A3, from its independent review (its M3): when a question's own Touch ID
+    is not passed, the no IBKR is answered is the same decline and keeps the same retries. Sent
+    once, a no that met an empty 503 would leave the question unanswered, as above."""
+    import time as _time
+
+    from ibkr_core_mcp.human_auth import OrderWriteAuthorization
+
+    run_out = OrderWriteAuthorization("place:x", "BUY 1 AAPL", granted_at=_time.monotonic() - 10_000.0, ttl_s=1.0)
+    answers = {("POST", _A8_REPLY): [_wire(503), _wire(200, {})]}
+    with (
+        _a8_gateway(client, answers) as gateway,
+        _patch("ibkr_core_mcp.client.require_touch_id", side_effect=HumanAuthError("Touch ID timed out after 60s")),
+        pytest.raises(ReplyNotConfirmedError),
+    ):
+        client._resolve_one_reply(dict(_A8_ASKED[0]), authorization=run_out, scope="place:x")
     declines = [body for method, path, body in gateway.sent if (method, path) == ("POST", _A8_REPLY)]
     assert declines == [{"confirmed": False}, {"confirmed": False}]

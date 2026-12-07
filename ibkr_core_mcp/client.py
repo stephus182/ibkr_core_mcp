@@ -632,7 +632,7 @@ def _validate_delivery_option(option: str) -> None:
         raise ConfigError(f"Invalid delivery option {option!r}: must be one of {sorted(_DELIVERY_OPTIONS)}.")
 
 
-def _reply_not_confirmed_message(question: str, refusal: HumanAuthError) -> str:
+def _reply_not_confirmed_message(question: str, refusal: HumanAuthError, *, at_touch_id: bool) -> str:
     """What happened and why, for a reply IBKR was answered no to (register F34).
 
     One sentence a consumer can show as it is: IBKR asked, why it was not confirmed — declined
@@ -640,8 +640,14 @@ def _reply_not_confirmed_message(question: str, refusal: HumanAuthError) -> str:
     cleaned as the dialog showed it and folded onto one line. Never "nothing was sent" (the
     write had been posted when IBKR asked), never "cancelled", and not the words "timed out",
     which a consumer may still read as the Gate 2 timeout.
+
+    `at_touch_id` (feedback A3, 2026-12-07): the reply's own Touch ID was not passed, so no
+    dialog was shown. One reason, "Touch ID was not passed for it", whether it was refused,
+    not answered in 60 s or unavailable; the detail stays in `__cause__`.
     """
-    if isinstance(refusal, ConfirmationDeclinedError):
+    if at_touch_id:
+        why = "Touch ID was not passed for it"
+    elif isinstance(refusal, ConfirmationDeclinedError):
         why = "it was declined at the dialog"
     elif isinstance(refusal, ConfirmationTimeoutError):
         why = "nobody answered the dialog in time"
@@ -3210,9 +3216,11 @@ class IBKRClient:
         return-type contract via _as_reply_list()/_as_reply_dict()).
 
         When the reply is not confirmed (any HumanAuthError from confirm_reply_dialog: declined,
-        not answered in time, or the dialog failed), POSTs {"confirmed": False} to IBKR *before*
-        raising `ReplyNotConfirmedError`, whose message says which and quotes IBKR's question
-        (register F34; it was "User declined IBKR order reply" for all three) — unlike the standalone
+        not answered in time, or the dialog failed; or, since feedback A3 of 2026-12-07, from the
+        reply's own Touch ID, asked when the chain's authorization does not cover it), POSTs
+        {"confirmed": False} to IBKR *before* raising `ReplyNotConfirmedError`, whose message
+        says which and quotes IBKR's question (register F34; it was "User declined IBKR order
+        reply" for the first three; Touch ID's own bare error for the fourth) — unlike the standalone
         reply_order(), which raises without ever contacting IBKR and leaves the
         order ambiguous on IBKR's side. This is a deliberate behavior change, not
         a bug: see docs/plans/archive/security-orders/2026-07-06-order-reply-confirmation-design.md.
@@ -3249,14 +3257,20 @@ class IBKRClient:
         }
         if reply_log is not None:
             reply_log.append(record)
-        # Gate 1 for a reply: the same check the write ran, with the scope the chain
-        # computed from the body it sent. No authorization, no scope, expired, or for
-        # another write — prompt. Never a silent pass on presence alone. (2026-09-11)
-        if authorization is None or scope is None or not authorization.covers(scope):
-            require_touch_id(f"confirm an IBKR order reply {reply_id}")
-        else:
-            log.info("Gate 1: reply %s covered by authorization %s", reply_id, scope)
+        at_touch_id = False
         try:
+            # Gate 1 for a reply: the same check the write ran, with the scope the chain
+            # computed from the body it sent. No authorization, no scope, expired, or for
+            # another write — prompt. Never a silent pass on presence alone. (2026-09-11)
+            # Inside the `try` since feedback A3 (2026-12-07): the write was posted when IBKR
+            # asked, so a Touch ID not passed here answers IBKR no, as a declined dialog does;
+            # `at_touch_id` tells the sentence which gate it was.
+            if authorization is None or scope is None or not authorization.covers(scope):
+                at_touch_id = True
+                require_touch_id(f"confirm an IBKR order reply {reply_id}")
+                at_touch_id = False
+            else:
+                log.info("Gate 1: reply %s covered by authorization %s", reply_id, scope)
             if authorization is None:
                 # The unauthorised path keeps its call exactly as before — no label to show,
                 # and no write to name.
@@ -3274,7 +3288,9 @@ class IBKRClient:
             # cancel nothing, and sent once, a declined question that meets an empty 503 would
             # stay unanswered at IBKR, with nobody left to answer it (see `_post`).
             self._post(f"/iserver/reply/{reply_id}", {"confirmed": False})
-            raise ReplyNotConfirmedError(_reply_not_confirmed_message(message, refusal)) from refusal
+            raise ReplyNotConfirmedError(
+                _reply_not_confirmed_message(message, refusal, at_touch_id=at_touch_id)
+            ) from refusal
         record["confirmed"] = True
         return self._post(f"/iserver/reply/{reply_id}", {"confirmed": True}, max_retries=0)
 
@@ -3354,8 +3370,9 @@ class IBKRClient:
 
         Runs the loop body back-to-back with no unrelated requests interleaved — IBKR's
         docs warn that a reply left pending while other requests are made will 503 on
-        the next reply attempt. If any reply in the chain is not confirmed — declined, or
-        not answered — IBKR is answered no and ReplyNotConfirmedError (a HumanAuthError) is
+        the next reply attempt. If any reply in the chain is not confirmed — declined, not
+        answered, or (since 2026-12-07) its own Touch ID not passed once the authorization's
+        300 s have run out — IBKR is answered no and ReplyNotConfirmedError (a HumanAuthError) is
         raised, saying which (see _resolve_one_reply() for the decline-then-POST semantics,
         a deliberate change from reply_order()'s behavior).
 

@@ -1040,8 +1040,9 @@ at every step (not just a bare `reply_id`). Calls `place_order()` for the initia
 Gate 1 + Gate 2 already run correctly there.
 
 Runs the loop back-to-back with no unrelated requests interleaved, per IBKR's reply-immediacy
-warning (see above). If any reply in the chain is not confirmed — declined at the dialog, or not
-answered before it dismissed itself — `ReplyNotConfirmedError` (a `HumanAuthError`) is raised,
+warning (see above). If any reply in the chain is not confirmed — declined at the dialog, not
+answered before it dismissed itself, or (since 2026-12-07) its own Touch ID not passed once the
+chain's 300 s authorization has run out — `ReplyNotConfirmedError` (a `HumanAuthError`) is raised,
 its message saying which and quoting IBKR's question
 — but the decline is POSTed to IBKR (`{"confirmed": False}`) first, unlike the standalone
 `reply_order()`, which raises without ever contacting IBKR and leaves the order ambiguous on
@@ -1293,7 +1294,7 @@ flowchart TB
 | `IBKRAuthError` | HTTP 401 — session expired or not authenticated |
 | `IBKRRateLimitError` | HTTP 429, or a 503 with no message of IBKR's, after 3 retries with exponential backoff; at once on a 503 that carries IBKR's message (kept as `.detail`), and at once on a gated order write's own request, which is sent once — its message says the outcome is not known and to read the live orders before sending anything again (`docs/consumers.md`); `.status_code` says which (0 when unknown). On a 429 the IP is in IBKR's fifteen-minute penalty box for every endpoint; the pacer budgets per process while IBKR counts per IP, so another process on this machine talking to the gateway is the usual cause, or this process sent a call the pacer warned was over its 65 s cap — the message says so. A 503 with no message may be the gateway unavailable; one with IBKR's message is IBKR's answer, such as an order it holds no information about |
 | `IBKRAPIError` | Other HTTP 4xx/5xx errors (has `.status_code` attribute) |
-| `ConfigError` | Invalid `gateway_url` (not localhost), or invalid `account_id`/`order_id`/`alert_id`/`reply_id` format caught by input validation before any request is sent |
+| `ConfigError` | Invalid `gateway_url` (not localhost), or invalid `account_id`/`order_id`/`alert_id`/`reply_id` format caught by input validation before any request is sent — except a `reply_id` IBKR returns inside a reply chain: the write has been posted by then, and a question whose id fails the rule cannot be answered, since the reply URL would be built from it |
 | `HumanAuthError` | Touch ID denied, timed out, or unavailable; or the user declined/cancelled the Gate 2 confirmation dialog |
 
 `ConfigError` here is a client-side guard, not an IBKR response — `_validate_account_id`,
@@ -1307,8 +1308,9 @@ the endpoint's published limit before it is sent (until 2026-09-17 only the firs
 placement, the modify, the cancel, `reply_order`, the reply chain's confirm, the bracket and the
 attach pass `max_retries=0`, so a 429 or a bodyless 503 is raised on the first answer. An empty
 503 does not say whether IBKR took the order, and a second request after one Touch ID and one
-dialog could be a second order. The chain's decline, `{"confirmed": false}`, keeps its retries:
-a "no" can place, change or cancel nothing.
+dialog could be a second order. The chain's decline, `{"confirmed": false}` — sent for a question
+not confirmed at its dialog, and since 2026-12-07 for one whose own Touch ID is not passed —
+keeps its retries: a "no" can place, change or cancel nothing.
 401 responses are not retried — they raise `IBKRAuthError`
 immediately. `ping()` and `tickle()` bypass `with_retry()` entirely — they call the session
 directly with a 5s timeout, catch any exception, and return a `bool`; see their own docstrings.
