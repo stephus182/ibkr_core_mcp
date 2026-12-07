@@ -872,7 +872,7 @@ def _children_count(status: Mapping[str, Any]) -> int:
     return len([x for x in re.split(r"[;,]", str(raw or "")) if x.strip()])
 
 
-def _parent_from_status(order_id: str, status: Mapping[str, Any]) -> dict[str, Any]:
+def _parent_from_status(order_id: str, status: Mapping[str, Any], *, multiplier: Any = None) -> dict[str, Any]:
     """A working IBKR order as a parent ticket for the bracket rules and the bracket dialog.
 
     Everything a child derives — contract, side, size, TIF — comes from IBKR's record, never
@@ -880,9 +880,26 @@ def _parent_from_status(order_id: str, status: Mapping[str, Any]) -> dict[str, A
     as `parentId` (IBKR's own order id), which is what makes `_bracket_tickets`' link rule
     apply unchanged. A parent in any state but working is refused before any gate.
 
-    The one display-only key it adds, `_working_at_ibkr`, is the bracket dialog's extra row
-    for an attach: the parent is IBKR's, in this state, already carrying this many children.
-    `_`-prefixed, so `_bracket_tickets` strips it and it never reaches the wire.
+    The display-only key `_working_at_ibkr` is the bracket dialog's extra row for an attach:
+    the parent is IBKR's, in this state, already carrying this many children. `_`-prefixed,
+    like every display key here, so `_bracket_tickets` strips it and it never reaches the wire.
+
+    **A future names its contract (claudia_ui's feedback of 2026-11-25, A2).** Seen live
+    2026-11-06 on one MES lot: no row of the Parent section named the month, and the size
+    read `1 (multiplier unknown)`. Two display keys, on a `FUT` parent only:
+
+    - `_current_description`, IBKR's own sentence for the order with its state
+      (`_described_with_status`, as the cancel dialog shows it). It names the month and is in
+      the read already made.
+    - `_multiplier`, when `multiplier` is given: the one fact about the contract this read
+      never carries. The caller of the attach states it for the child, and the ticket sent is
+      this contract by construction (`_complete_child`); a child that names another contract
+      states it for that one and lends nothing (`_stated_multiplier`). Without it the parent
+      says `_multiplier_unknown`, as before. It is the host's statement, shown as on the place
+      and bracket dialogs; nothing here checks its value.
+
+    A stock parent's rows are the ones accepted live on 2026-10-18 and gain nothing; an
+    option parent is left as it was, for the options work (the feedback's A).
 
     Raises:
         ValueError: The parent is not working, or IBKR's record lacks a side, a size or a
@@ -933,9 +950,37 @@ def _parent_from_status(order_id: str, status: Mapping[str, Any]) -> dict[str, A
     asset_class = str(status.get("sec_type") or "").strip().upper()
     if asset_class in ("FUT", "FOP"):  # CME Rule 536-B: futures and futures options only
         parent["manualIndicator"] = True
-    if asset_class in MULTIPLIER_ASSET_CLASSES:  # a status read carries no multiplier
+    if asset_class == "FUT":  # A2: the month, in IBKR's own words
+        parent["_current_description"] = _described_with_status(status)
+    if asset_class == "FUT" and multiplier is not None:  # A2: the host's, stated for the child
+        parent["_multiplier"] = multiplier
+    elif asset_class in MULTIPLIER_ASSET_CLASSES:  # a status read carries no multiplier
         parent["_multiplier_unknown"] = True
     return parent
+
+
+def _stated_multiplier(child: Any, conid: Any) -> Any:
+    """The multiplier a caller states on an attach's child for the contract `conid`, else None.
+
+    Display only. `conid` is the parent's, as IBKR's record spells it.
+
+    A child that names ANOTHER contract states its multiplier for that one. Its conid is
+    overridden and never sent (`_complete_child`), so it is not refused as on a bracket placed
+    at entry; but an ES multiplier of 50 lent to an MES parent would print 353,500.00 USD under
+    IBKR's record (the independent review of 2026-12-06). Nothing is lent then. Only a STATED
+    mismatch withholds it, the test `_bracket_tickets` applies: a child with no conid is normal.
+
+    A child that also carries `_multiplier_unknown` contradicts itself and the unknown wins,
+    the rule `order_confirm._order_rows` applies to its own total. Anything that is not a
+    mapping states nothing: `_complete_child` is where such a child is refused or read, as
+    before, and this must not get there first.
+    """
+    if not isinstance(child, Mapping) or child.get("_multiplier_unknown"):
+        return None
+    named = child.get("conid")
+    if named is not None and str(named).strip() != str(conid).strip():
+        return None
+    return child.get("_multiplier")
 
 
 def _complete_child(parent: Mapping[str, Any], child: Mapping[str, Any]) -> dict[str, Any]:
@@ -3462,6 +3507,12 @@ class IBKRClient:
         ticket AND the parent's id; the bracket dialog with the parent's "At IBKR" row; one
         ticket posted, carrying `parentId` = IBKR's own order id.
 
+        On a FUTURES parent the dialog also names the contract (2026-12-06, claudia_ui's
+        feedback A2): a `Currently at IBKR` row with IBKR's own sentence for the order, which
+        carries the month; and, when the child states `_multiplier` and names no other
+        contract, the parent's size and notional with it, as the child's size has it. Both are
+        display rows (`_parent_from_status`).
+
         **One child per write.** IBKR documents the sequential form one order at a time, and
         one Touch ID covers one write (the standing rule, 2026-09-11): two children on a
         working order are two calls. No cap on how many children a parent may carry — IBKR
@@ -3481,7 +3532,8 @@ class IBKRClient:
             account_id: The account the parent works in and the child is sent to.
             parent_order_id: IBKR's order id of the working parent.
             child: The child ticket as the caller wants it — order type, prices, a TIF if
-                not the parent's, `outsideRTH` if stated, display-only `_` keys. Its conid,
+                not the parent's, `outsideRTH` if stated, display-only `_` keys (on a futures
+                parent its `_multiplier`, a number, is shown for the parent too). Its conid,
                 side and quantity are derived from the parent and never taken from here.
             reply_log: When given, receives one record per resolved reply.
 
@@ -3499,7 +3551,11 @@ class IBKRClient:
         _validate_account_id(account_id)
         _validate_order_id(parent_order_id)
         self._ensure_accounts_initialized()
-        parent = _parent_from_status(parent_order_id, self.get_order_status(parent_order_id))
+        # A2: the ticket sent is the parent's contract, so a multiplier the caller states for a
+        # child that names no other contract is shown for the parent too, instead of "unknown"
+        # beside the child's own "×5".
+        status = self.get_order_status(parent_order_id)
+        parent = _parent_from_status(parent_order_id, status, multiplier=_stated_multiplier(child, status.get("conid")))
         kid = _complete_child(parent, child)
         # The bracket rules, unchanged, before any gate; [0] is the parent, never sent.
         ticket = self._bracket_tickets(parent, [kid])[1]

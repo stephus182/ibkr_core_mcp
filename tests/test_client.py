@@ -5063,6 +5063,237 @@ def test_attached_entry_finds_the_child_by_its_parent_link_whatever_the_order(en
     assert (found or {}).get("order_id") == expected
 
 
+# ---------------------------------------------------------------------------
+# The attach dialog on a FUTURE names the contract (claudia_ui's feedback of 2026-11-25, A2)
+# ---------------------------------------------------------------------------
+# Seen live 2026-11-06 on one MES lot at 7,070.00: the Parent section showed no contract
+# month, `1 (multiplier unknown)` and no notional, so with two months of one root working
+# only the order id and the price told the two parents apart. Two facts close it. IBKR's own
+# sentence for the order names the month, and it is in the read the attach already makes.
+# The multiplier is not in that read; the host may state it for the child, and the ticket
+# sent is the parent's contract by construction. A child that names another contract states
+# it for that one, and lends the parent nothing.
+#
+# Scope, the operator's of 2026-12-06: a FUTURE parent only. The stock attach dialog was
+# accepted live on 2026-10-18 and is not changed; an option parent goes with the options
+# plan (the feedback's A, third row). Both are pinned below, so neither moves by accident.
+
+_MES_SENTENCE = "Buy 1 MES Dec18'26 Limit 7070.00, Day"
+_MES_STOP: dict[str, Any] = {"orderType": "STP", "price": 6999.25}
+_MULTIPLIER_UNKNOWN_TOTAL = "— (contract multiplier unknown; not price × quantity)"
+
+
+def _mes_parent_status(**over: Any) -> dict[str, Any]:
+    """The MES parent of 2026-11-06 as the order-status read reports it (ClaudIA's capture,
+    `attach-dialog-rows.txt` in its probe folder of 2026-11-23)."""
+    fields: dict[str, Any] = {
+        "sec_type": "FUT",
+        "conid": 815824257,
+        "symbol": "MES",
+        "company_name": "Micro E-Mini S&P 500 Stock Price Index",
+        "currency": "USD",
+        "total_size": "1",
+        "limit_price": "7070.00",
+        "tif": "DAY",
+        "order_description_with_contract": _MES_SENTENCE,
+    }
+    fields.update(over)
+    return _working_parent_status(**fields)
+
+
+def _attach_through_the_real_dialog(client, status: dict[str, Any], child: dict[str, Any]) -> dict[str, Any]:
+    """One attach driven through the REAL `confirm_bracket_dialog`, only its renderer captured.
+
+    Returns the dialog's rows, the one ticket posted and the Gate 1 scope, so a test can say
+    what the human saw, what IBKR received and what the fingerprint covered — of one write.
+    """
+    scopes: list[str] = []
+
+    def _grant(reason: str, scope: str, label: str) -> object:
+        scopes.append(scope)
+        return object()
+
+    with (
+        _patch.object(client, "get_order_status", return_value=status),
+        _patch("ibkr_core_mcp.client._authorize_order_write", side_effect=_grant),
+        _patch("ibkr_core_mcp.order_confirm._show_confirm_dialog") as show,
+        _patch.object(client._session, "post") as mock_post,
+    ):
+        mock_post.return_value = _make_ok_response([{"order_id": "124", "parent_order_id": "123"}])
+        client.attach_order_and_confirm("U1234567", "123", child)
+    (ticket,) = mock_post.call_args.kwargs["json"]["orders"]
+    (scope,) = scopes
+    return {"details": show.call_args.kwargs["details"], "ticket": ticket, "scope": scope}
+
+
+def test_attach_on_a_future_shows_ibkrs_own_sentence_for_the_parent(client):
+    """The month: IBKR's `order_description_with_contract`, with the order's state, under the
+    label the cancel and modify dialogs already use for it — one label for one fact."""
+    parent = _attach_through_the_real_dialog(client, _mes_parent_status(), dict(_MES_STOP))["details"]["Parent"]
+    assert parent["Currently at IBKR"] == f"{_MES_SENTENCE} (Submitted)"
+    assert parent["At IBKR"] == "order 123 · Submitted · 0 attached"
+
+
+def test_attach_on_a_future_with_no_sentence_from_ibkr_shows_no_such_row(client):
+    """An absent description is an absent row, as on a cancel: never the word `None`."""
+    status = _mes_parent_status()
+    del status["order_description_with_contract"]
+    parent = _attach_through_the_real_dialog(client, status, dict(_MES_STOP))["details"]["Parent"]
+    assert "Currently at IBKR" not in parent
+
+
+def test_attach_on_a_future_takes_the_parents_multiplier_from_the_child(client):
+    """The ticket sent IS the parent's contract (`_complete_child` derives its conid), so a
+    multiplier the host states for a child that names no other contract is the parent's too:
+    one MES lot at 7,070.00 reads ×5 and 35,350.00 USD in the Parent section, as on a bracket
+    placed at entry. Beside IBKR's sentence, not instead of it: this is the whole screen a
+    host that states the multiplier produces."""
+    details = _attach_through_the_real_dialog(client, _mes_parent_status(), {**_MES_STOP, "_multiplier": 5})["details"]
+    assert details["Parent"]["Quantity"] == "1 (×5 per contract)"
+    assert details["Parent"]["Notional (est.)"] == "35,350.00 USD (×5 multiplier)"
+    assert details["Parent"]["Currently at IBKR"] == f"{_MES_SENTENCE} (Submitted)"
+    assert details["Stop loss"]["Quantity"] == "1 (×5 per contract)"
+
+
+def test_attach_lends_the_parent_nothing_from_a_child_that_names_another_contract(client):
+    """A child's conid is overridden and never sent (`_complete_child`), so a child naming
+    another contract is not refused here as it is on a bracket placed at entry. What it
+    states is then about that other contract: an ES multiplier of 50 on a child attached to
+    an MES parent must not make the Parent section read ×50 and 353,500.00 USD under IBKR's
+    record (the independent review of 2026-12-06). The parent stays unknown, as before this
+    point; IBKR's sentence is IBKR's and stays."""
+    child = {**_MES_STOP, "conid": 495512563, "_multiplier": 50}
+    result = _attach_through_the_real_dialog(client, _mes_parent_status(), child)
+    parent = result["details"]["Parent"]
+    assert parent["Quantity"] == "1 (multiplier unknown)"
+    assert parent["Notional (est.)"] == _MULTIPLIER_UNKNOWN_TOTAL
+    assert parent["Currently at IBKR"] == f"{_MES_SENTENCE} (Submitted)"
+    assert result["ticket"]["conid"] == 815824257
+
+
+@pytest.mark.parametrize("named", [815824257, "815824257", None], ids=["number", "string", "none"])
+def test_attach_lends_the_multiplier_of_a_child_that_names_the_parents_own_contract(client, named):
+    """Only a STATED mismatch withholds it, the test `_bracket_tickets` applies to a bracket
+    placed at entry: a child that names the parent's conid, as a number or as IBKR's string,
+    or carries the key with nothing in it, states the multiplier for this contract."""
+    child = {**_MES_STOP, "conid": named, "_multiplier": 5}
+    parent = _attach_through_the_real_dialog(client, _mes_parent_status(), child)["details"]["Parent"]
+    assert parent["Quantity"] == "1 (×5 per contract)"
+    assert parent["Notional (est.)"] == "35,350.00 USD (×5 multiplier)"
+
+
+def test_attach_takes_the_parents_sentence_from_ibkr_and_never_from_the_child(client):
+    """The two rows that say what is at IBKR are IBKR's. A child carrying the parent-only
+    display keys changes neither, shows them nowhere and sends them nowhere."""
+    child = {**_MES_STOP, "_current_description": "HOST TEXT", "_working_at_ibkr": "HOST ROW"}
+    result = _attach_through_the_real_dialog(client, _mes_parent_status(), child)
+    assert result["details"]["Parent"]["Currently at IBKR"] == f"{_MES_SENTENCE} (Submitted)"
+    assert result["details"]["Parent"]["At IBKR"] == "order 123 · Submitted · 0 attached"
+    assert "HOST" not in json.dumps(result["details"], default=str)
+    assert "HOST" not in json.dumps(result["ticket"], default=str)
+
+
+def test_attach_on_a_future_without_a_stated_multiplier_still_says_unknown(client):
+    """Nothing is guessed: with no `_multiplier` from the host both sections say so and no
+    notional is printed — the screen seen live on 2026-11-06."""
+    details = _attach_through_the_real_dialog(client, _mes_parent_status(), dict(_MES_STOP))["details"]
+    assert details["Parent"]["Quantity"] == "1 (multiplier unknown)"
+    assert details["Parent"]["Notional (est.)"] == _MULTIPLIER_UNKNOWN_TOTAL
+    assert details["Stop loss"]["Quantity"] == "1 (multiplier unknown)"
+
+
+def test_attach_believes_a_host_that_calls_the_multiplier_unknown(client):
+    """A child carrying `_multiplier_unknown` beside a `_multiplier` contradicts itself, and
+    the unknown wins for the parent — the rule `_order_rows` applies to its own total."""
+    child = {**_MES_STOP, "_multiplier": 5, "_multiplier_unknown": True}
+    parent = _attach_through_the_real_dialog(client, _mes_parent_status(), child)["details"]["Parent"]
+    assert parent["Quantity"] == "1 (multiplier unknown)"
+    assert parent["Notional (est.)"] == _MULTIPLIER_UNKNOWN_TOTAL
+
+
+def test_attach_on_a_future_keeps_ibkrs_name_for_the_parent_and_the_hosts_for_the_child(client):
+    """The parent's name is IBKR's and is not a gap to fill: a host's `_companyName` stays on
+    the child's rows."""
+    child = {**_MES_STOP, "_multiplier": 5, "_companyName": "MESZ6 · expires 2026-12-18"}
+    details = _attach_through_the_real_dialog(client, _mes_parent_status(), child)["details"]
+    assert details["Parent"]["Symbol"] == "MES — Micro E-Mini S&P 500 Stock Price Index"
+    assert details["Stop loss"]["Symbol"] == "MES — MESZ6 · expires 2026-12-18"
+
+
+def test_the_attach_dialogs_new_facts_reach_neither_the_wire_nor_the_gate_1_scope(client):
+    """Display only. The ticket IBKR receives and the scope the fingerprint covers are the
+    same with the host's multiplier as without it, and the same whatever IBKR's sentence
+    says; the ticket carries neither a display key nor the sentence."""
+    bare = _attach_through_the_real_dialog(client, _mes_parent_status(), dict(_MES_STOP))
+    told = _attach_through_the_real_dialog(client, _mes_parent_status(), {**_MES_STOP, "_multiplier": 5})
+    assert told["ticket"] == bare["ticket"]
+    assert told["scope"] == bare["scope"]
+    worded = _mes_parent_status(order_description_with_contract="Buy 1 MES Mar19'27 Limit 7070.00, Day")
+    other = _attach_through_the_real_dialog(client, worded, dict(_MES_STOP))
+    assert other["details"]["Parent"]["Currently at IBKR"] != bare["details"]["Parent"]["Currently at IBKR"]
+    assert other["ticket"] == bare["ticket"]
+    assert other["scope"] == bare["scope"]
+    assert set(told["ticket"]) == {
+        "conid", "side", "quantity", "orderType", "price", "tif", "parentId", "manualIndicator", "acctId",
+    }  # fmt: skip
+    assert _MES_SENTENCE not in json.dumps(told["ticket"])
+
+
+def test_attach_on_a_stock_is_the_screen_accepted_live_and_gains_no_row(client):
+    """Not this point's: the stock attach dialog (live 2026-10-18) names its contract by symbol
+    and company, so IBKR's sentence is not added to it even when IBKR sends one."""
+    status = _working_parent_status(
+        company_name="APPLE INC", currency="USD", order_description_with_contract="Buy 2 AAPL Limit 150.00, GTC"
+    )
+    parent = _attach_through_the_real_dialog(client, status, {"orderType": "STP", "price": 140.0})["details"]["Parent"]
+    assert set(parent) == {
+        "Action", "Symbol", "Quantity", "Order Type", "Price", "TIF", "Notional (est.)", "At IBKR", "⚠ Partial fill",
+    }  # fmt: skip
+
+
+def test_attach_on_a_stock_ignores_a_multiplier_stated_for_the_child(client):
+    """A stock has no contract multiplier: a host that states one for the child changes no
+    row of the Parent section accepted live on 2026-10-18."""
+    status = _working_parent_status(company_name="APPLE INC", currency="USD")
+    stop = {"orderType": "STP", "price": 140.0}
+    bare = _attach_through_the_real_dialog(client, status, dict(stop))["details"]["Parent"]
+    told = _attach_through_the_real_dialog(client, status, {**stop, "_multiplier": 5})["details"]["Parent"]
+    assert told == bare
+    assert "×" not in told["Quantity"]
+
+
+@pytest.mark.parametrize("sec_type", ["OPT", "FOP"])
+def test_attach_on_an_option_parent_is_left_to_the_options_plan(client, sec_type):
+    """Not this point's either (the feedback's A, third row): an option parent's rows, an
+    equity option's and a futures option's alike, are as they were — no sentence row, and
+    the multiplier unknown even when the host states one for the child. Pinned so that the
+    options plan changes them on purpose."""
+    option = {**_OPTION_STATUS, "sec_type": sec_type}
+    status = _working_parent_status(**option, order_description_with_contract="Buy 10 AAPL Limit 2.50, Day")
+    child = {"orderType": "STP", "price": 1.5, "_multiplier": 100}
+    parent = _attach_through_the_real_dialog(client, status, child)["details"]["Parent"]
+    assert "Currently at IBKR" not in parent
+    assert parent["Quantity"] == "10 (multiplier unknown)"
+    assert parent["Notional (est.)"] == _MULTIPLIER_UNKNOWN_TOTAL
+
+
+def test_attach_reads_the_childs_multiplier_without_refusing_a_child_ahead_of_its_own_check(client):
+    """A child that is no mapping at all is refused where it always was — `_complete_child`,
+    with the `TypeError` of `dict(None)` — and not earlier with another error by the new read
+    of its multiplier. Before any gate, and with nothing sent, either way."""
+    with (
+        _patch.object(client, "get_order_status", return_value=_mes_parent_status()),
+        _patch("ibkr_core_mcp.client.require_touch_id") as touch,
+        _patch("ibkr_core_mcp.client.confirm_bracket_dialog") as dialog,
+        _patch.object(client._session, "post") as mock_post,
+        pytest.raises(TypeError),
+    ):
+        client.attach_order_and_confirm("U1234567", "123", None)
+    touch.assert_not_called()
+    dialog.assert_not_called()
+    mock_post.assert_not_called()
+
+
 def test_the_second_bar_refusal_names_who_refuses_and_who_returns():
     """Register F39: the refusal text, like the tool description, says that IBKR DOES return
     second bars and that this package is the one refusing them — never a passive "are refused"

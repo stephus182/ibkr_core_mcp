@@ -560,6 +560,44 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   exits rc 0 and the running instance opens the window, out of the handle's reach).
 
 ### Changed
+- **The attach dialog on a future names its contract (2026-12-06; the consumer's feedback of
+  2026-11-25, A2).** Seen live on 2026-11-06 on one MES lot: the Parent section of
+  `attach_order_and_confirm`'s dialog showed no contract month, `1 (multiplier unknown)` and no
+  notional, so with two months of one root working only the order id and the price told the
+  two parents apart. Two display facts are added, on a futures parent only.
+  - *The month.* A new Parent row, `Currently at IBKR`, carries IBKR's own sentence for the
+    working order with its state: `Buy 1 MES Dec18'26 Limit 7070.00, Day (Submitted)`. It is
+    the field and the label the cancel and modify dialogs already show, taken from the
+    order-status read the attach already makes. The row is absent when IBKR sends no sentence.
+  - *The multiplier and the notional.* When the caller puts `_multiplier` on the child, the
+    Parent section shows it too: `1 (×5 per contract)` and `35,350.00 USD (×5 multiplier)`.
+    The ticket sent is the parent's contract by construction, so what a child states holds
+    for the parent as long as the child names no other contract. A child that names another
+    contract's `conid` states the multiplier for that one: its conid is overridden and never
+    sent, as before, and the parent stays unknown. Without `_multiplier` both sections say
+    `multiplier unknown`, as before. With `_multiplier_unknown` beside it on the child, the
+    parent stays unknown.
+  - *What a host should know.* The multiplier is the host's statement and nothing checks its
+    value: a wrong one makes the parent's notional wrong on this screen, as on the place and
+    bracket dialogs today. It must be a number (`5`, not `"5"`): a string raises while the
+    rows are built, after Touch ID and before the dialog, with nothing sent, as it does on
+    those dialogs. The parent's Symbol row keeps IBKR's company name; a host's `_companyName`
+    stays on the child's rows.
+  - *Not changed:* the ticket sent, the Gate 1 scope, the order of the gates and what runs
+    before them (no new read); the attach dialog on a stock, as accepted live on 2026-10-18;
+    an option parent, left to the options work; a bracket placed at entry, whose parent
+    carries no `_working_at_ibkr`. `tests/security/test_order_write_boundary.py` passes
+    unedited.
+  - *Evidence:* 21 new cases in `tests/test_client.py` and `tests/test_order_confirm.py`,
+    four red first and seventeen pinning what must not move; 29 deliberate breaks each
+    caught, a no-op surviving. The committed package beside the changed one on 14,400 attach
+    cases: 1,656 differ, every one on a futures parent and in those three Parent rows, and
+    none otherwise (a control that hands the two facts to every parent class shows 4,704;
+    one that hides the child's conid shows 240). The independent review found no way for the
+    change to alter what is sent,
+    the Gate 1 scope or the order of the gates. It found the other-contract case above,
+    closed test-first, and five breaks no test caught, each caught now. Not seen live: the
+    operator's look at a real futures attach is owed.
 - **`jsonschema>=4.20.0` is a base dependency (2.2.0).** `ClaudeToolkit.execute` validates every
   call against the tool's input schema (*Security* below). The floor is the one `mcp` itself
   requires, so an install with the `[server]` extra already had it. **Breaking, narrowly:** a base

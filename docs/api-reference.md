@@ -1189,6 +1189,13 @@ parent already exists, and the method is exactly that:
   is already working and not sent again, with one added row in the Parent section, `At IBKR` (`order <id> ·
   <state> · <n> attached`), and the red `⚠ Partial fill` line when the parent is above one lot
   without `allOrNone: true`. Measured live 2026-10-18 on Ford.
+- **On a futures parent the Parent section also names the contract** (2026-12-06): a row
+  `Currently at IBKR` with IBKR's own sentence for the order and its state (`Buy 1 MES Dec18'26
+  Limit 7070.00, Day (Submitted)`), and, when the child carries the display key `_multiplier`,
+  the parent's size and notional (`1 (×5 per contract)`, `35,350.00 USD (×5 multiplier)`).
+  Without `_multiplier`, or when the child names a `conid` other than the parent's, the
+  parent reads `multiplier unknown`. The value is the caller's statement, a number, and is
+  not checked. Display only; a stock or an option parent is unchanged. Not yet seen live.
 - One ticket is posted, as a one-element array, to the endpoint the bracket uses; its reply
   chain is resolved by the walker the bracket write uses. `place_order_and_confirm` is not
   reused and not modified.

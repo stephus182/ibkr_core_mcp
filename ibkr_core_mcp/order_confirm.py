@@ -667,6 +667,11 @@ def confirm_bracket_dialog(parent: dict[str, Any], children: list[dict[str, Any]
     order being sent — and the disclaimer says the parent is already working and not sent
     again (measured live 2026-10-18).
 
+    A third on an attach since 2026-12-06 (claudia_ui's feedback of 2026-11-25, A2):
+    `Currently at IBKR`, IBKR's own sentence for the working parent, from the display key
+    `_current_description`, which `client._parent_from_status` sets for a future. It is the
+    label the cancel and modify dialogs use for the same fact.
+
     Exactly one notional row is shown and it names whose it is. A bracket's legs are opposite,
     so a row called `Total` would be read as their sum; the child's notional is left off
     rather than printed beside the parent's and mentally added (review 2026-09-08 item 8).
@@ -734,6 +739,15 @@ def confirm_bracket_dialog(parent: dict[str, Any], children: list[dict[str, Any]
     # sets the key; a bracket placed at entry carries none and shows no such row.
     working = parent.get("_working_at_ibkr")
     if working:
+        # IBKR's own sentence for the working order, under the cancel and modify dialogs' label
+        # for the same fact. On a future it is the one row that names the contract month
+        # (claudia_ui's feedback of 2026-11-25, A2). Inside `if working`, so a bracket placed
+        # at entry, whose parent is about to be sent and is not at IBKR yet, shows no such row
+        # for as long as its parent carries no `_working_at_ibkr`; this package sets that key
+        # on the attach path alone.
+        current = parent.get("_current_description")
+        if current:
+            parent_section["Currently at IBKR"] = str(current)
         parent_section["At IBKR"] = str(working)
     warning = _partial_fill_warning(parent)
     if warning:

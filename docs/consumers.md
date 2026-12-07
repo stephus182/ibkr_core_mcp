@@ -48,6 +48,46 @@ takes the first one listed; with `"no_dated_row"` the order path has to refuse b
 gates, or ask which contract was meant. Keeping the old answer would mean keeping the copy.
 IBKR sent both dates for every root measured, so the case has not been seen.
 
+### Unreleased — an attach to a future names its contract: put `_multiplier` on the child
+
+The Parent section of `attach_order_and_confirm`'s dialog is built from IBKR's order-status
+read. On a **futures** parent it now shows two more facts (2026-12-06):
+
+- **The contract month, with nothing from the host.** A row `Currently at IBKR` carries IBKR's
+  own sentence for the working order and its state, e.g.
+  `Buy 1 MES Dec18'26 Limit 7070.00, Day (Submitted)`. It is the row the cancel and modify
+  dialogs show under that label. It is absent when IBKR sends no sentence.
+- **The size and the notional, when the child carries `_multiplier`.** The status read holds
+  no contract multiplier, and the ticket sent is the parent's contract by construction. With
+  `"_multiplier": 5` on the child, the Parent section reads `1 (×5 per contract)` and
+  `35,350.00 USD (×5 multiplier)` for one MES lot at 7,070.00. Without it both sections read
+  `multiplier unknown`, as before.
+
+```python
+client.attach_order_and_confirm(
+    account_id,
+    parent_order_id,
+    {"orderType": "STP", "price": 6999.25, "_multiplier": 5, "_companyName": "MESZ6 · expires 2026-12-18"},
+)
+```
+
+- `_multiplier` is the host's statement. Nothing checks its value, here or on the place and
+  bracket dialogs: a wrong value makes the parent's notional wrong on the screen.
+- It must be a number (`5`, not `"5"`). A string raises while the rows are built: after
+  Touch ID, before the dialog, with nothing sent. The place and bracket dialogs do the same.
+- Leave `conid` off the child, or give the parent's. The child's conid is never sent (the
+  ticket takes the parent's), and a child that names another contract lends the parent
+  nothing: the Parent section stays `multiplier unknown`.
+- With `_multiplier_unknown` on the child as well, the parent stays unknown.
+- `_companyName` on the child names the child's rows only. The parent keeps IBKR's company name.
+- Display only: the ticket sent and the Gate 1 scope are the same with these keys as without.
+- A stock parent's rows are unchanged. An option parent's rows are unchanged too; they belong
+  to the options work.
+
+**What to do (ClaudIA):** pass `_multiplier`, as a number, on the child of an attach to a
+future, from the contract information it already holds for the parent's conid. The month
+needs nothing.
+
 ### Unreleased — 60 tool calls a minute per toolkit
 
 Each `ClaudeToolkit` admits 60 tool calls a minute; the 61st is refused at once with a sentence
@@ -443,6 +483,8 @@ Parent section's `At IBKR` on an attach, and `⚠ Partial fill`
 on any bracket whose parent is above one lot without `allOrNone: true` — rendered red and bold, as
 every `⚠` row now is. A consumer that sets `allOrNone` by product class (IBKR's list: stocks, ETFs,
 options, bonds, EFPs; never futures) sees the line only where a partial fill is possible.
+A third row since 2026-12-06, on an attach to a future only: `Currently at IBKR` (the section
+"an attach to a future names its contract" above).
 
 ### Unreleased — `Config.flex_token` and `.firecrawl_api_key` are `SecretStr`; a `.env` secret never enters the environment
 

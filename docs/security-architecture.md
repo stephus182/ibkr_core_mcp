@@ -266,6 +266,16 @@ parent's id** (kind `attach`), and Gate 2 is `confirm_bracket_dialog` with an `A
 its Parent section. One ticket per write; the response is checked for the link (`attached_entry`) and
 a response without it is logged, never reported as success.
 
+On a futures parent that section names the contract as well (2026-12-06): a `Currently at IBKR`
+row with IBKR's own sentence for the order, from the same pre-gate read, and the parent's size
+and notional when the caller states `_multiplier` for the child. Both are display rows. The
+ticket and the Gate 1 scope are the same with them as without, and the same whatever the
+sentence says (`test_the_attach_dialogs_new_facts_reach_neither_the_wire_nor_the_gate_1_scope`),
+and no read is added before the gate. The multiplier is the caller's statement, shown and not
+checked, as on the place and bracket dialogs; one thing is held: a child that names another
+contract's conid lends the parent nothing
+(`test_attach_lends_the_parent_nothing_from_a_child_that_names_another_contract`).
+
 The chained variants `place_order_and_confirm` / `modify_order_and_confirm` take **one**
 fingerprint per write and pass an `OrderWriteAuthorization` down the call chain: bound to the
 SHA-256 of the account id plus the canonical body (`_order_write_scope`; the account was

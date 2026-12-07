@@ -2553,3 +2553,33 @@ def test_bracket_dialog_for_an_attach_names_the_child_it_sends_and_a_parent_alre
     assert bracket["title"] == "⚠  LIVE BRACKET ORDER CONFIRMATION"
     assert bracket["details"]["Action"] == "SELL"  # the parent's side
     assert "sent to Interactive Brokers now" in bracket["disclaimer"]
+
+
+# IBKR's own sentence for a parent already working (claudia_ui's feedback of 2026-11-25, A2).
+_WORKING = "order 123 · Submitted · 0 attached"
+_SENTENCE = "Sell 1 ES Sep18'26 Limit 7725.00, GTC (Submitted)"
+
+
+def test_bracket_dialog_shows_ibkrs_sentence_for_a_parent_already_working():
+    """On an attach the Parent section carries IBKR's own sentence for the working order,
+    under the label the cancel and modify dialogs use for the same fact. It is the parent's
+    row: a child is not at IBKR yet, and its section does not repeat it."""
+    parent = {**_bracket_parent(), "_working_at_ibkr": _WORKING, "_current_description": _SENTENCE}
+    details = _bracket_details(parent, [_bracket_child()])
+    assert details["Parent"]["Currently at IBKR"] == _SENTENCE
+    assert "Currently at IBKR" not in details["Profit taker"]
+
+
+@pytest.mark.parametrize(
+    "keys",
+    [
+        {"_current_description": _SENTENCE},
+        {"_working_at_ibkr": _WORKING, "_current_description": None},
+        {"_working_at_ibkr": _WORKING},
+    ],
+    ids=["placed-at-entry", "working-sentence-none", "working-no-sentence"],
+)
+def test_bracket_dialog_shows_no_sentence_row_without_a_working_parent_and_a_sentence(keys):
+    """A bracket placed at entry sends its parent, which is not at IBKR yet: the key shows
+    nothing there. And an absent sentence is an absent row, never the word `None`."""
+    assert "Currently at IBKR" not in _bracket_details({**_bracket_parent(), **keys}, [_bracket_child()])["Parent"]

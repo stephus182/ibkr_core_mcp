@@ -239,7 +239,12 @@ order; that read is the second named pre-gate exemption in the boundary test, be
 completed from IBKR's record — contract, size, opposite side, TIF — never from the caller;
 the bracket rules run unchanged; Gate 1's scope binds the ticket **and the parent's id**
 (kind `attach`), so an authorization earned for one parent never covers a child of another;
-Gate 2 is the bracket dialog with a `Parent — At IBKR` row. One child per write, one Touch
+Gate 2 is the bracket dialog with a `Parent — At IBKR` row. On a futures parent it also
+carries `Parent — Currently at IBKR`, IBKR's own sentence for the order from that same read
+(the contract month), and the parent's size and notional when the caller states `_multiplier`
+for a child that names no other contract (2026-12-06): display rows only, the ticket and the
+Gate 1 scope unchanged, and the multiplier the caller's statement, not checked. One child
+per write, one Touch
 ID per write. The post-send check (`attached_entry`) logs a response that does not report
 the link at ERROR and never reports it as success.
 
@@ -254,7 +259,7 @@ the link at ERROR and never reports it as success.
 | `cancel_order` | Cancellation confirmation |
 | `reply_order` | IBKR reply confirmation |
 | `place_bracket_and_confirm` | Every leg on one screen: parent, each held child, one notional named as the parent's |
-| `attach_order_and_confirm` | The bracket dialog titled `LIVE ATTACHED ORDER CONFIRMATION`, its banner the child's side (the order being sent), one more row `Parent — At IBKR` (the working order's id, state and children count), and the red `⚠ Partial fill` line on a multi-lot parent without all-or-none |
+| `attach_order_and_confirm` | The bracket dialog titled `LIVE ATTACHED ORDER CONFIRMATION`, its banner the child's side (the order being sent), one more row `Parent — At IBKR` (the working order's id, state and children count), on a futures parent `Parent — Currently at IBKR` (IBKR's own sentence for the order, naming the month) and the parent's size and notional when the caller states `_multiplier` for the child (the caller's statement, not checked), and the red `⚠ Partial fill` line on a multi-lot parent without all-or-none |
 
 **Explicitly ungated.** What these have in common is not that they read — it is that none of
 them can place, modify, cancel or confirm an order. That is the property the gates protect, and
