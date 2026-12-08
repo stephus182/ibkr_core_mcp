@@ -623,6 +623,25 @@ Reviewed with the operator on the rendered dialogs, one at a time (register F6, 
   cannot be delivered, that request's error is raised in its place, as for a declined dialog:
   `IBKRRateLimitError` after its retries, or `requests`' own `ConnectionError`, with Touch ID's
   error only as `__context__` and the audit word `error`.
+- **Gate 2's own refusals and failures are `ConfirmationFailedError`** (2026-12-07, feedback
+  A6), a subclass of `HumanAuthError` exported from `ibkr_core_mcp`, and neither of the two
+  Gate 2 types above: the bracket dialog refused a pair that is not a bracket, no dialog backend
+  is available (not macOS, no tkinter), osascript was not found, or the dialog answered
+  something unreadable. On the client's gated writes Touch ID had been passed; nothing was
+  sent. **Every message is unchanged** ("Bracket confirmation refused: …", "No GUI dialog
+  available: …", "Confirmation dialog failed: …", "Unexpected dialog response: …"). They were a
+  bare `HumanAuthError`, which a host could not tell from Touch ID: **a bare `HumanAuthError`
+  is now Gate 1's alone.** Not every dialog that fails to appear is one, as before: an osascript
+  that exits non-zero having shown nothing reads as a decline, and another error starting a
+  process, or tkinter with no display, leaves as its own error. What a consumer sees change: a
+  row that matched the type exactly (`type(e) is HumanAuthError`, or its name) no longer
+  matches these fifteen raises (`isinstance` and `except HumanAuthError` still catch them); the
+  audit word is `error`, where it was `denied`; and an
+  osascript dialog process that does not return in 65 s is `ConfirmationTimeoutError`
+  (`timed_out`) with the AppKit renderer's sentence for the same event, "… the order is as it
+  was (the dialog process did not return)", where it was "Confirmation dialog failed: …". Inside
+  a chain that last case reads "nobody answered the dialog in time"; IBKR is answered no either
+  way, and the audit word stays `declined`.
 - **One colour rule on every dialog: the button that validates is blue, the button that
   discards is red.** The banner says what the action is; the colour says go ahead or back out.
 - **The cancel dialog's buttons are now `VALIDATE` and `DISCARD`** (were `CANCEL ORDER` and

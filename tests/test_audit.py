@@ -280,6 +280,35 @@ def test_a_gate_2_outcome_records_its_own_decision(client, tmp_path, error, deci
     assert rec["decision"] == decision and rec["outcome"] == type(error).__name__
 
 
+def test_a_gate_2_that_cannot_be_started_records_error_and_nothing_was_sent(client, tmp_path):
+    """Feedback A6. Touch ID passed, then the dialog could not be started: Gate 2 ended with no
+    human decision. The record is `error`, its outcome the type, never Gate 1's `denied`, which
+    says Touch ID was not passed. The real dialog code runs, its process start failing under both
+    macOS renderers, on whatever machine runs the test."""
+    import subprocess
+    import sys
+
+    path = tmp_path / "audit.jsonl"
+    audit.configure(path)
+    with (
+        patch("ibkr_core_mcp.client.require_touch_id") as touch_id,
+        patch.object(sys, "platform", "darwin"),
+        patch.object(subprocess, "run", side_effect=FileNotFoundError(2, "No such file or directory")) as started,
+        patch.object(client, "_session") as session,
+        pytest.raises(HumanAuthError, match="Confirmation dialog failed") as caught,
+    ):
+        client.cancel_order("U1234567", "123", order_details={"ticker": "AAPL", "side": "BUY", "quantity": 1})
+    touch_id.assert_called_once()
+    assert started.call_count == 2  # the AppKit process, then osascript's: neither started
+    assert session.mock_calls == []  # nothing reached IBKR
+    (rec,) = _order_records(path)
+    assert rec["action"] == "cancel_order"
+    assert (rec["decision"], rec["outcome"]) == ("error", "ConfirmationFailedError")
+    from ibkr_core_mcp.exceptions import ConfirmationFailedError
+
+    assert type(caught.value) is ConfirmationFailedError
+
+
 def test_a_refused_order_records_refused(client, tmp_path):
     """A refusal before any gate — an invalid identifier — is `refused`, not `error`."""
     from ibkr_core_mcp.exceptions import ConfigError

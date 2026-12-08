@@ -145,6 +145,23 @@ class ConfirmationDeclinedError(HumanAuthError):
     """
 
 
+class ConfirmationFailedError(HumanAuthError):
+    """Gate 2 ended without a human decision and not by its own timer: nothing was sent.
+
+    The bracket dialog refused a pair that is not a bracket; no dialog backend was available (not
+    macOS, and no tkinter); osascript was not found; or the dialog answered something
+    unreadable. On the client's gated writes Touch ID had been passed. A subclass, so every
+    `except HumanAuthError` keeps catching it; its own type, so a consumer can tell it from a
+    Touch ID failure. Not every dialog that fails to appear raises it: an osascript that exits
+    non-zero having shown nothing reads as a decline, and an error starting a process other than
+    "not found", or tkinter with no display, leaves as itself (as before 2.2.0). Until 2.2.0 the
+    fifteen places in `order_confirm.py` that raise it raised a bare `HumanAuthError`, which is
+    Touch ID's (Gate 1's) type: a host read them as Touch ID, and the audit record filed them
+    `denied` (claudia_ui's feedback of 2026-11-25, A6). Every message is unchanged; the audit word
+    is `error`.
+    """
+
+
 class ReplyNotConfirmedError(HumanAuthError):
     """A question IBKR asked before accepting an order write was not confirmed, and IBKR was
     answered no.

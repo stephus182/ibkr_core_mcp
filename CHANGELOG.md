@@ -560,6 +560,54 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   exits rc 0 and the running instance opens the window, out of the handle's reach).
 
 ### Changed
+- **Gate 2's own refusals and failures have a type of their own, `ConfirmationFailedError`
+  (2026-12-07; the consumer's feedback of 2026-11-25, A6).** A declined dialog and a dialog
+  nobody answered already had theirs. In fifteen other places Gate 2 raised a bare
+  `HumanAuthError`, which is what Touch ID (Gate 1) raises: the bracket dialog's eleven
+  refusals of a pair that is not a bracket, no dialog backend available, osascript not found,
+  and a dialog answering something unreadable. A host could not tell them from a Touch ID
+  failure, and the audit record filed them `denied`, Gate 1's word, though on the client's
+  gated writes Touch ID had been passed. They now raise `ConfirmationFailedError`, a
+  `HumanAuthError` exported from `ibkr_core_mcp` beside the other two Gate 2 types. Every
+  message is unchanged, and nothing is sent in any of them, as before. A bare `HumanAuthError`
+  is now raised by Touch ID alone.
+  - *What a consumer sees change:* a handler that matched the type exactly (`type(e) is
+    HumanAuthError`, or its name) no longer matches these fifteen raises (`isinstance` and
+    `except HumanAuthError` still catch them);
+    the audit word is `error`, its outcome `ConfirmationFailedError`, where it was `denied`; and
+    an osascript dialog process that does not return in 65 s is `ConfirmationTimeoutError`
+    (`timed_out`) with the sentence the AppKit renderer already gave the same event, "… the
+    order is as it was (the dialog process did not return)", where it was "Confirmation dialog
+    failed: …" (`denied`). Inside a chain that last case reads "nobody answered the dialog in
+    time" where it read "the dialog could not be completed (…)"; IBKR is answered no either
+    way, and the audit word stays `declined`.
+  - *Not changed:* the messages; what is sent; Gate 1; the declined and timed-out types; the
+    rule that a `HumanAuthError` from the AppKit renderer never falls back to osascript; the
+    timeouts (the dialog's 60 s, the process guards' 70 s and 65 s). `tests/security/` passes
+    unedited.
+  - *Not covered, as before:* not every dialog that fails to appear raises the new type. An
+    osascript that exits non-zero having shown nothing reads as a decline
+    (`ConfirmationDeclinedError`, `declined`); an error starting a process other than "not
+    found", and tkinter with no display, leave as their own errors (`error`). Nothing is sent
+    in any of them.
+  - *Documents:* the new type is named in `SECURITY.md` (Gate 2's table, beside the timeout,
+    and the audit `decision` row), `docs/security-architecture.md` § 6.1 (beside the timeout),
+    `docs/api-reference.md` (the `HumanAuthError` row of the exceptions table) and
+    `docs/consumers.md` (beside the other two); `CLAUDE.md`'s sentence on a failed gate now
+    names the dialog code's own refusals.
+  - *Evidence:* seven new tests. Four were red first, each for its reason: a guard that reads
+    `order_confirm.py`'s syntax tree for a bare `HumanAuthError` (fifteen); a cancel whose
+    dialog cannot be started, driven through the real dialog code, which the audit filed
+    `denied`; the osascript process time-out; the public type. Three came from the independent
+    review and pin lines that were already right: each Gate 2 type raised only with its own
+    kind of sentence, read from the syntax tree (a site retyped to a decline or a timeout, or a
+    bare raise through an alias or a variable, passed the first guard); an AppKit
+    `ConfirmationFailedError` never falling back to a second, osascript dialog; an osascript
+    answer that is neither button never passing as a confirmation. One existing test's
+    assertion moves to the new type on purpose. Nine deliberate breaks of the change and the
+    nine the review found surviving are each caught, and the no-ops survive
+    (`scripts/audit/mutation_battery.py`). Not seen live: the cases need a broken install or a
+    machine with no screen.
 - **The attach dialog on a future names its contract (2026-12-06; the consumer's feedback of
   2026-11-25, A2).** Seen live on 2026-11-06 on one MES lot: the Parent section of
   `attach_order_and_confirm`'s dialog showed no contract month, `1 (multiplier unknown)` and no

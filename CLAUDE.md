@@ -487,7 +487,7 @@ Measured with Gate 1 denying: one GET on a fresh session, zero once initialised,
 | **Gate 1 — Touch ID** | Apple `LocalAuthentication` (`LAPolicyDeviceOwnerAuthentication`) | Touch ID/Face ID first, falls back to the device's system password on a failed/cancelled biometric scan. 60-second timeout. |
 | **Gate 2 — Visual confirmation** | On macOS the core's own AppKit modal window in a subprocess — one layout at every height since 2026-11-07, an `NSAlert` before (`osascript` if that fails); a `tkinter` modal elsewhere. Full order details + live-order disclaimer | Explicit mouse click required. Enter key does not confirm. |
 
-If either gate fails (denied, timeout, cancelled), `HumanAuthError` is raised immediately and no order is placed, modified or cancelled.
+If either gate fails (denied, timeout, cancelled, or refused by the dialog code itself), `HumanAuthError` is raised immediately and no order is placed, modified or cancelled.
 
 One deliberate exception, and it is not an execution path: a reply declined inside
 `place_order_and_confirm` / `modify_order_and_confirm` POSTs `{"confirmed": false}` to tell IBKR

@@ -82,6 +82,7 @@ from ibkr_core_mcp.config import Config, require_loopback_url
 from ibkr_core_mcp.exceptions import (
     ConfigError,
     ConfirmationDeclinedError,
+    ConfirmationFailedError,
     ConfirmationTimeoutError,
     HumanAuthError,
     IBKRAPIError,
@@ -480,11 +481,18 @@ _F = TypeVar("_F", bound=Callable[..., Any])
 
 
 def _write_decision(exc: BaseException) -> str:
-    """The audit record's `decision` for a write that raised: the gates' own outcomes by type."""
+    """The audit record's `decision` for a write that raised: the gates' own outcomes by type.
+
+    `ConfirmationFailedError` is `error`, ahead of the `HumanAuthError` line it would otherwise
+    meet: Gate 2 ended with no human decision after Touch ID was passed, and `denied` is Gate 1's
+    word (feedback A6, 2026-12-07).
+    """
     if isinstance(exc, ConfirmationTimeoutError):
         return "timed_out"
     if isinstance(exc, (ConfirmationDeclinedError, ReplyNotConfirmedError)):
         return "declined"
+    if isinstance(exc, ConfirmationFailedError):
+        return "error"
     if isinstance(exc, HumanAuthError):
         return "denied"
     if isinstance(exc, (OrderValidationError, ConfigError, ValueError)):

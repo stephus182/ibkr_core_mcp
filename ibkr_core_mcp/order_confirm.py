@@ -39,7 +39,12 @@ from ibkr_core_mcp._order_dialog import (
     CONFIRMED,
     TIMED_OUT,
 )
-from ibkr_core_mcp.exceptions import ConfirmationDeclinedError, ConfirmationTimeoutError, HumanAuthError
+from ibkr_core_mcp.exceptions import (
+    ConfirmationDeclinedError,
+    ConfirmationFailedError,
+    ConfirmationTimeoutError,
+    HumanAuthError,
+)
 
 _DIALOG_TIMEOUT_S = 60  # the dialog dismisses itself unattended; nothing is sent, the order is as it was
 
@@ -595,7 +600,8 @@ def child_tif_defect(parent: Mapping[str, Any], child: Mapping[str, Any]) -> str
     unranked TIF on either leg cannot be ordered. A longer child is refused before any gate
     rather than rewritten by IBKR after the human approved what the screen said (claudia_ui
     gap #36, operator rule 2026-10-18). `_bracket_tickets` raises `ValueError` on it for the
-    place, attach and preview paths; `confirm_bracket_dialog` repeats it as `HumanAuthError`.
+    place, attach and preview paths; `confirm_bracket_dialog` repeats it as
+    `ConfirmationFailedError` (a `HumanAuthError`).
     """
     child_tif = str(child.get("tif") or "").strip().upper()
     parent_tif = str(parent.get("tif") or "").strip().upper()
@@ -682,7 +688,10 @@ def confirm_bracket_dialog(parent: dict[str, Any], children: list[dict[str, Any]
         account_id: The account the bracket will be sent to.
 
     Raises:
-        HumanAuthError: The user did not confirm, or the pair is not a bracket — no child, a
+        HumanAuthError: The user did not confirm (`ConfirmationDeclinedError`,
+            `ConfirmationTimeoutError`), or the dialog could not be completed
+            (`ConfirmationFailedError`).
+        ConfirmationFailedError: The pair is not a bracket — no child, a
             parent with no side, a parent with no `cOID`, a child on the parent's own side, a
             child carrying no `parentId`, a child linked to some other order, a child carrying
             its own `cOID`, a child naming a different contract from the parent, or a child
@@ -701,10 +710,10 @@ def confirm_bracket_dialog(parent: dict[str, Any], children: list[dict[str, Any]
         https://www.interactivebrokers.com/docs/web-api/v1/endpoints/order-monitoring/order-status-value
     """
     if not children:
-        raise HumanAuthError("Bracket confirmation refused: no child order in the bracket")
+        raise ConfirmationFailedError("Bracket confirmation refused: no child order in the bracket")
     parent_side = str(parent.get("side", "")).strip().upper()
     if not parent_side:
-        raise HumanAuthError("Bracket confirmation refused: the parent carries no side")
+        raise ConfirmationFailedError("Bracket confirmation refused: the parent carries no side")
     # A parent with no cOID makes the link check below unevaluable, and until 2026-09-21
     # that silently DISABLED it (`if parent_coid and ...`): a child whose `parentId` named
     # someone else's resting order rendered as a normal bracket on the last screen before
@@ -713,7 +722,7 @@ def confirm_bracket_dialog(parent: dict[str, Any], children: list[dict[str, Any]
     # other reachable path.
     parent_coid = str(parent.get("cOID") or "").strip()
     if not parent_coid:
-        raise HumanAuthError(
+        raise ConfirmationFailedError(
             "Bracket confirmation refused: the parent carries no cOID, so a child's parentId "
             "cannot be checked against it"
         )
@@ -758,10 +767,12 @@ def confirm_bracket_dialog(parent: dict[str, Any], children: list[dict[str, Any]
     for child in children:
         child_side = str(child.get("side", "")).strip().upper()
         if not child_side or child_side == parent_side:
-            raise HumanAuthError("Bracket confirmation refused: a child must be the opposite side of the parent")
+            raise ConfirmationFailedError(
+                "Bracket confirmation refused: a child must be the opposite side of the parent"
+            )
         link = child.get("parentId")
         if link is None or not str(link).strip():
-            raise HumanAuthError(
+            raise ConfirmationFailedError(
                 "Bracket confirmation refused: a child carries no parentId, so it would reach "
                 "IBKR as a standalone order and be live immediately"
             )
@@ -773,12 +784,12 @@ def confirm_bracket_dialog(parent: dict[str, Any], children: list[dict[str, Any]
         # the one path this dialog exists to cover, the standalone call (parity harness,
         # 2026-09-21). Gate 2 must not be more permissive than the check before Gate 1.
         if link != parent.get("cOID"):
-            raise HumanAuthError("Bracket confirmation refused: a child's parentId does not name this parent")
+            raise ConfirmationFailedError("Bracket confirmation refused: a child's parentId does not name this parent")
         # IBKR: a cOID "should not be set for the child of a bracket order". `_bracket_tickets`
         # refuses one; this did not, so the rule held on one of two reachable paths.
         # Source: https://www.interactivebrokers.com/docs/web-api/api-reference/trading/trading-orders/submit-new-order
         if child.get("cOID"):
-            raise HumanAuthError(
+            raise ConfirmationFailedError(
                 "Bracket confirmation refused: a child carries its own cOID, which IBKR forbids on a bracket child"
             )
         # A child on the wrong instrument, refused here as well as in `client._bracket_tickets`,
@@ -798,7 +809,9 @@ def confirm_bracket_dialog(parent: dict[str, Any], children: list[dict[str, Any]
         # STATED mismatch is refused, never an absence.
         parent_conid, child_conid = parent.get("conid"), child.get("conid")
         if parent_conid is not None and child_conid is not None and str(child_conid) != str(parent_conid):
-            raise HumanAuthError("Bracket confirmation refused: a child is on a different contract from the parent")
+            raise ConfirmationFailedError(
+                "Bracket confirmation refused: a child is on a different contract from the parent"
+            )
         # H1 — a child is never larger than the parent (user hard rule, 2026-09-21). Repeated
         # here for the same reason as the link and contract rules above: this function is public
         # API and callable without `_bracket_tickets`, and it is the LAST screen before an
@@ -840,18 +853,18 @@ def confirm_bracket_dialog(parent: dict[str, Any], children: list[dict[str, Any]
                     raise ValueError("a leg's quantity is not a finite number")
                 oversized = child_size > parent_size
             except (TypeError, ValueError):
-                raise HumanAuthError(
+                raise ConfirmationFailedError(
                     "Bracket confirmation refused: a leg's quantity is missing or not a number, so the "
                     "child cannot be shown to be no larger than the parent"
                 ) from None
             if oversized:
-                raise HumanAuthError("Bracket confirmation refused: a child is larger than the parent")
+                raise ConfirmationFailedError("Bracket confirmation refused: a child is larger than the parent")
         # The child's TIF is equal to or shorter than the parent's — IBKR's rule, quoted on
         # `child_tif_defect`. Repeated here as well as in `client._bracket_tickets` for the reason
         # the rules above are: this dialog is public API, and the last screen before the send.
         tif_defect = child_tif_defect(parent, child)
         if tif_defect:
-            raise HumanAuthError(f"Bracket confirmation refused: {tif_defect}")
+            raise ConfirmationFailedError(f"Bracket confirmation refused: {tif_defect}")
         # LMT reads as the profit taker; anything else is the protective leg. The label is
         # cosmetic — the link and the side are what were just checked.
         kind = "Profit taker" if str(child.get("orderType") or "").strip().upper() in ("LMT", "LIMIT") else "Stop loss"
@@ -1204,6 +1217,13 @@ def _show_confirm_dialog(
     is unknown) via subprocess.
     macOS fallback: osascript plain dialog if AppKit subprocess fails.
     Non-macOS: tkinter fallback.
+    None of these: `ConfirmationFailedError`, as when osascript is not found or a dialog
+    answers something unreadable — never Touch ID's bare `HumanAuthError` (feedback A6,
+    2026-12-07). Any `HumanAuthError` from AppKit, that one included, is raised as it is and
+    never falls back to osascript. Not every dialog that fails to appear is one: an osascript
+    that exits non-zero having shown nothing reads as a decline, and an error starting a
+    process other than "not found", or tkinter with no display, leaves as itself. Nothing is
+    sent in any of them.
 
     `abandon_label` is a required parameter, not a default, because this renderer is shared
     by all four Gate 2 dialogs and it used to hardcode "CANCEL" for the abandon button.
@@ -1229,7 +1249,7 @@ def _show_confirm_dialog(
             )
             return
         except HumanAuthError:
-            raise  # user decision — do not fall back
+            raise  # a gate outcome (declined, timed out, failed) — never a second dialog
         except Exception:  # noqa: S110 - AppKit subprocess failed; fall back to plain osascript
             pass
         _show_osascript_dialog(
@@ -1238,7 +1258,7 @@ def _show_confirm_dialog(
     elif tk is not None:
         _show_tkinter_dialog(title, details, disclaimer, confirm_label, abandon_label, abandon_message=abandon_message)
     else:
-        raise HumanAuthError("No GUI dialog available: not on macOS and tkinter is not installed.")
+        raise ConfirmationFailedError("No GUI dialog available: not on macOS and tkinter is not installed.")
 
 
 def _show_appkit_dialog(
@@ -1267,6 +1287,9 @@ def _show_appkit_dialog(
     (a HumanAuthError) when the dialog dismisses itself with no decision — two outcomes,
     because the second leaves the order exactly as it was and must not be reported as a
     cancellation (register F21). The tokens are `_order_dialog`'s own constants.
+    ConfirmationTimeoutError too when the process itself does not return in time.
+    Raises ConfirmationFailedError (a HumanAuthError, not Touch ID's bare one) when the
+    script answers something that is none of its three tokens: nothing was sent.
     Raises RuntimeError if the subprocess itself fails (caller falls back to osascript).
     """
     payload = _json.dumps(
@@ -1305,7 +1328,7 @@ def _show_appkit_dialog(
     if output == CANCELLED:  # the abandon button, or the panel dismissed some other way
         raise ConfirmationDeclinedError(abandon_message)
     # Not one of the script's three words: nothing was sent, and the reader says what it saw.
-    raise HumanAuthError(f"Unexpected dialog response: {output!r}")
+    raise ConfirmationFailedError(f"Unexpected dialog response: {output!r}")
 
 
 def _show_osascript_dialog(
@@ -1321,6 +1344,13 @@ def _show_osascript_dialog(
 
     Uses AppleScript 'display dialog' with caution icon, two buttons (abandon / confirm),
     and a hard timeout. The default button is the abandon one so accidental Enter does nothing.
+
+    Raises ConfirmationDeclinedError on the abandon button, an empty answer or a non-zero exit;
+    ConfirmationTimeoutError when
+    the dialog gives up or the osascript process does not return in time — the latter with the
+    AppKit renderer's own sentence, one event under one name since feedback A6 (2026-12-07).
+    Raises ConfirmationFailedError when osascript is not found or answers something that is
+    neither button. Nothing is sent in any of them.
 
     Source: https://developer.apple.com/library/archive/documentation/AppleScript/Conceptual/AppleScriptLangGuide/reference/ASLR_cmds.html#//apple_ref/doc/uid/TP40000983-CH216-SW12
     """
@@ -1347,8 +1377,11 @@ def _show_osascript_dialog(
             text=True,
             timeout=_DIALOG_TIMEOUT_S + 5,
         )
-    except (subprocess.TimeoutExpired, FileNotFoundError) as exc:
-        raise HumanAuthError(f"Confirmation dialog failed: {exc}") from exc
+    except subprocess.TimeoutExpired as exc:
+        # The same event as the AppKit process outliving its guard, so the same type and sentence.
+        raise ConfirmationTimeoutError(_timed_out_message(" (the dialog process did not return)")) from exc
+    except FileNotFoundError as exc:
+        raise ConfirmationFailedError(f"Confirmation dialog failed: {exc}") from exc
 
     output = proc.stdout.strip()
     if output == "timeout":  # `gave up of dlg` — the dialog dismissed itself, no decision
@@ -1356,7 +1389,7 @@ def _show_osascript_dialog(
     if proc.returncode != 0 or output in ("", abandon_label):
         raise ConfirmationDeclinedError(abandon_message)
     if output != confirm_label:
-        raise HumanAuthError(f"Unexpected dialog response: {output!r}")
+        raise ConfirmationFailedError(f"Unexpected dialog response: {output!r}")
 
 
 def _as_str(text: str) -> str:

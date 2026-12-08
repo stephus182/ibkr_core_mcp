@@ -240,7 +240,10 @@ unit run, of the pre-push hook, and of CI.
 (`human_auth.require_touch_id`, `LAPolicyDeviceOwnerAuthentication`, 60 s) and then **Gate 2**
 (`order_confirm.*`, a modal with the full order and an explicit button; Enter does not
 confirm; after 60 s the modal dismisses itself and nothing is sent — `ConfirmationTimeoutError`,
-its own outcome since 2026-09-29) *before* the first network call. The gates are inside the client
+its own outcome since 2026-09-29; a bracket dialog refusing a pair that is not a bracket, no
+dialog backend, osascript not found, or a dialog answering something unreadable sends nothing
+either — `ConfirmationFailedError`, its own type since 2026-12-07, so a bare `HumanAuthError` is
+Gate 1's alone) *before* the first network call. The gates are inside the client
 methods, not in a wrapper, so there is no way to call the method and skip them.
 
 `place_bracket_and_confirm` is the fifth, added for the 2.1.0 bracket seam: a parent plus its

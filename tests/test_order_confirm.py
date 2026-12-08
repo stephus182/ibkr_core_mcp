@@ -8,7 +8,12 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from ibkr_core_mcp.exceptions import ConfirmationDeclinedError, ConfirmationTimeoutError, HumanAuthError
+from ibkr_core_mcp.exceptions import (
+    ConfirmationDeclinedError,
+    ConfirmationFailedError,
+    ConfirmationTimeoutError,
+    HumanAuthError,
+)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -99,6 +104,24 @@ def test_dispatch_darwin_appkit_cancel_does_not_fall_back():
         ),
         patch.object(oc, "_show_osascript_dialog") as mock_osa,
         pytest.raises(ConfirmationDeclinedError, match="Not sent"),
+    ):
+        oc._show_confirm_dialog(**_dialog_args())
+    mock_osa.assert_not_called()
+
+
+def test_dispatch_darwin_appkit_failure_of_its_own_does_not_fall_back():
+    """A `ConfirmationFailedError` from AppKit — an answer it could not read — is raised as it is:
+    falling back would show a second, osascript dialog for the same order (feedback A6, its
+    independent review, point 2)."""
+    import ibkr_core_mcp.order_confirm as oc
+
+    with (
+        patch.object(sys, "platform", "darwin"),
+        patch.object(
+            oc, "_show_appkit_dialog", side_effect=ConfirmationFailedError("Unexpected dialog response: 'MAYBE'")
+        ),
+        patch.object(oc, "_show_osascript_dialog") as mock_osa,
+        pytest.raises(ConfirmationFailedError, match="Unexpected dialog response"),
     ):
         oc._show_confirm_dialog(**_dialog_args())
     mock_osa.assert_not_called()
@@ -2381,7 +2404,7 @@ def test_dialog_outcome_token_is_one_per_way_the_modal_can_end():
 
 
 def test_an_answer_the_dialog_never_prints_is_never_a_confirmation():
-    """Plain `HumanAuthError`, nothing sent — and neither a decline nor a timeout."""
+    """`ConfirmationFailedError`, nothing sent — and neither a decline nor a timeout."""
     import ibkr_core_mcp.order_confirm as oc
 
     with (
@@ -2389,7 +2412,21 @@ def test_an_answer_the_dialog_never_prints_is_never_a_confirmation():
         pytest.raises(HumanAuthError, match="Unexpected dialog response") as caught,
     ):
         oc._show_appkit_dialog("T", {}, "w", "SEND TO IBKR", "BUY", "DO NOT SEND")
-    assert type(caught.value) is HumanAuthError
+    assert type(caught.value) is ConfirmationFailedError
+
+
+def test_an_osascript_answer_that_is_neither_button_is_never_a_confirmation():
+    """The osascript twin of the test above: `ConfirmationFailedError`, nothing sent — and neither
+    a decline nor a timeout (feedback A6, its independent review, point 3: no test held it)."""
+    import ibkr_core_mcp.order_confirm as oc
+
+    proc = MagicMock(returncode=0, stdout="MAYBE\n", stderr="")
+    with (
+        patch.object(subprocess, "run", return_value=proc),
+        pytest.raises(HumanAuthError, match="Unexpected dialog response") as caught,
+    ):
+        oc._show_osascript_dialog("T", {}, "w", "SEND TO IBKR", "DO NOT SEND")
+    assert type(caught.value) is ConfirmationFailedError
 
 
 _GATE2_DIALOGS = {
@@ -2499,6 +2536,113 @@ def test_the_names_a_host_matches_and_calls_are_public():
     assert issubclass(ibkr_core_mcp.ConfirmationDeclinedError, ibkr_core_mcp.HumanAuthError)
     assert issubclass(ibkr_core_mcp.ConfirmationTimeoutError, ibkr_core_mcp.HumanAuthError)
     assert ibkr_core_mcp.set_dialog_icon is order_confirm.set_dialog_icon
+
+
+# ---------------------------------------------------------------------------
+# Gate 2's own failures have a type of their own (claudia_ui's feedback of 2026-11-25, A6)
+# ---------------------------------------------------------------------------
+#
+# A bare `HumanAuthError` is what Touch ID (Gate 1) raises. Until 2026-12-07 Gate 2 raised one in
+# fifteen places of its own — the bracket refusals, a dialog that could not be shown, could not be
+# started or answered something unreadable — so a host could not tell them from Touch ID and the
+# audit record filed each as `denied`, Gate 1's word.
+
+
+def test_gate_2_never_raises_a_bare_humanautherror():
+    """Read from the syntax tree, never the text: a comment or a docstring that names the type
+    cannot trip it, and a raise added later that names the class is held as the fifteen of
+    2026-12-07 are. An alias or a raised variable is the next test's."""
+    import ast
+
+    import ibkr_core_mcp.order_confirm as oc
+
+    def named(exc: ast.expr) -> str | None:
+        target = exc.func if isinstance(exc, ast.Call) else exc
+        if isinstance(target, ast.Name):
+            return target.id
+        return target.attr if isinstance(target, ast.Attribute) else None
+
+    tree = ast.parse(Path(oc.__file__).read_text(encoding="utf-8"))
+    raises = [node for node in ast.walk(tree) if isinstance(node, ast.Raise) and node.exc is not None]
+    bare = [node.lineno for node in raises if node.exc is not None and named(node.exc) == "HumanAuthError"]
+    assert raises, "no raise read: the guard is not reading order_confirm.py"
+    assert bare == [], f"order_confirm.py raises Touch ID's bare HumanAuthError at lines {bare}"
+
+
+def test_each_gate_2_type_is_raised_only_with_its_own_kind_of_sentence():
+    """A site retyped to a DECLINE or a TIMEOUT passed the guard above, and would misreport the
+    other way round (feedback A6, its independent review, point 1). Read from the syntax tree: a
+    decline carries the dialog's `abandon_message`, a timeout `_timed_out_message(…)`, and every
+    other Gate 2 raise is `ConfirmationFailedError`. Every raise also names its class directly,
+    from the module's own short list, so an alias or a raised variable cannot carry Touch ID's
+    type past the guard above (point 6). A new kind of raise here is a decision: add it below."""
+    import ast
+
+    import ibkr_core_mcp.order_confirm as oc
+
+    gate_2 = {"ConfirmationDeclinedError", "ConfirmationTimeoutError", "ConfirmationFailedError"}
+    # Not a gate's outcome: an internal refusal caught on the spot, and AppKit's own failure,
+    # which `_show_confirm_dialog` turns into the osascript fallback.
+    others = {"InvalidOperation", "ValueError", "RuntimeError"}
+    tree = ast.parse(Path(oc.__file__).read_text(encoding="utf-8"))
+    raises = [node for node in ast.walk(tree) if isinstance(node, ast.Raise) and node.exc is not None]
+    wrong = []
+    for node in raises:
+        exc = node.exc
+        if not (isinstance(exc, ast.Call) and isinstance(exc.func, ast.Name) and exc.func.id in gate_2 | others):
+            wrong.append(f"line {node.lineno}: raise {ast.unparse(exc) if exc else ''}"[:120])
+            continue
+        if exc.func.id in others:
+            continue
+        first = exc.args[0] if exc.args else None
+        if isinstance(first, ast.Name) and first.id == "abandon_message":
+            expected = "ConfirmationDeclinedError"
+        elif isinstance(first, ast.Call) and isinstance(first.func, ast.Name) and first.func.id == "_timed_out_message":
+            expected = "ConfirmationTimeoutError"
+        else:
+            expected = "ConfirmationFailedError"
+        if exc.func.id != expected:
+            wrong.append(f"line {node.lineno}: {exc.func.id}, where its sentence says {expected}")
+    assert len(raises) > 20, "too few raises read: the test is not reading order_confirm.py"
+    assert wrong == []
+
+
+def test_an_osascript_process_that_does_not_return_is_a_timeout_as_under_appkit():
+    """One event, one name: the dialog process outliving its guard is `ConfirmationTimeoutError`
+    under both macOS renderers, with the same sentence. Under osascript it was a plain
+    `HumanAuthError` ("Confirmation dialog failed"), filed as Touch ID's `denied`."""
+    import ibkr_core_mcp.order_confirm as oc
+
+    with (
+        patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired(cmd="osascript", timeout=65)),
+        pytest.raises(ConfirmationTimeoutError) as caught,
+    ):
+        oc._show_osascript_dialog("T", {}, "w", "SEND TO IBKR", "DO NOT SEND")
+    with (
+        patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired(cmd="dialog", timeout=70)),
+        pytest.raises(ConfirmationTimeoutError) as under_appkit,
+    ):
+        oc._show_appkit_dialog("T", {}, "w", "SEND TO IBKR", "BUY", "DO NOT SEND")
+    message = str(caught.value)
+    assert type(caught.value) is ConfirmationTimeoutError
+    assert "the dialog process did not return" in message and "nothing was sent to IBKR" in message
+    assert message == str(under_appkit.value)
+
+
+def test_gate_2_failing_is_its_own_public_type():
+    """A `HumanAuthError`, so every existing handler still catches it; neither of the other two
+    Gate 2 types, nor a parent of them, so a consumer's rows for a declined or timed-out dialog
+    and its row for this one cannot claim each other's; and not Touch ID's bare type."""
+    import ibkr_core_mcp
+
+    assert "ConfirmationFailedError" in ibkr_core_mcp.__all__
+    from ibkr_core_mcp.exceptions import ConfirmationFailedError
+
+    assert ibkr_core_mcp.ConfirmationFailedError is ConfirmationFailedError
+    assert issubclass(ConfirmationFailedError, HumanAuthError) and ConfirmationFailedError is not HumanAuthError
+    assert not issubclass(ConfirmationFailedError, (ConfirmationDeclinedError, ConfirmationTimeoutError))
+    assert not issubclass(ConfirmationDeclinedError, ConfirmationFailedError)
+    assert not issubclass(ConfirmationTimeoutError, ConfirmationFailedError)
 
 
 # ---------------------------------------------------------------------------
