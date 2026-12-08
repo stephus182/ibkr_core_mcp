@@ -388,10 +388,13 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   (register F34).** A subclass of `HumanAuthError`, exported, raised by the reply chain of
   `place_order_and_confirm`, `modify_order_and_confirm` and the bracket. See *Changed*.
 - **`set_dialog_icon(path)` — a host's own mark on the Gate 2 dialogs.** Exported from the
-  package; `None` clears it. The package ships no icon and no broker's logo: without one the
-  dialog shows the system's default. The dialog reads the file when it opens; one that cannot
-  be read leaves the default and never fails a confirmation. AppKit only; the icon keeps the
-  system's size and position.
+  package; `None` clears it. The package ships no broker's logo: without a host's icon the
+  dialog shows the package's own generic glyph (the entry on the default icon, above). The
+  dialog reads the file when it opens; one that cannot be read leaves the default and never
+  fails a confirmation. AppKit only; the icon is 56 pt, centred over the title. *(Corrected
+  2026-12-07, the consumer's feedback of 2026-11-25, B5. This entry said that the package ships
+  no icon, that without one the dialog shows the system's default, and that the icon keeps the
+  system's size and position. All three stopped being true on 2026-11-07, `9937c0b`.)*
 - **`ClaudeToolkit.store` and `ClaudeToolkit.config` — public, read-only, beside `client`
   (register F29; claudia_ui gap #87).** A host read the private `_store` and `_config` because
   there was nothing else to read; a private name carries no compatibility promise, and a host
@@ -560,6 +563,15 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   exits rc 0 and the running instance opens the window, out of the handle's reach).
 
 ### Changed
+- **`docs/consumers.md` and this file: the Gate 2 dialog's default icon is the package's own
+  glyph (2026-12-07; the consumer's feedback of 2026-11-25, B5; documents only, nothing installed
+  changes).** Two sentences written before 2026-11-07 still said the default icon is "the Python
+  launcher's rocket" or "the system's default", that "The package ships no icon", and that the
+  icon "keeps the system's size and position". Since `9937c0b` (2026-11-07) the package ships
+  `assets/exchange-icon.png`, draws it as the default, falls back to it when a host's file
+  cannot be read, and draws either icon at 56 pt, centred over the title. `docs/consumers.md`
+  (the Gate 2 dialogs entry) and the `set_dialog_icon` entry under *Added* now say so; the
+  latter keeps a dated note of what it said.
 - **`docs/consumers.md`: `ibkr_core_mcp.redaction` gained one public name, not two (2026-12-07;
   the consumer's feedback of 2026-11-25, B3; documents only, nothing installed changes).** The
   audit record's entry said "The two new public names" and listed one, `redact_text(text,

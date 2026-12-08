@@ -665,9 +665,10 @@ Reviewed with the operator on the rendered dialogs, one at a time (register F6, 
   the order stays as it was." for a modify — there CANCEL leaves a live order working.
 - The banner text is centred; the banner for an unstated side is yellow, not amber.
 - **Your own mark on the dialog:** `ibkr_core_mcp.set_dialog_icon(path)` at startup replaces the
-  default icon (the Python launcher's rocket on macOS) with an image of yours; `None` clears it.
-  The package ships no icon and no broker's logo. An unreadable file leaves the default; the
-  icon keeps the system's size and position. AppKit dialogs only.
+  default icon with an image of yours, drawn as it is; `None` clears it. The default is the
+  package's own generic exchange glyph (`assets/exchange-icon.png`, since 2026-11-07), tinted
+  to the label colour; the package ships no broker's logo. An unreadable file leaves the
+  default. Either icon is 56 pt, centred over the title. AppKit dialogs only.
 
 ### Unreleased — `get_market_calendar_context` says who holds a session today, per exchange
 
