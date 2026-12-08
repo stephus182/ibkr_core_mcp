@@ -718,5 +718,45 @@
     "status": "ok",
     "bytes": 3952,
     "note": "The full read, docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md. The registry of deprecated features. The page's .md form. Not committed; sha256 6794ad847ab03628d8a800d53c5e325dc7dab3307750806d987cc2301f4ad1fa."
+  },
+  {
+    "url": "https://genai.owasp.org/resource/a-practical-guide-for-secure-mcp-server-development/",
+    "retrieved_at": "2026-12-08T14:02:25Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 14537,
+    "note": "The guide checked again, docs/audits/owasp-mcp-guide-applicability-2026-09-14.md § Addendum 2026-12-08. The OWASP MCP guide's landing page, scraped with -f markdown,links: still dated February 16, 2026, the same download link and stamp. Not committed; sha256 c4d1786efcad27cc9a42287a816d92eba564fb9d486bd9109479a7591def84d9."
+  },
+  {
+    "url": "https://genai.owasp.org/resource/a-practical-guide-for-secure-mcp-server-development-made-up-control/",
+    "retrieved_at": "2026-12-08T14:02:25Z",
+    "method": "firecrawl",
+    "status": "failed",
+    "bytes": 11112,
+    "note": "The guide checked again, docs/audits/owasp-mcp-guide-applicability-2026-09-14.md § Addendum 2026-12-08. A made-up address scraped in the same batch as the control: HTTP 404, titled 'Page not found - OWASP Gen AI Security Project' — the proof that a missing page reads differently from a real one. Not committed; sha256 ac0fbf153dae9b39bbc6d0795984acd55b51af2144078a6f6ce7f13df019e391."
+  },
+  {
+    "url": "https://genai.owasp.org/download/52676/?tmstv=1771286427",
+    "retrieved_at": "2026-12-08T14:03:03Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 20246,
+    "note": "The guide checked again, docs/audits/owasp-mcp-guide-applicability-2026-09-14.md § Addendum 2026-12-08. The guide, parsed from the PDF: 'Version 1.0', 'February, 2026'. Compared by its words with owasp-secure-mcp-server-development-v1.md (archived 2026-09-14): 2,727 words against 2,747, 34 runs differ, none changing a recommendation's words; the bytes differ because the parser renders markup differently. Not committed; sha256 949b541df57cc94c92ce00341e696ab4066b79f5d1cfdfdd1b8445dd1f09e143."
+  },
+  {
+    "url": "https://genai.owasp.org/download/52676/?tmstv=1771286427",
+    "retrieved_at": "2026-12-08T14:04:28Z",
+    "method": "curl",
+    "status": "ok",
+    "bytes": 637801,
+    "note": "The guide checked again, docs/audits/owasp-mcp-guide-applicability-2026-09-14.md § Addendum 2026-12-08. The same link, the PDF itself: PDF 1.7, 17 pages. On 2026-09-14 a curl of this link returned an HTML page (the entry of 2026-09-14 for this link, above). Page 14 was read for where the Minimum Bar's line 'Server runs containerized, non-root, network-restricted' stands: under line 5. Not committed; sha256 e0681dc7f64074f9dfceedda90533cf6db1cc3566508d28f77c69cc3cc2307b0."
+  },
+  {
+    "url": "https://genai.owasp.org/?s=MCP",
+    "retrieved_at": "2026-12-08T14:03:36Z",
+    "method": "firecrawl",
+    "status": "ok",
+    "bytes": 20444,
+    "note": "The guide checked again, docs/audits/owasp-mcp-guide-applicability-2026-09-14.md § Addendum 2026-12-08. OWASP's own search for 'MCP', the first page of results: one guide for building MCP servers, the one above; the other guide listed is for using third-party servers (v1.0, 2025). Not committed; sha256 5637e051cbe72de4e6e2827cf24fb5e002b1d49d9eef9d6af248f0ba0f4c4612."
   }
 ]

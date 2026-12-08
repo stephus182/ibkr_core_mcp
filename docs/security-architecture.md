@@ -51,8 +51,11 @@ silently?* Where the answer was yes, the boundary now has a test that reads the 
 
 **The deployment this is drawn for.** One operator, one personal workstation, local processes
 only. The MCP server runs as the operator's own user because two of its controls cannot run
-anywhere else — Gate 1 is Touch ID on that machine, Gate 2 is a dialog on that screen — and a
-third, the IBKR session, is read from that user's browser cookie store. stdio is the natural
+anywhere else — Gate 1 is Touch ID on that machine, Gate 2 is a dialog on that screen. Until
+2026-12-08 this sentence named "a third, the IBKR session, is read from that user's browser cookie
+store". That was wrong: the gateway process holds the session, and a caller needs no cookie
+(§ 9; `SECURITY.md` § Residual risk — Docker bridge-network sibling containers, "Corrected
+2026-12-08"). stdio is the natural
 trust path: the client is the process that spawned the server. `--transport sse` is optional,
 binds loopback, and since 2026-09-14 authenticates its client (§ 6.6). There is no remote
 endpoint, no second tenant, no delegated identity, no shared service account, and no tool

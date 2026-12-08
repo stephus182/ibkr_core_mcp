@@ -567,3 +567,57 @@ An addition, dated; the rows above are left as written on 2026-09-14. Five commi
 | §3 Resource usage limits, timeouts, isolated compute budgets | PARTIAL | As above, plus a rate limit on tool invocations: 60 tool calls a minute per toolkit, the MCP server's two local tools in the same budget, refused at once (`rate_limited`), never waiting. Per toolkit, not the guide's per session: a stdio server serves one client, so there the two coincide; sessions that share a toolkit share its budget. A page's text still has no cap (§3's output-size row) | `test_tool_call_limit.py`; `SECURITY.md` § Rate Limiting and Retry Safety | covered for what applies | **implemented** (`d40f29c`); the figure lives in `rate_limiter.TOOL_CALL_LIMIT` and in `SECURITY.md`, which a test holds equal |
 | §3 JSON Schema for every tool's inputs; reject non-matching requests | YES | Both paths validate. MCP: unchanged (inv. 11). Anthropic-API path: `ClaudeToolkit.execute` validates every call against the tool's schema before its handler runs, with a validator built as the SDK builds one, and refuses with the SDK's own text (`invalid_input`); the row's "handlers coerce" no longer describes what a malformed call meets. Every schema is closed, and every string field carries an `enum`, a format or a length cap with its reason | `test_tool_input_validation.py` (both paths); `test_tool_schema_strictness.py` | covered, on both paths | **implemented** (`d6ae379`, `ddd88b0`) |
 | §4 Human-in-the-loop for high-risk actions (e.g. MCP elicitation) | YES | Order writes: unchanged, the two gates inside `IBKRClient` (inv. 1), for a caller that goes through this package (the addendum of 2026-11-30). Deleting data: `delete_cache` runs only when the host's approver, shown the tool and a copy of its full arguments, returns exactly `True` for that call; nothing is kept; with no approver it is refused, and the MCP server has none (inv. 14). The alert writes and the web tools run without review, by the operator's decision of 2026-12-01 | `test_order_write_boundary.py`; `test_tool_review.py` | **the answer above was wider than what held**: it answered YES for orders, while the guide's first example is "deleting data", which had no checkpoint until 2.2.0. Covered now for deleting data. The approval there is the host's code, not out-of-band like the order gates, and over MCP the call is refused rather than elicited | **implemented** (`c45cb18`) |
+
+## Addendum 2026-12-08 — the guide checked again; two labels; the rows that name the cookie
+
+An addition, dated; the rows above are left as written on 2026-09-14.
+
+**The guide, checked again on 2026-12-08.** It is still version 1.0, with the same text.
+
+| What | Address | Retrieved (UTC) | Method | Result |
+|---|---|---|---|---|
+| The guide's page | https://genai.owasp.org/resource/a-practical-guide-for-secure-mcp-server-development/ | 2026-12-08T14:02Z | Firecrawl, `-f markdown,links` | Dated February 16, 2026, as on 2026-09-14; the same *Download* link and the same stamp |
+| A made-up address, as the control | https://genai.owasp.org/resource/a-practical-guide-for-secure-mcp-server-development-made-up-control/ | 2026-12-08T14:02Z | Firecrawl | 404, "Page not found": the check can fail |
+| The guide, parsed from the PDF | https://genai.owasp.org/download/52676/?tmstv=1771286427 | 2026-12-08T14:03Z | Firecrawl | "Version 1.0", "February, 2026"; 2,727 words, against 2,747 in the copy archived here |
+| The PDF itself | the same link | 2026-12-08T14:04Z | `curl` | A PDF of 17 pages, 637,801 bytes, SHA-256 `e0681dc7f64074f9dfceedda90533cf6db1cc3566508d28f77c69cc3cc2307b0`. On 2026-09-14 the same request had returned an HTML page |
+| OWASP's own search for "MCP" | https://genai.owasp.org/?s=MCP | 2026-12-08T14:03Z | Firecrawl | The first page of results was read: one guide for building MCP servers, this one |
+
+The two parsed copies were compared by their words, with the markup taken out, because the
+parser writes headings, bold and underline differently on the two dates. 34 runs of words
+differ, and none changes the words of a recommendation: four titles where a space stood before
+the colon; one repeated line of the link to RFC 8693; the line of the Minimum Bar named below;
+and, after the last section, the order in which the contributors' table is read and the
+sponsors' and supporters' names. A web search for a newer edition returned this page and
+commentary on version 1.0. Byte counts, times and fingerprints of the five retrievals:
+`audit-evidence/scrapes/manifest.json` (the web search is a query, not a page, and has no
+entry). Every check so far, and the steps to make the next one:
+`docs/external-docs-reference.md`, "Checking the principal baseline again".
+
+**Two labels above do not match the guide.** Found by that comparison, and by reading the 49
+items against the guide once more. Every other item is in the guide as it is labelled above.
+
+- *Minimum Bar, lines 4 and 5.* The guide's line "Server runs containerized, non-root,
+  network-restricted" is the first of line 5, "Hardened Deployment & Continuous Oversight" (the
+  PDF's page 14). The table above has "containerized non-root" at the end of line 4, and leaves
+  "network-restricted" out. The copy archived on 2026-09-14 has that line before the heading of
+  line 5, which is the parser's doing. The answer stands (containerized: NO-A), and
+  "network-restricted" is §6's row on network segmentation, as qualified on 2026-11-29.
+- *§1, "Run the server in an isolated subprocess or container with minimal privileges".* The
+  guide's sentence is longer: "Run processes in isolated/sandboxed subprocesses or containers,
+  with minimal or no access to external networks and minimal privileges." The row does not
+  answer the words on external networks, and this addendum does not either.
+
+**The rows that name the cookie.** `SECURITY.md` and `docs/security-architecture.md` said until
+2026-12-08 that the IBKR session "is read from that user's browser cookie store". It is not: the
+gateway process holds the session, and serves a caller that sends no cookie (`SECURITY.md`
+§ Residual risk — Docker bridge-network sibling containers, "Corrected 2026-12-08"). This document
+repeats that sentence and leans on it in three rows. Read again; no verdict changes.
+
+| Where above | What it says | Read on 2026-12-08 |
+|---|---|---|
+| The deployment model, second paragraph | The server runs as the operator because of two controls, "and the IBKR session is read from that user's browser cookie store" | The third item is withdrawn in the two living documents. The two gates remain, and every answer above that turns on "runs as the operator" stands on them |
+| §1, isolated subprocess or container: NO-A | "The server must run as the operator (Touch ID, the dialog, the cookie store)" | NO-A stands on Touch ID and the dialog. The package does read the browser's cookie store when it can; the session does not need it |
+| §5, token delegation and passthrough: NO-A | The server "holds its own credentials (IBKR cookie read from the browser store, …)" | NO-A stands: the server receives no client token and passes none on. The cookie is read, and sent to the gateway, when the read succeeds; the session does not rest on it |
+| §5, short-lived, scoped tokens: NO-D | "The IBKR session is IBKR's, re-read per client instantiation, 401 never retried" | NO-D is left as written. "IBKR's" and "401 never retried" hold. "Re-read per client instantiation" describes the cookie read, which revalidates nothing: the gateway asks a caller for no credential while a session lives, the residual risk recorded on 2026-11-29 |
+
+The two other places that name the cookie store (§ Phase 3 A) say who can read it, and stand.

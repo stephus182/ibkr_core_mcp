@@ -214,6 +214,34 @@ exactly and dating the introduction precisely.
 | **OpenSSF — *Open Source Project Security Baseline*** (v2026.08.28; found 2026-11-30, read for three controls on security assessment and on publishing vulnerabilities, which apply from its level 2; the package has not been read against it) | https://baseline.openssf.org/versions/2026-08-28 |
 | **IBKR Web API — authentication methods** (of its three methods the pages list the gateway alone for individual accounts; OAuth 1.0a and 2.0 are listed for other account types; the page of additional security features describes the Pre-Trade Compliance restriction that blocks a user from placing orders, with two statements of who has it; read 2026-11-30) | https://www.interactivebrokers.com/docs/web-api/authentication/introduction |
 
+**Checking the principal baseline again.** OWASP can change the guide without changing its
+address, so each check is recorded as a row below and the next one has something exact to
+compare with. The steps, as made on 2026-12-08:
+
+1. Scrape the guide's page (the first URL in the table above) with Firecrawl and the
+   subscription's key: `firecrawl scrape <URL> -f markdown,links`. In the same batch scrape a
+   made-up address on the same site. It must come back 404, "Page not found"; if it does not,
+   the check proves nothing.
+2. Compare three things with the last row below: the date under the title, the *Download* link,
+   and the `tmstv` stamp on that link.
+3. Scrape the PDF behind the *Download* link, `firecrawl scrape <link>`, and read the version
+   and the date printed on its first page.
+4. Look for a newer guide under another address: OWASP's own search,
+   `https://genai.owasp.org/?s=MCP`.
+5. If all of it is as in the last row: add a row, add each retrieval to
+   `docs/audits/audit-evidence/scrapes/manifest.json` (time, method, bytes, SHA-256), and stop.
+6. If anything differs: archive the new copy beside the old one, compare the two texts by
+   their words (the PDF parser's markup changes from one date to the next, so the bytes always
+   differ), read every row of `docs/audits/owasp-mcp-guide-applicability-2026-09-14.md` against
+   what changed, and record the result there as a dated addendum. The rows of that document
+   are never rewritten.
+
+| Checked | Page date | *Download* link and stamp | Printed in the PDF | Result | Record |
+|---|---|---|---|---|---|
+| 2026-09-14 | February 16, 2026 | `/download/52676/?tmstv=1771286427` | Version 1.0, February, 2026 | Retrieved in full and archived | the applicability document, its table of sources |
+| 2026-11-30 | February 16, 2026 | the same | not fetched | The page is unchanged | that document's addendum of 2026-11-30 |
+| 2026-12-08 | February 16, 2026 | the same | Version 1.0, February, 2026 | Unchanged: the same words as the archived copy, apart from how the parser renders them; OWASP's search lists no newer guide for building MCP servers. The PDF itself, downloaded directly, is 637,801 bytes, 17 pages, SHA-256 `e0681dc7f64074f9dfceedda90533cf6db1cc3566508d28f77c69cc3cc2307b0` | that document's addendum of 2026-12-08 |
+
 ---
 
 ## Missing URLs / known gaps (live-verification pass, 2026-07-14)

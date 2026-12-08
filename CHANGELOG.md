@@ -1565,6 +1565,28 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   delete.
 
 ### Security
+- **`SECURITY.md`, `docs/security-architecture.md`: the sentences that said the IBKR session rests
+  on the browser's cookie are corrected, and the OWASP guide was checked again (2026-12-08; the
+  consumer's feedback of 2026-11-25, B4; documents only, nothing installed changes).** Five
+  sentences and one table row said, in different words, that the session "is read from that
+  user's browser cookie store" and that a failed cookie read leaves the session unauthenticated.
+  The gateway process holds the session and serves a caller that sends no cookie (measured
+  2026-10-13, 2026-11-09 and 2026-11-29), and `SECURITY.md` itself listed four of them as
+  "Still stale elsewhere in this file". Each now says what the code and the measurements say. The
+  row "Unauthenticated session on cookie failure" leaves the defense-in-depth table, because the
+  threat it named does not arise. One note, "Corrected 2026-12-08" under § Residual risk — Docker
+  bridge-network sibling containers, gives for each what it said and why that was wrong. A sixth
+  sentence had a plain error of fact: the cookie warning carries the exception's type, not its
+  text. Not changed: the warning's own text in `auth.py` ("Session will be unauthenticated"),
+  parked with register F46.
+  - **The OWASP guide** (https://genai.owasp.org/resource/a-practical-guide-for-secure-mcp-server-development/)
+    was checked again on 2026-12-08, with Firecrawl and a made-up address as the control: still
+    version 1.0, the same text. `docs/audits/owasp-mcp-guide-applicability-2026-09-14.md` has a
+    dated addendum: the check; two labels that do not match the guide (a line of the Minimum Bar
+    filed under line 4 belongs to line 5, and one row's label leaves out the guide's words on
+    external networks, which stay unanswered); and the three rows that named the cookie, with no
+    verdict changed. `docs/external-docs-reference.md` now holds every check so far and the steps
+    to make the next one; `SECURITY.md` § External Baselines says when the guide was last checked.
 - **`ClaudeToolkit.execute` validates every call against the tool's input schema (2.2.0; gap 4
   of `docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`).** Until now only the
   MCP transport did (invariant 11): a host such as ClaudIA could hand a handler arguments the MCP

@@ -28,8 +28,10 @@ protects sits on that machine:
   a host app such as `claudia_ui`) and the IBKR Client Portal Gateway (Docker, published on
   loopback) all run on the operator's machine. The server runs as the operator's own user
   because its two strongest controls cannot run anywhere else: Gate 1 is Touch ID on that
-  machine, Gate 2 is a dialog on that screen, and the IBKR session is read from that user's
-  browser cookie store.
+  machine, and Gate 2 is a dialog on that screen. Until 2026-12-08 this sentence gave a third
+  reason, the IBKR session "read from that user's browser cookie store". That was wrong: the
+  gateway process holds the session, and a caller needs no cookie (§ Residual risk — Docker
+  bridge-network sibling containers, "Corrected 2026-12-08").
 - **stdio is the trust path.** The default transport hands the server its pipes from the
   process that spawned it; there is no network surface and no third party to authenticate.
 - **SSE is optional and lower-trust.** `--transport sse` binds `127.0.0.1`, validates `Host`
@@ -77,7 +79,10 @@ The principal external baseline is the OWASP GenAI Security Project's
 [*A Practical Guide for Secure MCP Server Development*, v1.0, February 2026](https://genai.owasp.org/resource/a-practical-guide-for-secure-mcp-server-development/)
 — the PDF behind that page's *Download* link, cited by section below. It was retrieved in
 full on 2026-09-14 and mapped item by item in
-`docs/audits/owasp-mcp-guide-applicability-2026-09-14.md`. The summary: An enterprise MCP security checklist
+`docs/audits/owasp-mcp-guide-applicability-2026-09-14.md`. It was checked against OWASP's site
+again on 2026-12-08: still version 1.0, the same text (every check so far, and the steps to
+make the next one: `docs/external-docs-reference.md`, "Checking the principal baseline again").
+The summary: An enterprise MCP security checklist
 (29 scored items) was read beside it on 2026-11-09:
 `docs/audits/mcp-security-checklist-2026-11-09.md`.
 
@@ -1183,10 +1188,10 @@ The IBKR Client Portal Gateway is bound to `localhost` by design — no cloud de
 
 The MCP page's hijacking section (now *State Handle Hijacking*, about server-minted handles presented as tool arguments) does not apply: this server mints no handles and serves one principal. The session that matters locally is IBKR's:
 
-- `BrowserCookieAuth` re-reads the session cookie from Chrome's store on each client instantiation — there is no persistent server-side session store that can be enumerated or guessed.
+- `BrowserCookieAuth` reads the `localhost` cookies of the configured browser (`IBKR_AUTH_BROWSER`, Chrome by default) when it can, each time the package builds one of its three sessions to the gateway (`IBKRClient`, unless another auth is given; the MCP server's stream; the toolkit's P&L stream), and sends them to the gateway. The session does not rest on them: the gateway serves a request that carries no cookie at all on its authenticated session (measured: "What the cookies are worth" below, and § Residual risk — Docker bridge-network sibling containers).
 - `TokenAuth` (headless mode) holds the cookie as a Python `str` in process memory. It is not written to disk.
 - The cookie is not logged or included in any `repr()` output, and it is only ever sent to a loopback host: `IBKRClient.__init__` and `IBKRWebSocket.connect` both refuse a non-loopback gateway URL before attaching it.
-- The gateway validates the session server-side on every request; a stale or invalid cookie returns HTTP 401, which is surfaced as `IBKRAuthError` immediately (see rate limiter below — 401 is **never** retried).
+- A 401 is the gateway answering that it holds no session (`docs/gateway-auth-reference.md`, "HTTP 401 is not a failure"). It is surfaced as `IBKRAuthError` immediately (see rate limiter below — 401 is **never** retried). What a stale or invalid cookie does is not measured.
 
 ### The gateway session's owner (register F45, step 2, 2026-11-09)
 
@@ -1231,10 +1236,12 @@ This prevents traversal attacks via arbitrary attribute names on the module.
 
 ### Session Extraction Failure Handling
 
-Import and extraction failures are handled distinctly to prevent silent unauthenticated sessions:
+Import and extraction failures are handled distinctly:
 
 - `ImportError` on `browser_cookie3` → silent (expected in CI/headless environments where no browser is present)
-- Any other exception → `warnings.warn` with the exception text (signals a broken Chrome profile or extraction failure to the operator)
+- Any other exception → `warnings.warn` with the exception's type (signals a broken Chrome profile or extraction failure to the operator)
+
+The warning's text ends "Session will be unauthenticated". That overstates it: a client that sends no cookie is still served on the gateway's live session (register F46, measured 2026-10-13: "What the cookies are worth", below). The warning's text itself is not changed here.
 
 ### The login window's profile — what it keeps at rest, and what its Chrome sends (2026-11-11)
 
@@ -1490,6 +1497,29 @@ cookie failure" in § Security Architecture — Defense in Depth describe the se
 the cookie; so does the sentence of § Security Scope and Deployment Model that says the session
 "is read from that user's browser cookie store" (added to this list 2026-11-30). The measurements
 above say otherwise, and those sentences are not yet corrected.
+
+**Corrected 2026-12-08: what those sentences said, and why each was wrong.** The list above is left
+as written. One belief was behind all of them: that the IBKR session travels in the browser's
+cookie, so that reading the cookie is what authenticates a client. The measurements above say
+otherwise: the gateway process holds the session, and serves a caller that sends no cookie.
+Feedback from the ClaudIA side asked for the correction on 2026-11-25. The table also carries two
+sentences the feedback named that the list above did not (`docs/security-architecture.md` § 1,
+and the opening of § Session Extraction Failure Handling), and one error of fact beside them that
+is not this belief (the exception's type).
+
+| Where | It said | Why that was wrong | Now |
+|---|---|---|---|
+| § Security Scope and Deployment Model, first point | The server runs as the operator because of its "two strongest controls", and then three things were named, the third being that "the IBKR session is read from that user's browser cookie store" | The session is not read from the cookie store: the gateway answered 12 reads over two sessions with no cookie at all (2026-10-13, `docs/gateway-auth-reference.md`). Nor is the session a control of this package | The two gates, and a dated pointer to this note |
+| `docs/security-architecture.md` § 1, "The deployment this is drawn for" | The same, with the session called "a third" control | The same | The same |
+| § Gateway Session, first point | "`BrowserCookieAuth` re-reads the session cookie from Chrome's store on each client instantiation — there is no persistent server-side session store that can be enumerated or guessed" | It presented the cookie as what carries the session. The browser is the one `IBKR_AUTH_BROWSER` names, Chrome by default. And its last clause claimed a protection that is not there: nothing has to be enumerated or guessed when the gateway asks a caller for nothing, and the login window's profile is a store at rest (§ The login window's profile) | What the reader does, and that the session does not rest on it |
+| § Gateway Session, fourth point | "The gateway validates the session server-side on every request; a stale or invalid cookie returns HTTP 401" | What a stale or invalid cookie does was never measured. What was seen is the other way round, twice: a caller with no cookie served while the gateway held a session (2026-10-13), and Chrome's own request, with its cookie, answered 401 after a login that IBKR's side had refused (2026-10-07/08, `docs/gateway-auth-reference.md`) | What a 401 is, by that reference, and what is not measured |
+| § Session Extraction Failure Handling, its opening | Failures are handled distinctly "to prevent silent unauthenticated sessions" | A failed cookie read does not leave the session unauthenticated, and the first case listed under it is silent by design | No purpose clause; one sentence on the warning's own text |
+| The same section, second point | The warning carries "the exception text" | The code gives the exception's type name only (`type(exc).__name__`, `auth.py`) | "the exception's type" |
+| § Security Architecture — Defense in Depth, the row "Unauthenticated session on cookie failure" | Primary control: "`warnings.warn` on extraction error (not silent)". Secondary control: "`browser_cookie3` access restricted to allowlisted browser names" | The threat it names does not arise: that client is still served. The warning tells the operator that the read failed; it is not a control on the session. The allowlist guards something else, a `getattr` on the module (§ Browser Allowlist) | The row is removed |
+
+Not changed: the text of the warning in `auth.py`, which still ends "Session will be
+unauthenticated" (parked with register F46); and the audit of 2026-05-25, whose finding H-2 the
+removed row answered, which is left as written.
 
 ### Subprocess Injection Analysis
 
@@ -2105,7 +2135,6 @@ No single control is the sole barrier. Each threat has layered mitigations:
 | Trade store readable by other users | `SQLiteStore._connect()` holds `store.db` and both WAL sidecars at `0600` on every connection — self-healing, so installs created before 2026-08-05 are repaired rather than left at `0644` | `__init__` holds the `~/.ibkr_core/` parent at `0700`, covering the Flex XML archive and the Drive OAuth token in the same directory |
 | XML bomb DoS | `defusedxml` blocks entity expansion | Flex polling bounded to 5 retries |
 | SQL injection | Parameterized queries throughout `store.py` | LLM input validated before reaching query construction |
-| Unauthenticated session on cookie failure | `warnings.warn` on extraction error (not silent) | `browser_cookie3` access restricted to allowlisted browser names |
 | Session credential exposure in 401 retry | 401 raises `IBKRAuthError` immediately, never retried | — |
 | Docker supply chain (IBKR zip download) | HTTPS with server cert verification from IBKR's official distribution server | Accepted risk: same class as `pip install` without a separately-verified hash |
 | Cross-origin browser requests to gateway | `cors.origin.allowed` is the gateway's own origin (2026-11-09, checklist 5.4), and the gateway refuses a request carrying any other origin with `403` before it reaches the session (measured 2026-11-09, preflight and plain `GET` alike). `allowCredentials: false` is not a control here: a request with no cookie is served on the authenticated session (measured 2026-11-09) | IP allowlist (`127.*`, `192.168.*`, `172.16.*`–`172.31.*`, `131.216.*`, fixed 2026-07-11) restricts inbound connections to loopback and the actual RFC 1918 private ranges |
