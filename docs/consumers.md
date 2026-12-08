@@ -698,6 +698,18 @@ register F24). The calendars were loaded; the answer was not in the dict.
   the library holds one closing time. `futures["holiday_schedule_today"]` (`True` / `False`,
   `None` when unknown) says that today Globex runs a holiday schedule; the hours are on CME's
   own calendar, which `futures["note"]` names.
+- **An exchange whose calendar cannot be read is left out, and nothing in the answer says so.**
+  It is absent from `sessions_today` and from `holidays_by_exchange`; there is no `error` key,
+  and the answer does not list the exchanges asked for. A consumer that reads "all open" from
+  the keys present cannot see the gap: compare the keys with the exchanges you asked for. The
+  first exchange in the list is the exception. If its calendar cannot be read, the whole
+  answer is the failure marker.
+- **That partial answer is kept for the day.** The process cache keys on the day and the list
+  of exchanges, so an exchange left out once stays out of every later answer for the same day
+  and list, until the process restarts. The failure marker is not kept.
+- **`sessions_today["CME"]` is `False` on a Sunday, although Globex ordinarily opens that
+  evening.** The calendar library files Sunday evening's trading under Monday's session, so
+  Sunday itself holds none. The hours are in `futures`, in the same answer.
 
 ### Unreleased — `ClaudeToolkit.store` and `.config` are public; the Drive cache is not
 

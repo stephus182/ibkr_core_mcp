@@ -563,6 +563,14 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   exits rc 0 and the running instance opens the window, out of the handle's reach).
 
 ### Changed
+- **`docs/consumers.md`: three things `get_market_calendar_context` does that its entry did not
+  say (2026-12-08; the consumer's feedback of 2026-11-25, § D; documents only, nothing installed
+  changes).** An exchange whose calendar cannot be read is left out of `sessions_today` and
+  `holidays_by_exchange`, with no `error` key and no list of what was asked. That partial
+  answer is kept by the process cache for the day. And `sessions_today["CME"]` is `False` on a
+  Sunday, although Globex ordinarily opens that evening: the calendar library files that
+  trading under Monday's session. Each was run on 2026-12-08 beside a control. No behaviour
+  changes; a key that names what could not be read is left for after the release.
 - **`docs/consumers.md` and this file: the Gate 2 dialog's default icon is the package's own
   glyph (2026-12-07; the consumer's feedback of 2026-11-25, B5; documents only, nothing installed
   changes).** Two sentences written before 2026-11-07 still said the default icon is "the Python
