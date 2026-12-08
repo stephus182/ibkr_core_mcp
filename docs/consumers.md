@@ -433,7 +433,7 @@ Every tool call and every gated order write now leaves one redacted JSON line in
   `error`). A host that already keeps its own transcript or decision store keeps it; this is the
   package's record of what it did, redacted (every string through `redact_text`, account ids
   masked, no response text), 0600, one rotation at 20 MB, and never an exception into your path.
-- The two new public names in `ibkr_core_mcp.redaction`: `redact_text(text, limit)`.
+- One new public name in `ibkr_core_mcp.redaction`: `redact_text(text, limit)`.
 
 **Your test suite:** a test that executes a tool or a gated write appends a line to the
 operator's `~/.ibkr_core/audit.jsonl` unless a path was configured first, and no constructor

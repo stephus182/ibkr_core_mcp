@@ -560,6 +560,12 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   exits rc 0 and the running instance opens the window, out of the handle's reach).
 
 ### Changed
+- **`docs/consumers.md`: `ibkr_core_mcp.redaction` gained one public name, not two (2026-12-07;
+  the consumer's feedback of 2026-11-25, B3; documents only, nothing installed changes).** The
+  audit record's entry said "The two new public names" and listed one, `redact_text(text,
+  limit)`. It was written so on 2026-11-09 (`0d3186a`). At `v2.1.0` the module's public
+  functions are `collapse_home` and `redact_error`; today they are those two and `redact_text`.
+  The sentence now says one.
 - **`docs/consumers.md`: the audit record's entry says what a host's test suite must do, and
   names `actor=` (2026-12-07; the consumer's feedback of 2026-11-25, B2; documents and one
   docstring sentence, no behaviour changes).** A host's test that executes a tool or a gated
