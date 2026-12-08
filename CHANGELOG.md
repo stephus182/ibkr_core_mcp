@@ -560,6 +560,22 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   exits rc 0 and the running instance opens the window, out of the handle's reach).
 
 ### Changed
+- **`docs/consumers.md`: the audit record's entry says what a host's test suite must do, and
+  names `actor=` (2026-12-07; the consumer's feedback of 2026-11-25, B2; documents and one
+  docstring sentence, no behaviour changes).** A host's test that executes a tool or a gated
+  write appends a line to the operator's `~/.ibkr_core/audit.jsonl` unless a path was configured
+  first, and no constructor configures one. The keychain entry and the session-owner entry each
+  had a "Your test suite" paragraph; the audit record's had none. It now says to give each test
+  its own path, `audit.configure(tmp_path / "audit.jsonl")` in an autouse fixture, as this
+  package's suite does. Measured in a scratch home, no gateway: unconfigured, a refused tool
+  call wrote its line to the default file; once configured, the default file gained nothing.
+  The entry also said nothing of a tool a host runs for itself. Its "Name yourself" point now
+  names `execute(..., actor="host")`, which was built after the feedback (2026-12-02, above).
+  - With it, on the operator's word of 2026-12-07: one sentence of `confirm_bracket_dialog`'s
+    Raises, written by the entry below, said `ConfirmationFailedError` is raised when "the
+    dialog could not be completed". It now names the three cases (no dialog backend, osascript
+    not found, an unreadable answer). Other dialogs that cannot be completed read as a decline
+    or leave as themselves, as the type's own docstring says.
 - **Gate 2's own refusals and failures have a type of their own, `ConfirmationFailedError`
   (2026-12-07; the consumer's feedback of 2026-11-25, A6).** A declined dialog and a dialog
   nobody answered already had theirs. In fifteen other places Gate 2 raised a bare

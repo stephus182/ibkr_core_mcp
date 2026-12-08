@@ -426,12 +426,21 @@ Every tool call and every gated order write now leaves one redacted JSON line in
   code that drives the toolkit or the client — the `client` and `agent` fields read `unknown`
   otherwise. The MCP server fills `client` from the initialize handshake by itself, and the
   gateway's command line records its own session writes as `ibkr_core_mcp.gateway`, `agent` `none`.
+  A tool the host calls for itself (a button, a start-up sync) passes `actor="host"` to
+  `execute`, and the record's `actor` then says `host`, not `model` (the `actor=` entry above).
 - **Nothing else.** `ClaudeToolkit.execute` records every call; the seven gated writes record
   themselves with the gates' own outcome (`sent`, `denied`, `declined`, `timed_out`, `refused`,
   `error`). A host that already keeps its own transcript or decision store keeps it; this is the
   package's record of what it did, redacted (every string through `redact_text`, account ids
   masked, no response text), 0600, one rotation at 20 MB, and never an exception into your path.
 - The two new public names in `ibkr_core_mcp.redaction`: `redact_text(text, limit)`.
+
+**Your test suite:** a test that executes a tool or a gated write appends a line to the
+operator's `~/.ibkr_core/audit.jsonl` unless a path was configured first, and no constructor
+configures one. Give each test its own path with an autouse fixture that calls
+`audit.configure(tmp_path / "audit.jsonl")`, as this package's suite does
+(`_audit_record_under_tmp` in `tests/conftest.py`). Per test and not once per session, so a test
+that configures a path of its own does not leave it to the next.
 
 ### Unreleased — `startup()` opens no login on a session that must not be logged into; the gateway package has a command line (register F45, step 1)
 

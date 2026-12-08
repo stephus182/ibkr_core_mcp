@@ -689,8 +689,8 @@ def confirm_bracket_dialog(parent: dict[str, Any], children: list[dict[str, Any]
 
     Raises:
         HumanAuthError: The user did not confirm (`ConfirmationDeclinedError`,
-            `ConfirmationTimeoutError`), or the dialog could not be completed
-            (`ConfirmationFailedError`).
+            `ConfirmationTimeoutError`), or no dialog backend was available, osascript was
+            not found, or the dialog answered something unreadable (`ConfirmationFailedError`).
         ConfirmationFailedError: The pair is not a bracket — no child, a
             parent with no side, a parent with no `cOID`, a child on the parent's own side, a
             child carrying no `parentId`, a child linked to some other order, a child carrying
