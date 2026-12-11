@@ -256,40 +256,41 @@ class FlexQueryClient:
         self._store = store
         self._cache = cache
         #: Outcome of the most recent flex_* archive write, or None if none has run.
-        #: `fetch_trades` and `import_from_file` both return the *legacy* trade list, so
-        #: this is how a caller learns that the complete-capture write behind it refused.
+        #: `fetch_trades` and `import_from_file` return the statement's trade list whether or not it
+        #: was stored, so this is how a caller learns that it was not.
         self.last_archive_result: FlexArchiveResult | None = None
         #: Outcome of the `store.db` Drive backup after the most recent `fetch_trades`, or
         #: None if no pull has run on this client.
         self.last_backup_result: FlexBackupResult | None = None
 
     def import_from_file(self, xml_path: str) -> list[dict[str, Any]]:
-        """Parse a locally downloaded Flex XML file → upsert SQLite → return trades.
+        """Parse a locally downloaded Flex XML file → store it in the Flex dataset → return its trades.
 
-        Use for historical backfill. Duplicates are handled by upsert (idempotent).
-        Trade archive data lives in SQLite; the parquet cache is for OHLCV market data.
+        Use for historical backfill; importing a file twice changes nothing. The statement goes into
+        the generated `flex_*` tables (`_store_full_statement`), and whether it was stored is kept on
+        :attr:`last_archive_result`. The returned list is the statement's `<Trade>` rows in the
+        ten-key shape this method has always returned. Since 2.2.0 nothing else is written: the
+        legacy `trades` table is not.
         """
         from pathlib import Path
 
         xml_text = Path(xml_path).read_text(encoding="utf-8", errors="replace")
         trades = self._parse_trades(xml_text)
-        self._store.upsert_trades(trades)
         self._store_full_statement(xml_text, Path(xml_path).name)
         return trades
 
     def _store_full_statement(self, xml_text: str, src_file: str) -> FlexArchiveResult:
         """Store every element of the statement into the generated flex_* tables.
 
-        Runs alongside the legacy `trades` upsert rather than replacing it. Since 2.2.0 no
-        reader in this package uses the legacy table (register F20): `get_trades`, the
-        coverage report behind `check_flex_coverage` and ClaudIA's opening line,
-        `verify_flex_import` and the `ibkr://trades/recent` resource all read the Flex
-        dataset. The legacy table is still written so the public `SQLiteStore.get_trades`
-        keeps its rows until the table is retired.
+        The one write of a statement since 2.2.0. The legacy `trades` table used to be written
+        first, and a failure there left the statement out of the `flex_*` tables entirely
+        (measured on scratch stores with that write made to fail, 2026-12-09); it is no longer
+        written. Every reader in this package reads the Flex dataset (register F20).
 
-        Deliberately non-fatal. The legacy upsert has already committed by the time this
-        runs, and a schema-drift failure here (IBKR adding an attribute) must not turn a
-        successful trade sync into a failed one.
+        Deliberately non-fatal: a refusal (IBKR adding an attribute) is returned, kept on
+        :attr:`last_archive_result`, and surfaced by the tools. On a pull (`fetch_trades`) the
+        raw XML is still archived to Drive, so the statement can be imported again once the
+        schema is regenerated.
 
         **The tolerance is right; the silence was not.** This used to return a bare
         ``{}`` on failure — which is also exactly what a statement containing zero rows
@@ -370,7 +371,7 @@ class FlexQueryClient:
         start_date: str | None = None,
         end_date: str | None = None,
     ) -> list[dict[str, Any]]:
-        """Full workflow: fetch → parse → upsert SQLite → archive XML to Drive + log manifest
+        """Full workflow: fetch → parse → store in the Flex dataset → archive XML to Drive + log manifest
         → back up `store.db` to Drive if the pull changed the dataset.
 
         **The backup belongs to the pull, whoever started it** (2.2.0). It used to be made by
@@ -383,7 +384,7 @@ class FlexQueryClient:
         seconds for nothing. A fingerprint that cannot be taken uploads — unknown is not
         "unchanged". The outcome is kept on `last_backup_result`.
 
-        After a successful upsert, _archive_and_log uploads the raw XML to Drive
+        After the statement is stored, _archive_and_log uploads the raw XML to Drive
         account_data/ and writes a row to flex_import_log with SHA-256, trade_id_count,
         raw_trade_count, and verified_at set to now (import is complete by definition).
         The archive and manifest steps are non-fatal — a Drive failure does not abort
@@ -402,7 +403,6 @@ class FlexQueryClient:
         ref_code, url = self._send_request(start_date=start_date, end_date=end_date)
         xml_text = self._get_statement(url, ref_code)
         trades = self._parse_trades(xml_text)
-        self._store.upsert_trades(trades)
         self._store_full_statement(xml_text, f"flex_{account_id}_{ref_code}.xml")
         try:
             self._archive_and_log(xml_text, account_id, ref_code)
@@ -627,7 +627,7 @@ class FlexQueryClient:
         return unique_ids, raw_count
 
     def _parse_trades(self, xml_text: str) -> list[dict[str, Any]]:
-        """Parse <Trade> elements from Flex XML into dicts matching trades table schema.
+        """Parse <Trade> elements from Flex XML into the ten-key dicts `fetch_trades` and `import_from_file` return (the legacy table's row shape; nothing writes them there since 2.2.0).
 
         Validates required fields per record. Skips invalid records and logs them.
         Raises FlexQueryError if more than 20% of records are invalid (likely corrupt file).

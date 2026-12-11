@@ -293,15 +293,15 @@ def test_parse_trades_tolerates_non_numeric_quantity(flex_client):
 # ---------------------------------------------------------------------------
 
 
-def test_fetch_trades_calls_upsert_and_archives_xml(flex_client):
-    """fetch_trades must upsert to SQLite and archive raw XML to Drive account_data/."""
+def test_fetch_trades_archives_xml_and_writes_no_legacy_row(flex_client):
+    """Since 2.2.0 a statement goes into the Flex dataset only; the legacy table is not written."""
     with (
         patch.object(flex_client, "_send_request", return_value=("REF123", "https://example.com/Get")),
         patch.object(flex_client, "_get_statement", return_value=GET_STATEMENT_XML.decode()),
         patch.object(flex_client, "_parse_trades", return_value=[{"execution_id": "1"}]),
     ):
         result = flex_client.fetch_trades("U1234567")
-    flex_client._store.upsert_trades.assert_called_once_with([{"execution_id": "1"}])
+    flex_client._store.upsert_trades.assert_not_called()
     # XML archived to account_data/, not parquet to market_data/
     flex_client._cache.upload_account_file_bytes.assert_called_once()
     flex_client._cache.save.assert_not_called()
@@ -319,7 +319,7 @@ def test_fetch_trades_returns_empty_list_on_no_trades(flex_client):
     ):
         result = flex_client.fetch_trades("U1234567")
     assert result == []
-    flex_client._store.upsert_trades.assert_called_once_with([])
+    flex_client._store.upsert_trades.assert_not_called()
     flex_client._cache.save.assert_not_called()
 
 
@@ -723,3 +723,73 @@ def test_without_a_drive_folder_there_is_no_backup_and_drive_is_not_asked(mock_c
 
     cache.upload_account_sqlite.assert_not_called()
     assert client.last_backup_result == FlexBackupResult("not-configured")
+
+
+# ── the legacy `trades` table is not written (2.2.0) ─────────────────────────────────
+#
+# The four writes into it ran before the write every reader uses. On scratch stores, a
+# legacy write made to fail (a patched "database is locked") left the statement out of
+# flex_trade (2026-12-09, claudia_ui/docs/plans/probes/2026-12-09-trades-table-legacy-note/).
+
+
+def _rows(client):
+    """Rows in the legacy table, and settled rows in flex_trade, on the client's store."""
+    with client._store._connect() as conn:
+        legacy = conn.execute("SELECT COUNT(*) FROM trades").fetchone()[0]
+        settled = conn.execute("SELECT COUNT(*) FROM flex_trade WHERE source = 'flex'").fetchone()[0]
+    return legacy, settled
+
+
+def test_import_from_file_stores_the_statement_and_writes_no_legacy_row(archive_client, tmp_path):
+    from tests.flex_fixtures import statement, trade
+
+    path = tmp_path / "s.xml"
+    path.write_text(statement(trade()), encoding="utf-8")
+
+    returned = archive_client.import_from_file(str(path))
+
+    assert archive_client.last_archive_result.ok
+    assert (len(returned), *_rows(archive_client)) == (1, 0, 1)
+
+
+def test_a_pull_stores_the_statement_and_writes_no_legacy_row(archive_client):
+    from tests.flex_fixtures import statement, trade
+
+    returned = _pull(archive_client, statement(trade()))
+
+    assert archive_client.last_archive_result.ok
+    assert (len(returned), *_rows(archive_client)) == (1, 0, 1)
+
+
+def test_a_statement_is_stored_whatever_the_legacy_writer_would_do(archive_client, tmp_path):
+    import sqlite3
+
+    from ibkr_core_mcp.store import SQLiteStore
+    from tests.flex_fixtures import statement, trade
+
+    path = tmp_path / "s.xml"
+    path.write_text(statement(trade()), encoding="utf-8")
+
+    with patch.object(SQLiteStore, "upsert_trades", side_effect=sqlite3.OperationalError("database is locked")):
+        archive_client.import_from_file(str(path))
+
+    assert archive_client.last_archive_result.ok
+    assert _rows(archive_client)[1] == 1
+
+
+def test_a_store_that_cannot_be_opened_is_reported_and_the_pull_still_returns(archive_client):
+    """Until 2.2.0 this raised out of `fetch_trades`, through the legacy write, and the XML was
+    never archived. The failure is now kept on `last_archive_result`, the list is returned,
+    and the XML still goes to Drive, so the statement can be imported once the store is back."""
+    import sqlite3
+
+    from ibkr_core_mcp.store import SQLiteStore
+    from tests.flex_fixtures import statement, trade
+
+    cannot_open = sqlite3.OperationalError("unable to open database file")
+    with patch.object(SQLiteStore, "_connect", side_effect=cannot_open):
+        returned = _pull(archive_client, statement(trade()))
+
+    result = archive_client.last_archive_result
+    assert (len(returned), result.ok, result.kind) == (1, False, "database")
+    archive_client._cache.upload_account_file_bytes.assert_called_once()
