@@ -733,13 +733,11 @@ async def _stream_loop(toolkit: ClaudeToolkit, store: SQLiteStore) -> None:
                         item.last or 0,
                     )
             elif isinstance(item, TradeExecution):
+                # Into the Flex dataset as a placeholder, keyed by IBKR's exec id, so the activity
+                # report sees the fill and the T+1 statement lands on this row — what
+                # `get_trades(source='live')` does. The stream's conid and security type ride
+                # along. Since 2.2.0 this is the only write: the legacy `trades` table is not written.
                 execution = _parse_stream_execution(item)
-                store.upsert_trades([execution])
-                # And into the Flex dataset as a placeholder, keyed by IBKR's exec id, so the
-                # activity report sees the fill and the T+1 statement lands on this row —
-                # what `get_trades(source='live')` has done since 2026-08-04. The stream's
-                # conid and security type ride along: the legacy row shape has no place for
-                # them, and a placeholder keyed by contract is what a later reader can use.
                 store.upsert_flex_trades_from_live([{**execution, "conid": item.conid, "secType": item.sec_type}])
             elif isinstance(item, PnLUpdate):
                 store.record_pnl_snapshot(

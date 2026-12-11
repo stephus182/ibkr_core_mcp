@@ -370,8 +370,8 @@ async def test_stream_loop_dispatches_execution_pnl_and_quote(toolkit, store):
     ):
         await _stream_loop(toolkit, store)
 
-    trades = store.get_trades(symbol="AAPL")
-    assert any(t["execution_id"] == "E1" for t in trades)
+    with store._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM trades").fetchone()[0] == 0, "the legacy table is not written"
     # …and as a placeholder in the Flex dataset, where the activity report and the T+1
     # statement will find it.
     with store._connect() as conn:

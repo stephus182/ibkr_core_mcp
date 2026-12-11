@@ -203,7 +203,7 @@ _SIDE_MAP = {"B": "BUY", "S": "SELL", "BUY": "BUY", "SELL": "SELL"}
 
 
 def _parse_stream_execution(execution: TradeExecution) -> dict[str, Any]:
-    """Normalise a WS str-topic TradeExecution into the SQLiteStore.trades schema."""
+    """Normalise a WS str-topic TradeExecution into the ten-key live-fill record `upsert_flex_trades_from_live` takes."""
     raw_side = (execution.side or "").upper()
     return {
         "execution_id": execution.execution_id,
