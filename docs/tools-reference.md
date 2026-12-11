@@ -344,19 +344,24 @@ Source: https://www.interactivebrokers.com/docs/web-api/v1/introduction
 **Rate limit:** 1 req/5 secs (official).
 
 **IBKR endpoint (live):** `GET /iserver/account/trades`
-**Store:** `SQLiteStore.get_trades()`
+**Store:** `FlexDataset.executions()`, the Flex dataset. The legacy `trades` table is not read
+(`SQLiteStore.get_trades()` until 2.2.0); `source="live"` records each fill in `flex_trade` as a
+placeholder; the legacy table is not written (2.2.0). See `docs/flex-query-reference.md` § *The
+`trades` table is legacy*.
 
 ---
 
 ### `sync_flex_trades`
-Fetch full historical trade history from the IBKR Flex Web Service and upsert into SQLite.
+Fetch full historical trade history from the IBKR Flex Web Service and store it in the Flex
+dataset (the `flex_*` tables).
 Requires `IBKR_FLEX_TOKEN` and `IBKR_FLEX_QUERY_ID` env vars. T+1 latency — yesterday is the newest possible.
 
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `account_id` | string | — | IBKR account ID (resolved automatically if omitted) |
 
-**Output:** Count of trades fetched and stored, plus coverage summary.
+**Output:** Count of trades fetched, a ⚠ line first when the statement was not stored, plus
+coverage summary.
 
 **Flex endpoint:** `https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/`
 Source: https://www.ibkrguides.com/clientportal/performanceandstatements/flex3.htm

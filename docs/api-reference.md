@@ -611,8 +611,9 @@ after a 1s pause if the first response is empty; two empty responses mean genuin
 - Full history beyond 7 days → `FlexQueryClient.fetch_trades` (T+1, all origins) — see
   `docs/flex-query-reference.md`
 - Real-time execution push → use the WebSocket `str` (trades) topic instead:
-  `IBKRWebSocket.subscribe_executions(realtime_updates_only, days)` in `streaming.py`, which
-  normalizes each push via `_parse_stream_execution` into this same trades table shape
+  `IBKRWebSocket.subscribe_executions(realtime_updates_only, days)` in `streaming.py`;
+  `_parse_stream_execution` there turns a push into the ten-key live-fill record
+  `SQLiteStore.upsert_flex_trades_from_live` takes
 
 **Endpoint:** `GET /iserver/account/trades`
 Source: https://www.interactivebrokers.com/docs/web-api/v1/endpoints/order-monitoring/trades

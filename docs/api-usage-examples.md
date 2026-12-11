@@ -135,25 +135,38 @@ print(f"Sharpe: {result.sharpe:.2f}  |  Max DD: {result.max_drawdown:.1%}  |  Wi
 ## Portfolio Analytics
 
 ```python
-from ibkr_core_mcp import analytics
+from datetime import date
+
+from ibkr_core_mcp import FlexDataset, analytics
 
 # Live positions and account summary (read-only)
 positions = client.get_positions(account_id)
 summary   = client.get_account_summary(account_id)
 
-# Full performance report from equity returns + trade history
-trades = store.get_trades()
-report = analytics.full_report(equity_returns, trades)           # daily bars (default)
-report = analytics.full_report(equity_returns, trades, periods=98280)  # 1-min bars (390 * 252)
-# → { total_return, cagr, sharpe, sortino, calmar, max_drawdown, max_drawdown_duration,
-#     num_bars, total_trades, win_rate, profit_factor, avg_win_loss_ratio }
-# trade-derived keys (total_trades, win_rate, profit_factor, avg_win_loss_ratio) are only
-# present when `trades` is passed — they're merged into the top-level dict, not nested.
+# Return-series metrics from equity returns
+report = analytics.full_report(equity_returns)                 # daily bars (default)
+report = analytics.full_report(equity_returns, periods=98280)  # 1-min bars (390 * 252)
+# → { total_return, cagr, sharpe, sortino, calmar, max_drawdown, max_drawdown_duration, num_bars }
+
+# The account's trade figures come from the Flex dataset (IBKR's statements):
+start, end = date(2026, 1, 1), date(2026, 12, 31)
+with FlexDataset.open(cfg.sqlite_path) as dataset:
+    realised = dataset.realised_window(start, end).total  # the realised-P&L rule
+    trips = dataset.round_trip_stats(start, end)          # closed lots: winners, losers
 
 print(f"Sharpe: {report['sharpe']:.2f}  |  Calmar: {report['calmar']:.2f}  |  Max DD: {report['max_drawdown']:.1%}")
+print(f"Realised: {realised:,.2f}  |  Closed lots: {trips.closed_lots}  |  Win rate: {trips.win_rate}")
 ```
 
-Available metrics: `total_return`, `cagr`, `sharpe`, `sortino`, `calmar`, `max_drawdown`, `max_drawdown_duration`, `num_bars`, `total_trades`, `win_rate`, `profit_factor`, `avg_win_loss_ratio`
+`full_report(returns, trades)` adds `total_trades`, `win_rate`, `profit_factor` and
+`avg_win_loss_ratio` whenever `trades` is a non-empty list. It reads each trade's P&L from
+`pnl`, else `realizedPnl`, else 0, so pass trades that carry one of those keys, as a
+backtest's trade list does. Do not pass the legacy `store.get_trades()` rows: they carry
+`realized_pnl`, and every trade read as 0. For the account, `round_trip_stats` counts closed
+lots (`win_rate` is the winners' percentage of the lots won or lost, `None` when there is
+none: a lot that realised exactly 0 is neither) and `realised_window(...).total` is the
+money figure; `gross_win`/`gross_loss` are lot-basis
+subtotals, not realised P&L.
 
 **Market calendar context** (static method on `SQLiteStore`):
 

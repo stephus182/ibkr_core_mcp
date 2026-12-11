@@ -2335,9 +2335,9 @@ class IBKRClient:
         ## When this is NOT the right tool
         - Full history beyond 7 days → FlexQueryClient.fetch_trades (T+1, all origins)
         - Real-time execution push → use the WebSocket `str` (trades) topic instead:
-          IBKRWebSocket.subscribe_executions(realtime_updates_only, days) in streaming.py,
-          which normalizes each push via _parse_stream_execution into this same trades
-          table shape
+          IBKRWebSocket.subscribe_executions(realtime_updates_only, days) in streaming.py;
+          _parse_stream_execution there turns a push into the ten-key live-fill record
+          SQLiteStore.upsert_flex_trades_from_live takes
 
         ## Two-call warmup (verified live 2026-07-06)
         A fresh brokerage session returns an EMPTY list on the first call and the

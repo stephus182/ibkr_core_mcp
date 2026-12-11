@@ -26,25 +26,32 @@ store = SQLiteStore(cfg)
 cache = GDriveCache(cfg)
 flex  = FlexQueryClient(cfg, store, cache)
 
-# Fetch → parse → upsert SQLite → archive raw XML to Drive + manifest log
+# Fetch → parse → store in the Flex dataset → archive raw XML to Drive + manifest log
 trades = flex.fetch_trades("U1234567")
 print(f"Loaded {len(trades)} trades")
 
 # Optionally override the date range configured in the Flex query itself
 trades = flex.fetch_trades("U1234567", start_date="20260101", end_date="20260630")
 
-# Query historical trades from SQLite (unlimited history)
-all_trades = store.get_trades(symbol="AAPL", start="2022-01-01")
+# Query historical trades from SQLite (unlimited history). Read the Flex dataset, not the
+# legacy `trades` table (§ The `trades` table is legacy, below).
+from datetime import date
+from ibkr_core_mcp import FlexDataset
+
+with FlexDataset.open(cfg.sqlite_path) as dataset:
+    all_trades = dataset.executions(symbol="AAPL", start=date(2022, 1, 1))
 ```
 
 Each fetch archives the raw Flex XML to Drive `account_data/` as
 `flex_{account_id}_{YYYY-MM-DD}_{ref_code}.xml` and logs a SHA-256 manifest entry (tradeID
 count, raw `<Trade>` element count, import/verified timestamps) via `SQLiteStore.log_flex_import()`
-— this is what `verify_flex_import` checks against. The trade *data* itself lives only in
-SQLite (unlimited history); there is no separate OHLCV-style parquet snapshot of trades on
+— `verify_flex_import` compares each archived file's tradeIDs with the Flex dataset, and uses
+this entry to tell whether the file changed since the sync. The trade *data* itself lives only
+in SQLite (unlimited history); there is no separate OHLCV-style parquet snapshot of trades on
 Drive — GDrive parquet caching (`cache.check`/`.load`/`.save`) is for market data bars only.
-A Drive archive/manifest failure is logged but does not abort a successful SQLite sync (trades
-are already upserted by that point). When the pull changed the trades, it then backs `store.db`
+A Drive archive/manifest failure is logged and does not abort the pull. A statement the import
+refused is archived all the same, with its manifest entry left unverified, so it can be
+imported once the cause is fixed. When the pull changed the trades, it then backs `store.db`
 up to the same folder (§ What a pull leaves on Drive, below). Run `flex.fetch_trades()` daily
 (cron or agent schedule) to keep the store current.
 
@@ -67,11 +74,9 @@ flowchart TB
     ST -->|"ready"| G{"Contains a<br/>FlexStatement element?"}
     G -->|"no"| E3["Refused. A non-statement was once<br/>imported as a valid 0-trade sync"]
     G -->|"yes"| P["parse"]
-    P --> T1["upsert into trades<br/>10 legacy fields"]
-    P --> T2["full archive — one table per<br/>element, one column per attribute"]
-    T1 --> D{"Drive: raw XML +<br/>SHA-256 manifest"}
-    T2 --> D
-    D -->|"fails"| NF["Logged, not raised —<br/>trades are already in SQLite"]
+    P --> T2["store in the flex_* tables — one table<br/>per element, one column per attribute"]
+    T2 --> D{"Drive: raw XML +<br/>SHA-256 manifest"}
+    D -->|"fails"| NF["Logged, not raised —<br/>the pull goes on"]
     D -->|"ok"| R["return trades"]
     NF --> R
 
@@ -91,8 +96,10 @@ Three things in that path are easy to get wrong and have been:
 - **A 200 with no `FlexStatement` element is refused.** On 2026-07-02 such a document was
   parsed as a legitimate zero-trade import, and the sync looked successful.
 
-The Drive branch is the only non-fatal one: trades are in SQLite before the upload is
-attempted, so an archive or manifest failure is logged and the sync still succeeds.
+Two steps are non-fatal. The store write: a refusal (a field the schema does not know, or a
+store that cannot be written) is kept on `last_archive_result`, the tools lead with it, and
+the XML is still archived, so the statement can be imported once the cause is fixed. And
+the Drive branch: an archive or manifest failure is logged, and the pull goes on.
 
 ## What a pull leaves on Drive (2026-12-04)
 
@@ -197,14 +204,64 @@ from a trade date, because a weekday with no fills still has a statement.
 register F19); before 2026-09-29 it compared the newest settled *trade* date with the NYSE
 session before the last one and called a two-trading-day-old store current.
 
+## The `trades` table is legacy: kept, not written, not read (2.2.0)
+
+`store.db` holds two trade tables, and since 2.2.0 the package uses one of them. The trade
+record is the generated `flex_*` tables, read through `flex_dataset.FlexDataset`. The plain
+`trades` table, ten fields a row, is **legacy**: it stays in every store with every row it
+holds, and nothing in the package writes it or reads it.
+
+```mermaid
+flowchart TB
+    classDef ok fill:#e3f5e8,stroke:#1a7f37,color:#111827
+    classDef legacy fill:#f3f4f6,stroke:#6b7280,color:#111827,stroke-dasharray:5 4
+    classDef none fill:#fde3e1,stroke:#b42318,color:#111827
+
+    F["Settled executions<br/>Flex statement, T+1<br/>fetch_trades · import_from_file"]
+    L["Live executions, not yet on a statement<br/>get_trades(source='live')<br/>MCP server --stream"]
+
+    subgraph DB["store.db"]
+        X[("flex_* tables<br/>the trade record")]
+        T[("trades<br/>LEGACY · ten fields")]
+    end
+
+    F -->|"every element<br/>source='flex'"| X
+    L -->|"placeholder<br/>source='live'"| X
+
+    X --> R["Every reader reads here:<br/>get_trades(source='store') · verify_flex_import<br/>ibkr://trades/recent · get_trade_date_coverage<br/>and a consumer, claudia_ui included"]
+    T -.-> N["No writer and no reader in the package.<br/>The deprecated SQLiteStore.get_trades,<br/>get_all_execution_ids and upsert_trades<br/>still open it, and warn"]
+
+    class X,R ok
+    class T legacy
+    class N none
+```
+
+- **Settled and live executions are stored in one place.** Settled: a Flex statement
+  (`fetch_trades`, `import_from_file`; the tools `sync_flex_trades`, `sync_flex_archive` and
+  `import_flex_file`), as rows with `source='flex'`. Live: the fills of
+  `get_trades(source='live')` and of the MCP server's `--stream` loop, as placeholders with
+  `source='live'` that their T+1 statement later lands on. A statement the Flex import
+  refuses is not stored, and the tools say so ("⚠ … NOT stored"); `verify_flex_import`
+  lists its file as missing until it is imported.
+- **Until 2.2.0 each of those also wrote `trades`, first.** A failure of that write left a
+  statement or a streamed fill out of `flex_trade` (measured on scratch stores with that write
+  made to fail, 2026-12-09), and `get_trades(source='live')` showed its warning for the wrong
+  write. Nothing read what it wrote.
+- **Why the table was set aside.** It holds a fill captured live and its statement row under
+  two ids (1,388 rows for 1,255 executions on a real store, 2026-09-30), no realised figure
+  for the 822 rows imported before 2026-05-26, and ten of the 85 attributes a `<Trade>`
+  carries.
+- **What a consumer does.** Read `FlexDataset.executions`, `trade_ids` and
+  `realised_window`. A host that reads `trades` directly sees no row added after the upgrade.
+  An existing `store.db` needs no change, and nothing in it is migrated or removed.
+
 ## Complete capture (2026-08-04)
 
-`fetch_trades` / `import_from_file` write **two** representations of every statement:
+Until 2.2.0 `fetch_trades` / `import_from_file` wrote **two** representations of every
+statement; since 2.2.0 only the second:
 
-1. the legacy `trades` table — 10 fields, unchanged. Since 2.2.0 no reader in this package
-   uses it: `get_trades`, `verify_flex_import`, `ibkr://trades/recent` and
-   `get_trade_date_coverage` read the Flex dataset (`flex_dataset.FlexDataset`), and only the
-   deprecated `SQLiteStore.get_trades` / `get_all_execution_ids` still read this table;
+1. the legacy `trades` table — 10 fields. Not written or read since 2.2.0; its rows stay
+   (§ The `trades` table is legacy);
 2. the complete archive — **one table per XML element type, one column per attribute**,
    generated by `scripts/audit_flex_xml.py` into `ibkr_core_mcp/flex_schema.py`.
 

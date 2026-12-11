@@ -1097,6 +1097,41 @@ below. The consumer's half — importing the owner, deleting its own copies — 
 - **The MCP server's `--stream` loop records each execution in the Flex dataset as a
   placeholder**, as `get_trades(source='live')` has since 2026-08-04, so the activity report
   sees the fill and its statement lands on the same row.
+- **The legacy `trades` table is no longer written (register F20).** Nothing read it since the
+  entries above, and four calls still wrote it: `FlexQueryClient.fetch_trades` and
+  `import_from_file` (the tools `sync_flex_trades`, `sync_flex_archive` and `import_flex_file`),
+  `get_trades(source='live')`, and the MCP server's `--stream` loop. Each wrote it before the
+  write every reader uses, so a failed legacy write left a statement or a streamed fill out of
+  `flex_trade` (measured on scratch stores with that write made to fail, 2026-12-09). The
+  table and its rows stay in every store; no row is changed or removed. What a caller sees:
+  - `fetch_trades` and `import_from_file` return the same list as before; the statement's
+    rows go into the Flex dataset only;
+  - a statement the Flex import refuses (IBKR added a field) has none of its rows stored, and
+    the tools say so: `sync_flex_trades` leads with "⚠ Flex statement NOT stored (<kind>): …"
+    and "None of its rows were stored" (it read "⚠ Flex archive NOT updated … The legacy
+    trades table DID update …"); `import_flex_file` answers "⚠ <file> NOT stored (<kind>): …"
+    instead of "Imported N trades"; `sync_flex_archive` gives the file its own "⚠ <file>: NOT
+    stored (<reason>)" line, and its first line counts only the stored files and their
+    trades. `sync_archive_from_drive`'s entries carry `stored` and `reason`, and its
+    `"trades"` total counts the stored statements only. On a pull the XML is still archived
+    to Drive, and the session log and the manifest still get their rows.
+    "Flex sync complete: N trades fetched …" is unchanged;
+  - a store that cannot be opened during a pull no longer raises out of `fetch_trades`. It
+    did, from the legacy write, before the XML was archived. The pull now returns its list,
+    the failure is kept on `last_archive_result` (kind `database`), and the XML is still
+    archived, so the statement can be imported once the store is back. The
+    `sync_flex_trades` tool reads the store again after the pull, so with a store that
+    cannot be opened at all it still answers with its error text;
+  - `get_trades(source='live')` shows "⚠ Trade history could not be saved to local store." when
+    the `flex_trade` write fails. It used to show it when the legacy write failed, and nothing
+    when the write that matters failed;
+  - the coverage line's "⚠ FLEX DATASET EMPTY" no longer says its counts come from the legacy
+    table: they are live fills not yet on a statement.
+
+  A new test file, `tests/test_legacy_trades_table.py`, keeps the table out. It fails when
+  the package or `scripts/` uses one of the table's three methods again, or writes the table
+  or changes its definition in SQL anywhere but `store.py`. It was watched failing on eight
+  mutants, three of which only it catches.
 - **`GatewayManager.open_login_page()` opens the login in a small Chrome window of its own and returns
   its `LoginWindow` (register F44; claudia_ui gap #102)** — its own profile `~/.ibkr_core/login-chrome`,
   app mode, 540×680, the gateway's login frame (operator: "smaller but still perfectly good"). The launch
@@ -1121,11 +1156,39 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   logout; `reset` / `recover()` for a session a restart can clear; nothing for a soft timeout,
   which the owner's poll recovers. `test_gateway_boundary.py` keeps both in the owner set until
   3.0. See `docs/consumers.md`.
-- **`SQLiteStore.get_trades` and `SQLiteStore.get_all_execution_ids`.** They read the legacy
-  `trades` table, which no reader in this package uses any more; use `FlexDataset.executions`
-  and `FlexDataset.trade_ids`. Both keep working until 3.0, and the table is still written.
+- **`SQLiteStore.get_trades`, `get_all_execution_ids` and `upsert_trades` (the legacy `trades`
+  table).** ibkr_core_mcp no longer writes or reads the table (Changed, above), so a reader's
+  rows stop at the upgrade. Each method now emits a `DeprecationWarning` that says so; the two
+  readers emitted none before (measured 2026-12-09). Use `FlexDataset.executions` and
+  `FlexDataset.trade_ids`; a live fill is stored by `SQLiteStore.upsert_flex_trades_from_live`.
+  The three keep working until 3.0, which removes them.
 
 ### Fixed
+- **`verify_flex_import` could end "all source tradeIDs confirmed present" above a count of
+  missing ones (found 2026-12-10; never released).** Since the tool began to compare with the
+  Flex dataset, earlier in this release, two kinds of file skipped the comparison: a manual
+  archive, and an auto-synced file whose hash matched its manifest row. And a pull marked its
+  manifest row verified whether or not the statement was stored. So a statement the import
+  had refused read "✓ hash verified", and the last line contradicted the count above it.
+  Every file is now compared with the dataset before anything is reported complete: one with
+  a tradeID the dataset does not hold is listed "✗ N missing …", with what the manifest says
+  of it, and counted under "Action: re-import". A refused pull leaves `verified_at` empty in
+  `flex_import_log`. No existing manifest row is rewritten.
+- **Four sentences in the living docs still sent a reader to the legacy `trades` table
+  (documentation only; nothing installed changes).** The usage example of
+  `docs/flex-query-reference.md` called the deprecated `store.get_trades`; the `get_trades`
+  entry of `docs/tools-reference.md` named the same method on its **Store** line; and two
+  bullets of `docs/ibkr-api-behaviors-reference.md`: one named `_TRADE_DATE_SQL`, which is
+  gone, and one said a stream-captured fill shows at once in `get_trades(source='store')`
+  and `ibkr://trades/recent`, which list statement executions only since this release. Each
+  now says what the code does.
+- **`docs/api-usage-examples.md`, Portfolio Analytics, computed a win rate of 0.** It passed
+  `store.get_trades()` rows to `analytics.full_report`, which reads `pnl` or `realizedPnl`;
+  the legacy rows carry `realized_pnl`, so every trade read as 0: measured on two rows, win
+  rate and profit factor 0 where the same rows keyed `pnl` give 0.5 and 2.5. The example now
+  takes the account's figures from the Flex dataset (`realised_window`, `round_trip_stats`)
+  and keeps `full_report` for the return series. Documentation only; nothing installed
+  changes.
 - **A question whose own Touch ID is not passed answers IBKR no (2026-12-07; the consumer's
   feedback of 2026-11-25, A3; register F34).** Inside an order chain IBKR can ask a question
   before it accepts the write. Once the 300 s of the chain's one Touch ID have run out, the
@@ -1573,6 +1636,17 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   delete.
 
 ### Security
+- **The reason a Flex statement was refused is redacted where it is built (2026-12-10).**
+  `FlexArchiveResult.reason` was the import's exception text, whole. `sync_flex_trades`
+  printed it and kept it in the session log: one line of 1,703 characters for a statement
+  with sixty attributes the schema does not know (measured). It now passes `redact_text` in
+  `flex_query`, so every tool that prints it gets one line of at most 300 characters with
+  secret shapes scrubbed, the rule of `SECURITY.md` § *Error text and raw payloads reach the
+  model only through redaction*. This release makes `import_flex_file` and
+  `sync_flex_archive` print the reason too (Changed, above), and a file that is not a
+  statement would have carried its own text there. Four cases in
+  `tests/security/test_error_redaction.py` drive the four ways the write can refuse, with a
+  canary.
 - **`SECURITY.md`, `docs/security-architecture.md`: the sentences that said the IBKR session rests
   on the browser's cookie are corrected, and the OWASP guide was checked again (2026-12-08; the
   consumer's feedback of 2026-11-25, B4; documents only, nothing installed changes).** Five

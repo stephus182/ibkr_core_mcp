@@ -238,7 +238,7 @@ class Position(IBKRResponse):
 
 
 class Trade(IBKRResponse):
-    """Trade execution record — matches the trades table schema in SQLiteStore.
+    """Trade execution record — one fill as IBKR reports it.
 
     Populated from /iserver/account/trades or IBKR Flex XML (all origins: CP API, TWS, mobile).
     The endpoint spells the execution timestamp `trade_time`; `time` is this model's name

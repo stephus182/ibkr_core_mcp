@@ -812,8 +812,23 @@ What changes for a caller:
   realised total matches `realised_window`. The resource keeps its keys. The tools' text
   changes as the CHANGELOG lists; a host that renders it verbatim (claudia_ui's System log
   does) shows the new backup and validation lines of `sync_flex_trades`.
-- **`SQLiteStore.get_trades` and `get_all_execution_ids` are deprecated** (legacy table; removed
-  in 3.0). Their replacements are `FlexDataset.executions` and `FlexDataset.trade_ids`.
+- **`SQLiteStore.get_trades`, `get_all_execution_ids` and `upsert_trades` are deprecated and
+  warn** (legacy table; removed in 3.0). Their replacements are
+  `FlexDataset.executions`, `FlexDataset.trade_ids` and
+  `SQLiteStore.upsert_flex_trades_from_live`.
+- **The legacy `trades` table is no longer written, and nothing reads it.** Its rows stay; an
+  existing `store.db` is not changed. A host that reads the table directly sees no row added
+  after the upgrade: read `flex_trade` through `FlexDataset`. claudia_ui's 0.9.5 branch reads
+  neither the table nor its three methods (measured 2026-12-09). Text a host may render
+  changes in four places: `sync_flex_trades`'s refusal line ("⚠ Flex statement NOT stored
+  …"), `import_flex_file` and `sync_flex_archive` on a refused file, the "FLEX DATASET
+  EMPTY" coverage line, and `verify_flex_import`, which lists a file the dataset does not
+  hold as "✗ N missing" whatever its hash. The reason in a refusal line is one line of at
+  most 300 characters. "Flex sync complete: N trades fetched …" is unchanged. For a host
+  that calls `FlexQueryClient` itself: a store that cannot be opened during a pull is
+  reported on `last_archive_result` where it used to raise out of `fetch_trades`, and
+  `sync_archive_from_drive()["trades"]` counts the stored statements only. The flow is
+  drawn in `docs/flex-query-reference.md` § *The `trades` table is legacy*.
 
 ### 2.1.0 — brackets, and three stricter refusals
 
