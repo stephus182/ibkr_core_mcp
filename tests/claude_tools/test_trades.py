@@ -9,10 +9,11 @@ def test_execute_get_trades(toolkit):
     toolkit._client.get_trades.return_value = [
         {"execution_id": "E1", "symbol": "AAPL", "side": "BUY", "size": 10, "price": 180, "time": "2026-05-22T10:00:00"}
     ]
-    toolkit._store.upsert_trades.return_value = None
     text, fig = toolkit.execute("get_trades", {"source": "live"})
     assert "AAPL" in text
     assert fig is None
+    toolkit._store.upsert_trades.assert_not_called()
+    toolkit._store.upsert_flex_trades_from_live.assert_called_once()
 
 
 # --- _parse_live_trades unit tests ---
@@ -103,15 +104,18 @@ def test_parse_live_trades_alternate_field_names():
     assert parsed[0]["account"] == "U999999"
 
 
-def test_parse_live_trades_upsert_error_surfaced(toolkit):
+def test_get_trades_live_warns_when_the_fills_could_not_be_recorded(toolkit):
+    """The warning belongs to the write every reader uses. It used to belong to the legacy
+    write, and a flex_trade write made to fail showed nothing (measured 2026-12-09)."""
     toolkit._client.get_trades.return_value = [
         {"execution_id": "E1", "symbol": "AAPL", "side": "B", "size": 10, "price": 180, "time": "2026-05-22T10:00:00"}
     ]
-    toolkit._store.upsert_trades.side_effect = RuntimeError("DB locked")
+    toolkit._store.upsert_flex_trades_from_live.side_effect = RuntimeError("DB locked")
     text, _fig = toolkit.execute("get_trades", {"source": "live"})
     # Raw exception must NOT leak to LLM — only a controlled message appears
     assert "DB locked" not in text
     assert "could not be saved" in text.lower()
+    toolkit._store.upsert_trades.assert_not_called()
 
 
 # --- get_trades(source='store'): the Flex statements, one read path (register F20) ---
