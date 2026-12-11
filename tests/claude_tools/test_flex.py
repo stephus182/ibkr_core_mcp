@@ -459,10 +459,11 @@ def test_sync_flex_trades_warns_that_the_archive_did_not_update(toolkit, monkeyp
 
     text, fig = toolkit._sync_flex_trades({"account_id": "U0000000"})
 
-    assert "Flex archive NOT updated" in text
+    assert "Flex statement NOT stored (schema-drift)" in text
     assert "brandNewIBKRField" in text
-    assert "legacy trades table DID update" in text
-    assert "1 trades fetched" in text, "the successful part of the sync must still report"
+    assert "None of its rows were stored" in text
+    assert "legacy" not in text
+    assert "1 trades fetched" in text, "the count line is unchanged: ClaudIA's tests and System log use it"
     assert fig is None
 
 
@@ -511,6 +512,7 @@ def test_empty_flex_dataset_is_reported_as_such():
     )
 
     assert "FLEX DATASET EMPTY" in lines[0]
+    assert "legacy" not in lines[0], "the counts are live fills: nothing reads the legacy table"
 
 
 # ── what a pull reports about the Drive backup and the dataset's soundness (2.2.0) ──
@@ -596,3 +598,69 @@ def test_what_the_pull_tool_records_is_what_last_pull_reads_back(toolkit, monkey
     assert (outcome.archive_ok, outcome.archive_reason) == (False, "unknown attribute fooBar")
     assert (outcome.backup, outcome.valid) == ("failed", True)
     assert outcome.problems == ("archive", "backup")
+
+
+def test_import_flex_file_says_when_the_statement_was_not_stored(toolkit, tmp_path):
+    """Since 2.2.0 a refused statement's rows are in no table, so 'Imported N trades' would be false."""
+    from unittest.mock import patch
+
+    from ibkr_core_mcp.flex_query import FlexArchiveResult
+
+    allowed_root = tmp_path / ".ibkr_core"
+    allowed_root.mkdir()
+    xml_file = allowed_root / "flex_test.xml"
+    xml_file.write_text("<FlexQueryResponse/>")
+    mock_flex_instance = MagicMock()
+    mock_flex_instance.import_from_file.return_value = [{"time": "2024-03-01T10:00:00", "symbol": "AAPL"}]
+    mock_flex_instance.last_archive_result = FlexArchiveResult(
+        ok=False,
+        src_file="flex_test.xml",
+        kind="schema-drift",
+        reason="<Trade> has attribute(s) the schema does not know: ['x']",
+    )
+
+    with (
+        patch("pathlib.Path.home", return_value=tmp_path),
+        patch("ibkr_core_mcp.flex_query.FlexQueryClient", return_value=mock_flex_instance),
+    ):
+        text, fig = toolkit.execute("import_flex_file", {"path": str(xml_file)})
+
+    assert fig is None
+    assert "flex_test.xml NOT stored (schema-drift)" in text
+    assert "Imported" not in text
+
+
+def test_sync_flex_archive_names_a_statement_that_was_not_stored(toolkit):
+    from unittest.mock import patch
+
+    toolkit._store.get_trade_date_coverage.return_value = {
+        "oldest": "2024-01-01",
+        "newest": "2024-12-31",
+        "total_trades": 80,
+        "stale": False,
+        "gaps": [],
+    }
+    mock_flex_instance = MagicMock()
+    mock_flex_instance.sync_archive_from_drive.return_value = {
+        "files": 2,
+        "trades": 80,
+        "processed": [
+            {"file": "a.xml", "trades": 80, "range": "2024-01-01 → 2024-12-31", "stored": True, "reason": None},
+            {
+                "file": "b.xml",
+                "trades": 70,
+                "range": "2025-01-01 → 2025-12-31",
+                "stored": False,
+                "reason": "schema-drift: new field",
+            },
+        ],
+    }
+
+    with patch("ibkr_core_mcp.flex_query.FlexQueryClient", return_value=mock_flex_instance):
+        text, fig = toolkit.execute("sync_flex_archive", {})
+
+    assert fig is None
+    assert "⚠ b.xml: NOT stored (schema-drift: new field)" in text
+    assert "b.xml: 70 trades" not in text
+    assert "a.xml: 80 trades" in text
+    assert text.splitlines()[0] == "Imported 80 trades from 1 file(s):", "only what was stored; no clause"

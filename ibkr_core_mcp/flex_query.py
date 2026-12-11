@@ -338,7 +338,9 @@ class FlexQueryClient:
     def sync_archive_from_drive(self) -> dict[str, Any]:
         """Download all XML files from account_data/ on Drive and import them into SQLite.
 
-        Returns a summary: files processed, total trades upserted, and coverage stats.
+        Returns a summary: files processed, the trades of the statements that were stored, and
+        coverage stats. Each processed entry says whether its statement was stored (`stored`,
+        with `reason` when not): since 2.2.0 none of a refused statement's rows are stored.
         """
         import tempfile
         from pathlib import Path
@@ -355,13 +357,18 @@ class FlexQueryClient:
                 tmp_path = tmp.name
             try:
                 trades = self.import_from_file(tmp_path)
-                total_trades += len(trades)
+                archive = self.last_archive_result
+                stored = archive is not None and archive.ok
+                if stored:
+                    total_trades += len(trades)
                 dates = sorted(t["time"][:10] for t in trades) if trades else []
                 processed.append(
                     {
                         "file": filename,
                         "trades": len(trades),
                         "range": f"{dates[0]} → {dates[-1]}" if dates else "no trades",
+                        "stored": stored,
+                        "reason": None if stored or archive is None else f"{archive.kind}: {archive.reason}",
                     }
                 )
             finally:

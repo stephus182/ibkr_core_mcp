@@ -793,3 +793,20 @@ def test_a_store_that_cannot_be_opened_is_reported_and_the_pull_still_returns(ar
     result = archive_client.last_archive_result
     assert (len(returned), result.ok, result.kind) == (1, False, "database")
     archive_client._cache.upload_account_file_bytes.assert_called_once()
+
+
+def test_sync_archive_from_drive_marks_a_statement_that_was_not_stored(archive_client):
+    from tests.flex_fixtures import statement, trade
+
+    archive_client._cache.download_account_files.return_value = [
+        ("good.xml", statement(trade()).encode()),
+        ("drift.xml", _drifted_statement().encode()),
+    ]
+
+    result = archive_client.sync_archive_from_drive()
+
+    by_file = {p["file"]: p for p in result["processed"]}
+    assert by_file["good.xml"]["stored"] is True
+    assert by_file["drift.xml"]["stored"] is False
+    assert "schema-drift" in by_file["drift.xml"]["reason"]
+    assert result["trades"] == 1, "a refused statement's trades are not counted as imported"

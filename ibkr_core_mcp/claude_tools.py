@@ -509,16 +509,15 @@ def _format_coverage(cov: dict[str, Any]) -> list[str]:
     The staleness note carries the verdict's own evidence — the newest statement held
     (IBKR's `toDate`) against the weekday before today (ET), the rule
     `SQLiteStore.get_trade_date_coverage` applies — in the words claudia_ui's startup line
-    uses. `newest`/`days_since_newest` come from the legacy `trades` table and never appear
-    in it: mixing the two once produced the self-contradictory "⚠ DATA STALE (0d old)" — a
-    warning whose own evidence said nothing was wrong, prescribing the command that had just
-    failed.
+    uses. `newest`/`days_since_newest` count live placeholders too (a fill's own date, before its
+    statement) and never appear in it: mixing the two once produced the self-contradictory
+    "⚠ DATA STALE (0d old)" — a warning whose own evidence said nothing was wrong, prescribing the
+    command that had just failed.
     """
     stale_note = ""
     if cov.get("flex_dataset_empty"):
         stale_note = (
-            " ⚠ FLEX DATASET EMPTY — the counts below are from the legacy trades table; "
-            "the complete Flex dataset holds no settled rows"
+            " ⚠ FLEX DATASET EMPTY — no settled trade is held; these counts are live fills not yet on a statement"
         )
     elif cov.get("stale"):
         held = cov.get("statement_through")
@@ -3585,15 +3584,13 @@ class ClaudeToolkit:
         )
 
         lines = []
-        # The complete-capture write into flex_* can refuse (IBKR added a field) while
-        # the legacy trades upsert succeeds. That refusal used to reach a log line and
-        # nowhere else, so this message reported a clean sync over a dataset that had
-        # silently stopped receiving rows. It leads, because everything below it is the
-        # legacy table's view.
+        # The statement is stored in one place, the flex_* tables. When that write refuses
+        # (IBKR added a field), none of the statement's rows are stored, and this leads: the count
+        # line below says what IBKR sent, not what the store holds.
         if archive and not archive.ok:
             lines.append(
-                f"⚠ Flex archive NOT updated ({archive.kind}): {archive.reason}\n"
-                f"  The legacy trades table DID update — the counts below describe legacy data only.\n"
+                f"⚠ Flex statement NOT stored ({archive.kind}): {archive.reason}\n"
+                f"  None of its rows were stored; the coverage below is the store as it was.\n"
                 f"  Fix: {archive.remedy}"
             )
         lines.append(f"Flex sync complete: {len(trades)} trades fetched for account {account_id}.")
@@ -3618,9 +3615,14 @@ class ClaudeToolkit:
             return redact_error(e), None
         if result["files"] == 0:
             return "No XML files found in account_data/ on Drive.", None
-        lines = [f"Imported {result['trades']} trades from {result['files']} file(s):"]
-        for p in result.get("processed", []):
-            lines.append(f"  {p['file']}: {p['trades']} trades ({p['range']})")
+        processed = result.get("processed", [])
+        refused = sum(1 for p in processed if not p.get("stored", True))
+        lines = [f"Imported {result['trades']} trades from {result['files'] - refused} file(s):"]
+        for p in processed:
+            if p.get("stored", True):
+                lines.append(f"  {p['file']}: {p['trades']} trades ({p['range']})")
+            else:
+                lines.append(f"  ⚠ {p['file']}: NOT stored ({p.get('reason')}) — none of its rows were stored")
         lines.extend(_format_coverage(self._store.get_trade_date_coverage()))
         return "\n".join(lines), None
 
@@ -3653,6 +3655,12 @@ class ClaudeToolkit:
             return f"File not found: {path}", None
         flex = FlexQueryClient(self._config, self._store, self._cache)
         trades = flex.import_from_file(str(resolved))
+        archive = flex.last_archive_result
+        if archive is not None and not archive.ok:
+            return (
+                f"⚠ {Path(path).name} NOT stored ({archive.kind}): {archive.reason}\n"
+                f"  None of its rows were stored. Fix: {archive.remedy}"
+            ), None
         if not trades:
             return f"No trades found in {path}.", None
         dates = sorted(t["time"][:10] for t in trades)

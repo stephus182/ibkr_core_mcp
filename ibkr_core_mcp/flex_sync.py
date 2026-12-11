@@ -308,7 +308,8 @@ class PullOutcome:
     trades_fetched: int | None
     archive_ok: bool | None
     """Whether the statement reached the `flex_*` tables. False means the archive refused it
-    (a Flex field it does not know) while the legacy table still updated."""
+    (a Flex field it does not know): since 2.2.0 none of that pull's rows are stored then; before
+    2.2.0 only the legacy table updated."""
     archive_reason: str | None
     backup: str | None
     """`FlexBackupResult.status`: `uploaded`, `unchanged`, `failed` or `not-configured`. With
