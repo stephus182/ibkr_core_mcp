@@ -810,3 +810,17 @@ def test_sync_archive_from_drive_marks_a_statement_that_was_not_stored(archive_c
     assert by_file["drift.xml"]["stored"] is False
     assert "schema-drift" in by_file["drift.xml"]["reason"]
     assert result["trades"] == 1, "a refused statement's trades are not counted as imported"
+
+
+def test_a_refused_pull_is_not_marked_verified_in_the_manifest(archive_client):
+    """`verified_at` was set on every pull ("import is verified by definition"), a refused one
+    included. It is NULL for a statement that was not stored, and set once one is."""
+    from tests.flex_fixtures import statement, trade
+
+    _pull(archive_client, _drifted_statement())
+    refused = archive_client._store.get_flex_import_log()
+
+    _pull(archive_client, statement(trade()))  # same day, same reference: the same manifest row
+    stored = archive_client._store.get_flex_import_log()
+
+    assert [(len(rows), rows[0]["verified_at"] is None) for rows in (refused, stored)] == [(1, True), (1, False)]

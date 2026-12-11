@@ -481,11 +481,11 @@ def _not_kept_text(still_open: pd.DataFrame) -> str:
 
 def _dupe_note(raw_count: int, unique_count: int, verbose: bool = False) -> str:
     """Format the within-file duplicate-tradeID warning shared by _verify_flex_import's
-    three status branches (pre-validated / hash-verified / cross-checked).
+    status lines (missing / pre-validated / hash-verified / cross-checked).
 
     Returns "" when raw_count == unique_count (no duplicates). `verbose` appends
-    "(within-file duplicate tradeIDs)" for the pre-validated branch, matching its
-    original wording; the other two branches use the terser form.
+    "(within-file duplicate tradeIDs)" for a manual archive, matching its original
+    wording; an auto-synced file gets the terser form.
     """
     if raw_count == unique_count:
         return ""
@@ -3684,13 +3684,18 @@ class ClaudeToolkit:
     def _verify_flex_import(self, inputs: dict[str, Any]) -> tuple[str, Any]:
         """Verify Flex import completeness against source XML archives on Drive.
 
-        For each XML in account_data/:
+        Every XML in account_data/ is checked against the Flex dataset: a file with a
+        tradeID the dataset does not hold is listed as missing, whatever the manifest says
+        of it. Until 2.2.0 two kinds of file skipped that check, and a statement the import
+        had refused read "hash verified" above a count of its own trades as missing
+        (found 2026-12-10). When nothing is missing:
           - Manual archives (ClaudIA_Full_Activity_*.xml): registered in the manifest
-            as pre-validated on first encounter; never re-verified (user confirmed integrity).
+            as pre-validated on first encounter; their hash is never re-checked (user
+            confirmed integrity).
           - Auto-synced archives (flex_U*.xml): manifest entry written at sync time with
-            SHA-256 and verified_at already set. On re-check: download, compare SHA-256
-            to manifest — if hash matches, import is confirmed complete without a full
-            tradeID scan. If hash differs (file modified after sync), full cross-check runs.
+            SHA-256. If the hash matches, the file is the one that was synced ("hash
+            verified"). If it differs or there is no entry, it is reported as
+            cross-checked and the manifest entry is rewritten.
 
         Flags within-file duplicate tradeIDs (raw_count != unique_count) — should never
         occur from IBKR but is surfaced transparently if it does.
@@ -3748,6 +3753,26 @@ class ClaudeToolkit:
                 continue
 
             entry = self._store.get_flex_import_entry(filename)
+            all_xml_ids |= unique_ids
+
+            # Every file, before anything is reported complete: does the dataset hold it?
+            missing = unique_ids - db_ids
+            if missing:
+                if is_manual:
+                    reason = "pre-validated archive"
+                elif entry is None:
+                    reason = "first check"
+                elif entry["sha256"] != sha256:
+                    reason = "hash mismatch — file changed since sync"
+                else:
+                    reason = "hash unchanged since sync"
+                dupe_note = _dupe_note(raw_count, len(unique_ids), verbose=is_manual)
+                file_lines.append(
+                    f"  ✗ {len(missing)} missing  {filename}  ({len(unique_ids)} in XML, {reason}){dupe_note}"
+                )
+                file_lines.append(f"    Missing tradeIDs (first 5): {sorted(missing)[:5]}")
+                issues.append(filename)
+                continue
 
             if is_manual:
                 # Manual archives are pre-validated. Register in manifest on first encounter;
@@ -3764,40 +3789,29 @@ class ClaudeToolkit:
                     )
                 dupe_note = _dupe_note(raw_count, len(unique_ids), verbose=True)
                 file_lines.append(f"  ✓ pre-validated  {filename}  ({len(unique_ids)} tradeIDs){dupe_note}")
-                all_xml_ids |= unique_ids
                 continue
 
             # Auto-synced file: check hash against manifest.
             if entry is not None and entry["sha256"] == sha256:
-                # Hash matches what was recorded at sync time — import is confirmed complete.
+                # The file is the one recorded at sync time, and the dataset holds its trades.
                 self._store.mark_flex_import_verified(filename, now)
                 dupe_note = _dupe_note(raw_count, len(unique_ids))
                 file_lines.append(f"  ✓ hash verified  {filename}  ({len(unique_ids)} tradeIDs){dupe_note}")
-                all_xml_ids |= unique_ids
                 continue
 
-            # Hash mismatch or first encounter for an auto file: full cross-check.
+            # Hash mismatch or first encounter for an auto file, nothing missing.
             reason = "first check" if entry is None else "hash mismatch — file changed since sync"
-            missing = unique_ids - db_ids
             dupe_note = _dupe_note(raw_count, len(unique_ids))
-            if missing:
-                file_lines.append(
-                    f"  ✗ {len(missing)} missing  {filename}  ({len(unique_ids)} in XML, {reason}){dupe_note}"
-                )
-                file_lines.append(f"    Missing tradeIDs (first 5): {sorted(missing)[:5]}")
-                issues.append(filename)
-            else:
-                file_lines.append(f"  ✓ cross-checked  {filename}  ({len(unique_ids)} tradeIDs, {reason}){dupe_note}")
-                self._store.log_flex_import(
-                    filename=filename,
-                    sha256=sha256,
-                    trade_id_count=len(unique_ids),
-                    raw_trade_count=raw_count,
-                    source=source,
-                    imported_at=entry["imported_at"] if entry else now,
-                    verified_at=now,
-                )
-            all_xml_ids |= unique_ids
+            file_lines.append(f"  ✓ cross-checked  {filename}  ({len(unique_ids)} tradeIDs, {reason}){dupe_note}")
+            self._store.log_flex_import(
+                filename=filename,
+                sha256=sha256,
+                trade_id_count=len(unique_ids),
+                raw_trade_count=raw_count,
+                source=source,
+                imported_at=entry["imported_at"] if entry else now,
+                verified_at=now,
+            )
 
         total_missing = all_xml_ids - db_ids
         lines = [

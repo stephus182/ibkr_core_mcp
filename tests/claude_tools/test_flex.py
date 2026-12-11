@@ -167,14 +167,77 @@ def test_verify_flex_import_checks_the_flex_dataset_not_the_legacy_table(toolkit
 
 
 def test_verify_flex_import_manual_pre_validated(toolkit):
-    """Manual archive (ClaudIA_Full_Activity_*.xml) reported as pre-validated, not cross-checked."""
-    toolkit._cache.download_account_files.return_value = [("ClaudIA_Full_Activity_123120.xml", _FLEX_XML_A)]
+    """A manual archive (ClaudIA_Full_Activity_*.xml) the dataset holds is reported pre-validated."""
+    _seed_dataset(toolkit, 9000001, 9000002)
+    toolkit._cache.download_account_files.return_value = [
+        ("ClaudIA_Full_Activity_123120.xml", _archived_statement(9000001, 9000002))
+    ]
     toolkit._store.get_flex_import_entry.return_value = None  # first encounter
 
     result, _ = toolkit.execute("verify_flex_import", {})
-    assert "pre-validated" in result
-    # Manual files are not cross-checked against SQLite
-    assert "missing" not in result.lower() or "0" in result
+
+    assert "✓ pre-validated  ClaudIA_Full_Activity_123120.xml" in result
+    assert "Missing from SQLite             : 0" in result
+    assert "Result: all source tradeIDs confirmed present" in result
+    toolkit._store.log_flex_import.assert_called_once()
+
+
+def test_verify_flex_import_flags_a_manual_archive_the_dataset_does_not_hold(toolkit):
+    """Until 2.2.0 this read "pre-validated" and "all source tradeIDs confirmed present", above
+    "Missing from SQLite : 2": a manual archive was never compared with the dataset."""
+    toolkit._cache.download_account_files.return_value = [
+        ("ClaudIA_Full_Activity_123120.xml", _archived_statement(9000001, 9000002))
+    ]
+    toolkit._store.get_flex_import_entry.return_value = None
+
+    result, _ = toolkit.execute("verify_flex_import", {})
+
+    assert "✗ 2 missing  ClaudIA_Full_Activity_123120.xml  (2 in XML, pre-validated archive)" in result
+    assert "✓ pre-validated" not in result
+    assert "Action: re-import 1 file(s)" in result
+    assert "Result: all source tradeIDs confirmed present" not in result
+    toolkit._store.log_flex_import.assert_not_called()
+
+
+def test_verify_flex_import_does_not_call_a_refused_statement_verified(toolkit):
+    """A pull the Flex import refused leaves its XML on Drive and its hash in the manifest.
+
+    Until 2.2.0 the matching hash alone made the file "hash verified", and the last line said
+    all tradeIDs were present while the line above it counted the refused statement's as
+    missing (measured 2026-12-10). The first file was stored; the second was refused.
+    """
+    import hashlib
+
+    stored, refused = _archived_statement(9000001), _archived_statement(9000002)
+    _seed_dataset(toolkit, 9000001)
+    toolkit._cache.download_account_files.return_value = [
+        ("flex_U123_2024-01-01_REF1.xml", stored),
+        ("flex_U123_2024-01-02_REF2.xml", refused),
+    ]
+    entries = {
+        "flex_U123_2024-01-01_REF1.xml": {
+            "sha256": hashlib.sha256(stored).hexdigest(),
+            "imported_at": "2024-01-01T00:00:00",
+            "verified_at": "2024-01-01T00:00:00",
+        },
+        # verified_at set: the row a refused pull wrote before 2.2.0. A 2.2.0 pull leaves it NULL.
+        "flex_U123_2024-01-02_REF2.xml": {
+            "sha256": hashlib.sha256(refused).hexdigest(),
+            "imported_at": "2024-01-02T00:00:00",
+            "verified_at": "2024-01-02T00:00:00",
+        },
+    }
+    toolkit._store.get_flex_import_entry.side_effect = entries.get
+
+    result, _ = toolkit.execute("verify_flex_import", {})
+
+    assert "✓ hash verified  flex_U123_2024-01-01_REF1.xml" in result
+    assert "✗ 1 missing  flex_U123_2024-01-02_REF2.xml  (1 in XML, hash unchanged since sync)" in result
+    assert "Missing from SQLite             : 1" in result
+    assert "Action: re-import 1 file(s)" in result
+    assert "Result: all source tradeIDs confirmed present" not in result
+    toolkit._store.mark_flex_import_verified.assert_called_once()
+    assert toolkit._store.mark_flex_import_verified.call_args.args[0] == "flex_U123_2024-01-01_REF1.xml"
 
 
 def test_verify_flex_import_no_drive(toolkit):

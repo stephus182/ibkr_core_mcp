@@ -396,11 +396,12 @@ class FlexQueryClient:
         seconds for nothing. A fingerprint that cannot be taken uploads — unknown is not
         "unchanged". The outcome is kept on `last_backup_result`.
 
-        After the statement is stored, _archive_and_log uploads the raw XML to Drive
-        account_data/ and writes a row to flex_import_log with SHA-256, trade_id_count,
-        raw_trade_count, and verified_at set to now (import is complete by definition).
-        The archive and manifest steps are non-fatal — a Drive failure does not abort
-        a successful sync; trades are already in SQLite before the upload is attempted.
+        Whether or not the statement was stored, _archive_and_log uploads the raw XML to
+        Drive account_data/ and writes a row to flex_import_log with SHA-256,
+        trade_id_count and raw_trade_count. verified_at is set to now when the statement
+        was stored and left NULL when it was refused, so the manifest never calls a
+        refused statement verified. The archive and manifest steps are non-fatal: a
+        Drive failure does not abort the sync.
 
         start_date / end_date override the date range configured in the Flex query.
         Format: YYYYMMDD (e.g. "20260101"). Max range: 365 days.
@@ -415,12 +416,12 @@ class FlexQueryClient:
         ref_code, url = self._send_request(start_date=start_date, end_date=end_date)
         xml_text = self._get_statement(url, ref_code)
         trades = self._parse_trades(xml_text)
-        self._store_full_statement(xml_text, f"flex_{account_id}_{ref_code}.xml")
+        stored = self._store_full_statement(xml_text, f"flex_{account_id}_{ref_code}.xml").ok
         try:
-            self._archive_and_log(xml_text, account_id, ref_code)
+            self._archive_and_log(xml_text, account_id, ref_code, stored=stored)
         except Exception as exc:
-            # Drive archive and manifest log are supplementary — trades already in SQLite.
-            # A Drive auth failure must not abort a successful sync.
+            # Drive archive and manifest log are supplementary.
+            # A Drive auth failure must not abort the sync.
             log.warning("flex_query: archive/manifest step failed: %s", exc, exc_info=True)
         self.last_backup_result = self._backup_if_changed(before)
         return trades
@@ -463,7 +464,7 @@ class FlexQueryClient:
         cfg = self._config
         return self._cache is not None and bool(cfg.gdrive_account_folder_id or cfg.gdrive_folder_id)
 
-    def _archive_and_log(self, xml_text: str, account_id: str, ref_code: str) -> None:
+    def _archive_and_log(self, xml_text: str, account_id: str, ref_code: str, *, stored: bool) -> None:
         """Archive raw Flex XML to Drive account_data/ and record it in the import manifest.
 
         Filename: flex_{account_id}_{date}_{ref_code}.xml  (auto-synced naming convention)
@@ -472,8 +473,10 @@ class FlexQueryClient:
         - Extracts unique tradeID count and raw <Trade> element count for the manifest.
         - raw_trade_count != trade_id_count would indicate within-file duplicate tradeIDs
           (should never occur from IBKR, flagged transparently if it does).
-        - Sets verified_at = import timestamp because the tradeIDs were just upserted
-          to SQLite; the import is complete at this point by definition.
+        - Sets verified_at = import timestamp when `stored` is true: the statement's rows
+          were just written to the Flex dataset. When the statement was refused
+          (`stored` false) verified_at stays NULL, and `verify_flex_import` reports the
+          file's tradeIDs as missing until it is imported.
         """
         import hashlib
         from datetime import UTC, datetime
@@ -493,7 +496,7 @@ class FlexQueryClient:
             raw_trade_count=raw_count,
             source="auto",
             imported_at=now,
-            verified_at=now,  # tradeIDs were just upserted — import is verified at this moment
+            verified_at=now if stored else None,  # NULL: a refused statement is not verified
         )
 
     def _send_request(
