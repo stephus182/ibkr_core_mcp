@@ -31,7 +31,7 @@ import requests
 from ibkr_core_mcp.config import Config
 from ibkr_core_mcp.exceptions import FlexQueryError
 from ibkr_core_mcp.flex_sync import dataset_fingerprint
-from ibkr_core_mcp.redaction import redact_error
+from ibkr_core_mcp.redaction import redact_error, redact_text
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +47,11 @@ class FlexArchiveResult:
 
     ``kind`` is one of ``schema-drift`` (regenerate the schema), ``parser-drift``,
     ``database``, or ``unexpected``; ``None`` when :attr:`ok`.
+
+    ``reason`` is the exception's text through `redact_text`: one line, secret shapes
+    scrubbed, at most 300 characters. The Flex tools show it to the model and the session
+    log keeps it, so it is redacted here, where it is built, and not by each tool that
+    prints it (2.2.0). The whole text stays in the log line written beside it.
     """
 
     ok: bool
@@ -313,19 +318,19 @@ class FlexQueryClient:
             result = FlexArchiveResult(ok=True, src_file=src_file, rows=written)
         except FlexImportError as exc:
             log.error("flex archive: %s not stored in flex_* tables: %s", src_file, exc)
-            result = FlexArchiveResult(False, src_file, {}, "schema-drift", str(exc))
+            result = FlexArchiveResult(False, src_file, {}, "schema-drift", redact_text(str(exc)))
         except ValueError as exc:
             # flex_store's own drift guard ("parser produced no value for ..."). It was
             # previously caught by the blanket handler below and reported identically to
             # a transient failure, losing the one detail that says what to do about it.
             log.error("flex archive: parser drift storing %s: %s", src_file, exc)
-            result = FlexArchiveResult(False, src_file, {}, "parser-drift", str(exc))
+            result = FlexArchiveResult(False, src_file, {}, "parser-drift", redact_text(str(exc)))
         except sqlite3.Error as exc:
             log.error("flex archive: database failure storing %s: %s", src_file, exc)
-            result = FlexArchiveResult(False, src_file, {}, "database", str(exc))
+            result = FlexArchiveResult(False, src_file, {}, "database", redact_text(str(exc)))
         except Exception as exc:  # never fail a completed trade sync
             log.error("flex archive: unexpected failure storing %s: %s", src_file, exc, exc_info=True)
-            result = FlexArchiveResult(False, src_file, {}, "unexpected", str(exc))
+            result = FlexArchiveResult(False, src_file, {}, "unexpected", redact_text(str(exc)))
 
         self.last_archive_result = result
         return result

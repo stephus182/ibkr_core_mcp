@@ -13,6 +13,7 @@ probed: the Flex token in `?t=…` appears verbatim in the exception text
 from __future__ import annotations
 
 import ast
+import sqlite3
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -354,3 +355,53 @@ def test_the_suspend_lock_release_warning_collapses_the_home_directory(tmp_path,
     lines = [r.getMessage() for r in caplog.records if "suspend lock" in r.getMessage()]
     assert len(lines) == 1, lines
     assert str(home) not in lines[0] and "~/.ibkr_core/session.suspend" in lines[0], lines[0]
+
+
+_REFUSAL_TEXT = "access_token=SECRETFLEXFILE " + "FREE TEXT FROM THE FILE " * 40 + "\nsecond line"
+
+
+@pytest.mark.parametrize(
+    ("kind", "raised"),
+    [
+        ("schema-drift", None),  # the real parser, on a file that is not a statement
+        ("parser-drift", ValueError(_REFUSAL_TEXT)),
+        ("database", sqlite3.OperationalError(_REFUSAL_TEXT)),
+        ("unexpected", RuntimeError(_REFUSAL_TEXT)),
+    ],
+)
+def test_the_reason_a_flex_statement_was_refused_is_redacted_where_it_is_built(mock_config, monkeypatch, kind, raised):
+    """`FlexArchiveResult.reason` is shown by the Flex tools and kept in the session log.
+
+    It was `str(exc)`: one line of 1,703 characters for a statement with sixty attributes the
+    schema does not know, and for a file that is not a statement the file's own text, a secret
+    shape intact (measured 2026-12-10). The tools interpolate `archive.reason`, not an
+    exception, so the source-reading test above cannot see it. This one drives each of the
+    four ways the write can refuse, with a canary.
+    """
+    from ibkr_core_mcp.flex_query import FlexQueryClient
+    from ibkr_core_mcp.store import SQLiteStore
+    from tests.flex_fixtures import statement, trade
+
+    store = SQLiteStore(mock_config)
+    store.initialize()
+    client = FlexQueryClient(mock_config, store, MagicMock())
+    if raised is None:
+        xml = (
+            "<FlexStatementResponse><Status>Warn</Status><ErrorCode>1019</ErrorCode>"
+            f"<ErrorMessage>{_REFUSAL_TEXT}</ErrorMessage></FlexStatementResponse>"
+        )
+    else:
+        xml = statement(trade())
+
+        def refuse(parsed):
+            raise raised
+
+        monkeypatch.setattr(store, "upsert_flex_statement", refuse)
+
+    result = client._store_full_statement(xml, "probe.xml")
+
+    assert (result.ok, result.kind) == (False, kind)
+    assert result.reason is not None
+    assert "SECRETFLEXFILE" not in result.reason, result.reason
+    assert len(result.reason) <= 300, len(result.reason)
+    assert "\n" not in result.reason
