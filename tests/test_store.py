@@ -1,4 +1,5 @@
 from datetime import UTC, date, datetime
+from pathlib import Path
 
 import pytest
 
@@ -565,7 +566,8 @@ def test_get_latest_pnl_filters_by_account(store):
 
 def test_parse_stream_execution_output_matches_upsert_trades_shape(store):
     """Catches shape drift: _parse_stream_execution's dict keys must match what
-    upsert_trades() expects, since the mcp_server WS path feeds one into the other."""
+    upsert_trades() expects. Until 2.2.0 the mcp_server WS path fed one into the other;
+    the deprecated writer still takes the same ten-key record."""
     from ibkr_core_mcp.streaming import TradeExecution, _parse_stream_execution
 
     ex = TradeExecution(
@@ -590,9 +592,9 @@ def test_parse_stream_execution_output_matches_upsert_trades_shape(store):
 # Two timestamp formats in one table (found live 2026-08-05)
 # ---------------------------------------------------------------------------
 #
-# `trades` is written by two paths that disagree about the format of `time`:
-# flex_query writes ISO (`2026-08-04T14:21:42`), while the live CP API path
-# (claude_tools) and the streaming path write IBKR's compact `20260804-14:21:42`.
+# Until 2.2.0 `trades` was written by paths that disagreed about the format of `time`:
+# flex_query wrote ISO (`2026-08-04T14:21:42`), while the live CP API path
+# (claude_tools) and the streaming path wrote IBKR's compact `20260804-14:21:42`.
 # `upsert_trades`'s ON CONFLICT deliberately does not update `time`, so a row captured
 # live keeps the compact form permanently.
 #
@@ -663,11 +665,11 @@ def test_an_execution_captured_live_and_then_settled_is_counted_once(store, mock
     from tests.flex_fixtures import statement, trade
 
     live = {**_live_trade("0000aaaa.60000001.01.01", "20260601-13:30:01"), "symbol": "TEST"}
-    store.upsert_trades([live])  # what get_trades(source='live') writes: the legacy row …
+    store.upsert_trades([live])  # what get_trades(source='live') wrote until 2.2.0: the legacy row …
     store.upsert_flex_trades_from_live([live])  # … and the placeholder
     assert store.get_trade_date_coverage()["total_trades"] == 1
 
-    store.upsert_trades([_trade("700000001", "2026-06-01")])  # what a pull writes: the legacy row …
+    store.upsert_trades([_trade("700000001", "2026-06-01")])  # what a pull wrote until 2.2.0: the legacy row …
     store.upsert_flex_statement(parse_statement(statement(trade()), "s.xml"))  # … and the statement
 
     with store._connect() as conn:
@@ -1331,3 +1333,20 @@ class K:
         return conn.execute("SELECT 1 FROM flex_trade f JOIN trades t ON 1=1")
 '''
     assert _legacy_table_reads("x.py", snippet) == {("x.py", "<module>"), ("x.py", "reader"), ("x.py", "joined")}
+
+
+@pytest.mark.parametrize(
+    ("name", "call"),
+    [
+        ("get_trades", lambda s: s.get_trades()),
+        ("get_all_execution_ids", lambda s: s.get_all_execution_ids()),
+        ("upsert_trades", lambda s: s.upsert_trades([])),
+    ],
+)
+def test_the_legacy_trades_methods_warn_that_the_table_is_no_longer_written(store, name, call):
+    with pytest.warns(
+        DeprecationWarning,
+        match=rf"SQLiteStore\.{name} is deprecated since 2\.2\.0.*no longer writes or reads the legacy `trades` table",
+    ) as caught:
+        call(store)
+    assert Path(caught[0].filename).name == "test_store.py", "the warning points at the caller, not at store.py"

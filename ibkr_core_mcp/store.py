@@ -16,6 +16,7 @@ import json
 import logging
 import sqlite3
 import stat
+import warnings
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -164,6 +165,17 @@ _FUTURES_SCHEDULE: dict[str, Any] = {
 }
 
 
+def _warn_legacy_trades(method: str, instead: str) -> None:
+    """The one deprecation notice of the three methods on the legacy `trades` table (2.2.0)."""
+    warnings.warn(
+        f"SQLiteStore.{method} is deprecated since 2.2.0 and will be removed in 3.0: "
+        "ibkr_core_mcp no longer writes or reads the legacy `trades` table, so its rows stop at "
+        f"the upgrade. {instead}",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+
+
 class SQLiteStore:
     """Persistent SQLite store for ibkr_core_mcp local data.
 
@@ -171,10 +183,11 @@ class SQLiteStore:
     WAL journal mode is enabled on every connection for safe concurrent reads.
 
     Tables:
-      trades             — LEGACY: statement and live executions, ten fields each; still
-                           written, read by nothing in the package since 2.2.0 (register
-                           F20 — see `get_trades`). The trade record is the generated
-                           `flex_*` dataset (`flex_store`), read through `flex_dataset`
+      trades             — LEGACY: ten fields a row; kept with its rows, written and read by
+                           nothing in the package since 2.2.0 (register F20). `initialize()`
+                           still creates it, and three deprecated methods still open it,
+                           and warn. The trade record is the generated `flex_*` dataset
+                           (`flex_store`), read through `flex_dataset`
       flex_import_log    — SHA-256 integrity manifest for imported Flex XML files
       position_snapshots — timestamped position snapshots
       backtest_results   — vectorised backtest run history
@@ -366,18 +379,25 @@ class SQLiteStore:
     def upsert_trades(self, trades: list[dict[str, Any]]) -> None:
         """Insert or update trades by execution_id.
 
-        `time` is normalised to ISO on the way in. Three paths write this table and two
-        of them disagreed about the format: `flex_query` writes ISO
-        (`2026-08-04T14:21:42`) while the live CP API path and the streaming path write
-        IBKR's compact `20260804-14:21:42`. Because the ON CONFLICT clause below
-        deliberately does not update `time` — the first observation of a fill is the
-        authoritative one — a row captured live kept the compact form permanently.
+        **Deprecated since 2.2.0:** nothing in this package calls it, and the table it writes is
+        read by nothing. It warns.
+
+        `time` is normalised to ISO on the way in. Until 2.2.0 three paths wrote this table, and
+        two of them disagreed about the format: `flex_query` wrote ISO (`2026-08-04T14:21:42`)
+        while the live CP API path and the streaming path wrote IBKR's compact
+        `20260804-14:21:42`. Because the ON CONFLICT clause below deliberately does not update
+        `time` — the first observation of a fill is the authoritative one — a row captured live
+        kept the compact form permanently.
 
         Measured on the live store 2026-08-05: 38 of 1,206 rows (3%). They were invisible
         to `get_trade_date_coverage`, which matched on the ISO shape, so the newest date
         it could report was 2026-08-04 while the table already held 2026-08-05. Normalising
         here means the read side no longer has to know that two formats ever existed.
         """
+        _warn_legacy_trades(
+            "upsert_trades",
+            "A statement is stored by FlexQueryClient; a live fill by SQLiteStore.upsert_flex_trades_from_live.",
+        )
         self.initialize()
         # Ensure new optional columns exist in every row — older callers omit them
         rows = [
@@ -531,13 +551,14 @@ class SQLiteStore:
     def get_all_execution_ids(self) -> set[str]:
         """Return the set of all execution_ids stored in the LEGACY `trades` table.
 
-        **Deprecated since 2.2.0, with the table (register F20).** `verify_flex_import` no
-        longer calls it: it compares an archive's tradeIDs with the Flex dataset's
-        (`flex_dataset.FlexDataset.trade_ids`), because that is the dataset every reader
-        reports from. The set this returns mixes two id spaces — IBKR's `tradeID` for a row
-        a statement wrote, IBKR's exec id for a row captured live — which is why it is not
-        redefined in place. Does not modify data.
+        **Deprecated since 2.2.0, with the table (register F20).** It warns; the table is no
+        longer written (2.2.0). `verify_flex_import` no longer calls it: it compares an
+        archive's tradeIDs with the Flex dataset's (`flex_dataset.FlexDataset.trade_ids`),
+        because that is the dataset every reader reports from. The set this returns mixes two
+        id spaces — IBKR's `tradeID` for a row a statement wrote, IBKR's exec id for a row
+        captured live — which is why it is not redefined in place. Does not modify data.
         """
+        _warn_legacy_trades("get_all_execution_ids", "Use FlexDataset.trade_ids.")
         self.initialize()
         with self._connect() as conn:
             rows = conn.execute("SELECT execution_id FROM trades").fetchall()
@@ -625,9 +646,9 @@ class SQLiteStore:
         the operator's store, 1,388 rows for 1,255 executions, and 413 "trade dates" — the
         calendar date of each fill's clock time — for 393 IBKR trade dates; one of the five
         45-day gaps moved by three calendar days, because its edge was a Friday-evening FX fill
-        after the IdealPro day roll, which IBKR books to the Monday. Nothing in this package
-        reads the legacy table any more except the two public methods kept for outside
-        callers until it is retired (`get_trades`, `get_all_execution_ids`).
+        after the IdealPro day roll, which IBKR books to the Monday. Since 2.2.0 the package
+        neither reads nor writes the legacy table: `initialize()` still creates it, and three
+        deprecated public methods still open it.
 
         The *staleness* flag is one sentence (operator rule, claudia_ui 2026-09-28): **the
         store is current when it holds the statement for the weekday before today (ET)**.
@@ -942,12 +963,13 @@ class SQLiteStore:
         more, and a consumer should not either.** It carries no realised P&L for the 822 rows imported
         before 2026-05-26, and holds a fill captured live and later delivered by Flex under
         two ids. Trade history and realised P&L are `flex_dataset.FlexDataset.executions`
-        and `realised_window`. The method stays because it is public API and the table is
-        still written; both go together in a later release.
+        and `realised_window`. The package no longer writes the table either, so its rows stop
+        at the upgrade. It warns, and is removed in 3.0.
 
         `start`/`end` are compared with the row's ISO timestamp as text, so a date-only
         `end` excludes that day's fills.
         """
+        _warn_legacy_trades("get_trades", "Use FlexDataset.executions.")
         self.initialize()
         query, params = self._apply_filters("SELECT * FROM trades WHERE 1=1", [], symbol, start, end, "time")
         query += " ORDER BY time DESC"
