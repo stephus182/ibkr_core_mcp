@@ -1217,6 +1217,21 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   at the same time or later updates the row; rows of other tables keep the name they have.
   Two new tests, each seen failing first; a break of the fix line and one of the remedy are
   each caught.
+- **`verify_flex_import` lists a refused pull "refused at pull, re-import" until its file is
+  stored (review finding 1, 2026-12-11).** A refused pull leaves `verified_at` empty (above),
+  but the tool's tradeID check then marked the row verified whenever the dataset held the
+  file's tradeIDs: when the statement had no trade, or when other statements held all of its
+  trades. The daily query returns a 30-day window, so that is any pull whose newest day had
+  no fill: 11 of the 50 archived pulls (measured 2026-12-11). Reproduced on scratch stores;
+  no refusal is on record in the operator's store. A row the pull left empty is now listed
+  "✗ refused at pull, re-import  <file>  (N tradeIDs)", or "(…, refused at pull)" beside its
+  missing tradeIDs, counted under "Action: re-import", and never set by the check. Storing
+  that file through `sync_flex_archive` or `import_flex_file` sets it, through the new
+  `SQLiteStore.mark_refused_flex_import_stored`, which fills an empty `verified_at` only. No
+  earlier version wrote an empty `verified_at`, so no existing row reads as refused. Three
+  new tests, each seen failing first, and three breaks caught. One existing test handed in a
+  row no version writes (an auto row with a matching hash and no `verified_at`); it now
+  carries the time every stored pull wrote.
 - **Four sentences in the living docs still sent a reader to the legacy `trades` table
   (documentation only; nothing installed changes).** The usage example of
   `docs/flex-query-reference.md` called the deprecated `store.get_trades`; the `get_trades`

@@ -293,9 +293,20 @@ class FlexQueryClient:
         `sync_archive_from_drive`. It is what a refusal's reason, the log line and the stored
         rows' `src_file` name. The Drive sync used to write each file to a temporary copy and
         import that, so all three named `tmp….xml` (review finding 7, 2026-12-11).
+
+        Once stored, a manifest row of that name that a refused pull left unverified is marked
+        verified: `verify_flex_import` lists such a row "refused at pull, re-import" until then
+        (review finding 1). Non-fatal: the statement is already stored.
         """
+        from datetime import UTC, datetime
+
         trades = self._parse_trades(xml_text)
-        self._store_full_statement(xml_text, src_file)
+        if self._store_full_statement(xml_text, src_file).ok:
+            try:
+                if self._store.mark_refused_flex_import_stored(src_file, datetime.now(UTC).isoformat()):
+                    log.info("flex archive: %s, refused at pull, is now stored and marked verified", src_file)
+            except sqlite3.Error as exc:
+                log.warning("flex archive: %s is stored but its manifest row was not updated: %s", src_file, exc)
         return trades
 
     def _store_full_statement(self, xml_text: str, src_file: str) -> FlexArchiveResult:
@@ -412,7 +423,8 @@ class FlexQueryClient:
         Drive account_data/ and writes a row to flex_import_log with SHA-256,
         trade_id_count and raw_trade_count. verified_at is set to now when the statement
         was stored and left NULL when it was refused, so the manifest never calls a
-        refused statement verified. The archive and manifest steps are non-fatal: a
+        refused statement verified until its file is stored (`_archive_and_log`). The archive
+        and manifest steps are non-fatal: a
         Drive failure does not abort the sync.
 
         start_date / end_date override the date range configured in the Flex query.
@@ -487,8 +499,11 @@ class FlexQueryClient:
           (should never occur from IBKR, flagged transparently if it does).
         - Sets verified_at = import timestamp when `stored` is true: the statement's rows
           were just written to the Flex dataset. When the statement was refused
-          (`stored` false) verified_at stays NULL, and `verify_flex_import` reports the
-          file's tradeIDs as missing until it is imported.
+          (`stored` false) verified_at stays NULL, and `verify_flex_import` lists the file
+          "refused at pull, re-import" until the file itself is stored, by `sync_flex_archive`
+          or `import_flex_file` (`_import_text`), which sets it. A tradeID check never does:
+          the trades of a refused statement can all be held by other statements (review
+          finding 1, 2026-12-11).
         """
         import hashlib
         from datetime import UTC, datetime

@@ -127,7 +127,9 @@ def test_verify_flex_import_all_present(toolkit):
     toolkit._store.get_flex_import_entry.return_value = {
         "sha256": sha256_a,
         "imported_at": "2024-01-01T00:00:00",
-        "verified_at": None,
+        # Set, as every pull that stored its statement wrote it. NULL is what a refused pull
+        # leaves, and reads "refused at pull, re-import" (review finding 1, 2026-12-11).
+        "verified_at": "2024-01-01T00:00:00",
     }
 
     result, _ = toolkit.execute("verify_flex_import", {})
@@ -238,6 +240,37 @@ def test_verify_flex_import_does_not_call_a_refused_statement_verified(toolkit):
     assert "Result: all source tradeIDs confirmed present" not in result
     toolkit._store.mark_flex_import_verified.assert_called_once()
     assert toolkit._store.mark_flex_import_verified.call_args.args[0] == "flex_U123_2024-01-01_REF1.xml"
+
+
+def test_verify_flex_import_lists_a_file_refused_at_pull_and_never_marks_it_verified(toolkit):
+    """A refused pull leaves `verified_at` NULL, the only writer of NULL in any version. The
+    tradeID check alone read such a file "✓ hash verified" and set `verified_at` when it held no
+    trade, or when its trades were all stored by other statements (review finding 1,
+    reproduced 2026-12-11). Only storing the file itself ends the mark."""
+    import hashlib
+
+    _seed_dataset(toolkit, 9000001)
+    files = {
+        "flex_U123_2024-01-01_NONE.xml": _archived_statement(),  # no trade
+        "flex_U123_2024-01-02_HELD.xml": _archived_statement(9000001),  # its trade held by another
+        "flex_U123_2024-01-03_MISS.xml": _archived_statement(9000002),  # its trade missing
+    }
+    toolkit._cache.download_account_files.return_value = list(files.items())
+    toolkit._store.get_flex_import_entry.side_effect = lambda name: {
+        "sha256": hashlib.sha256(files[name]).hexdigest(),
+        "imported_at": "2024-01-01T00:00:00",
+        "verified_at": None,
+    }
+
+    result, _ = toolkit.execute("verify_flex_import", {})
+
+    assert "  ✗ refused at pull, re-import  flex_U123_2024-01-01_NONE.xml  (0 tradeIDs)" in result
+    assert "  ✗ refused at pull, re-import  flex_U123_2024-01-02_HELD.xml  (1 tradeIDs)" in result
+    assert "✗ 1 missing  flex_U123_2024-01-03_MISS.xml  (1 in XML, refused at pull)" in result
+    assert "✓" not in result
+    assert "Action: re-import 3 file(s)" in result
+    toolkit._store.mark_flex_import_verified.assert_not_called()
+    toolkit._store.log_flex_import.assert_not_called()
 
 
 def test_verify_flex_import_no_drive(toolkit):

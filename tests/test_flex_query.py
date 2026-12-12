@@ -894,3 +894,54 @@ def test_a_refused_pull_is_not_marked_verified_in_the_manifest(archive_client, m
     stored = archive_client._store.get_flex_import_log()
 
     assert [(len(rows), rows[0]["verified_at"] is None) for rows in (refused, stored)] == [(1, True), (1, False)]
+
+
+# ── a file refused at pull is marked verified once the file itself is stored ─────────
+#
+# `verify_flex_import` lists a manifest row the pull left NULL "refused at pull, re-import"
+# and never marks it verified by tradeID (review finding 1, 2026-12-11). Importing that file
+# again, once it can be stored, is what ends the mark.
+
+
+def test_sync_archive_from_drive_marks_a_file_refused_at_pull_verified_once_it_is_stored(archive_client):
+    from tests.flex_fixtures import statement, trade
+
+    _pull(archive_client, _drifted_statement())
+    (row,) = archive_client._store.get_flex_import_log()
+    earlier = "2026-01-01T00:00:00+00:00"
+    archive_client._store.log_flex_import(
+        filename="verified.xml",
+        sha256="0" * 64,
+        trade_id_count=1,
+        raw_trade_count=1,
+        source="auto",
+        imported_at=earlier,
+        verified_at=earlier,
+    )
+    archive_client._cache.download_account_files.return_value = [
+        (row["filename"], statement(trade()).encode()),  # the schema knows the field now
+        ("verified.xml", statement(trade()).encode()),
+    ]
+
+    archive_client.sync_archive_from_drive()
+
+    after = {r["filename"]: r["verified_at"] for r in archive_client._store.get_flex_import_log()}
+    assert (row["verified_at"], after[row["filename"]] is not None) == (None, True)
+    assert after["verified.xml"] == earlier, "a row already verified keeps its time"
+
+
+def test_import_from_file_marks_a_file_refused_at_pull_verified_only_once_it_is_stored(archive_client, tmp_path):
+    from tests.flex_fixtures import statement, trade
+
+    _pull(archive_client, _drifted_statement())
+    (row,) = archive_client._store.get_flex_import_log()
+    path = tmp_path / row["filename"]  # the archive's own name, as fetch_flex_archive.py saves it
+
+    path.write_text(_drifted_statement(), encoding="utf-8")
+    archive_client.import_from_file(str(path))  # refused again
+    still = archive_client._store.get_flex_import_entry(row["filename"])["verified_at"]
+    path.write_text(statement(trade()), encoding="utf-8")
+    archive_client.import_from_file(str(path))  # stored
+    now = archive_client._store.get_flex_import_entry(row["filename"])["verified_at"]
+
+    assert (still, now is not None) == (None, True)

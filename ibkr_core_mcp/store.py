@@ -350,8 +350,10 @@ class SQLiteStore:
                 -- raw_trade_count  → raw <Trade> element count in the XML.
                 -- trade_id_count   → unique tradeID count (== raw unless IBKR emitted
                 --                    a within-file duplicate, which should never occur).
-                -- verified_at      → NULL until the first successful integrity check
-                --                    (all tradeIDs present in SQLite); updated on re-check.
+                -- verified_at      → set when the statement is stored (by the pull, or later
+                --                    by importing the file) and on each successful check;
+                --                    NULL only when the pull's statement was refused (2.2.0;
+                --                    no earlier version wrote NULL).
                 CREATE TABLE IF NOT EXISTS flex_import_log (
                     id               INTEGER PRIMARY KEY AUTOINCREMENT,
                     filename         TEXT NOT NULL UNIQUE,
@@ -547,6 +549,22 @@ class SQLiteStore:
                 "UPDATE flex_import_log SET verified_at = ? WHERE filename = ?",
                 (verified_at, filename),
             )
+
+    def mark_refused_flex_import_stored(self, filename: str, verified_at: str) -> bool:
+        """Set verified_at on the manifest row a refused pull left NULL, now that its file is stored.
+
+        Only a NULL is set: a row already verified keeps its time. Returns whether a row
+        changed. `verify_flex_import` lists a NULL row "refused at pull, re-import" and never
+        sets it from a tradeID check (review finding 1, 2026-12-11), so this, called when the
+        file itself is stored again, is what ends that mark.
+        """
+        self.initialize()
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE flex_import_log SET verified_at = ? WHERE filename = ? AND verified_at IS NULL",
+                (verified_at, filename),
+            )
+        return cursor.rowcount > 0
 
     def get_all_execution_ids(self) -> set[str]:
         """Return the set of all execution_ids stored in the LEGACY `trades` table.

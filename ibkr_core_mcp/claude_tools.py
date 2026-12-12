@@ -3686,7 +3686,10 @@ class ClaudeToolkit:
         tradeID the dataset does not hold is listed as missing, whatever the manifest says
         of it. Until 2.2.0 two kinds of file skipped that check, and a statement the import
         had refused read "hash verified" above a count of its own trades as missing
-        (found 2026-12-10). When nothing is missing:
+        (found 2026-12-10). A file whose pull was refused (manifest `verified_at` NULL) is
+        listed "refused at pull, re-import" whatever the tradeID check says, since its trades
+        can all be held by other statements; storing the file itself ends that (review
+        finding 1, 2026-12-11). When nothing is missing:
           - Manual archives (ClaudIA_Full_Activity_*.xml): registered in the manifest
             as pre-validated on first encounter; their hash is never re-checked (user
             confirmed integrity).
@@ -3752,6 +3755,9 @@ class ClaudeToolkit:
 
             entry = self._store.get_flex_import_entry(filename)
             all_xml_ids |= unique_ids
+            # NULL only where the pull's statement was refused; no other writer, in any version,
+            # leaves it NULL. Storing the file itself sets it (`FlexQueryClient._import_text`).
+            refused_at_pull = entry is not None and entry["verified_at"] is None
 
             # Every file, before anything is reported complete: does the dataset hold it?
             missing = unique_ids - db_ids
@@ -3760,6 +3766,8 @@ class ClaudeToolkit:
                     reason = "pre-validated archive"
                 elif entry is None:
                     reason = "first check"
+                elif refused_at_pull:
+                    reason = "refused at pull"
                 elif entry["sha256"] != sha256:
                     reason = "hash mismatch — file changed since sync"
                 else:
@@ -3769,6 +3777,14 @@ class ClaudeToolkit:
                     f"  ✗ {len(missing)} missing  {filename}  ({len(unique_ids)} in XML, {reason}){dupe_note}"
                 )
                 file_lines.append(f"    Missing tradeIDs (first 5): {sorted(missing)[:5]}")
+                issues.append(filename)
+                continue
+
+            if refused_at_pull:
+                # Its tradeIDs can all be held by other statements, or it can hold none: that
+                # says nothing of this statement, which the pull did not store. So it is never
+                # marked verified here (review finding 1, 2026-12-11).
+                file_lines.append(f"  ✗ refused at pull, re-import  {filename}  ({len(unique_ids)} tradeIDs)")
                 issues.append(filename)
                 continue
 

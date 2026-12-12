@@ -51,7 +51,8 @@ in SQLite (unlimited history); there is no separate OHLCV-style parquet snapshot
 Drive — GDrive parquet caching (`cache.check`/`.load`/`.save`) is for market data bars only.
 A Drive archive/manifest failure is logged and does not abort the pull. A statement the import
 refused is archived all the same, with its manifest entry left unverified, so it can be
-imported once the cause is fixed. When the pull changed the trades, it then backs `store.db`
+imported once the cause is fixed: `verify_flex_import` lists it "refused at pull, re-import",
+whatever its trades, until `sync_flex_archive` or `import_flex_file` stores that file. When the pull changed the trades, it then backs `store.db`
 up to the same folder (§ What a pull leaves on Drive, below). Run `flex.fetch_trades()` daily
 (cron or agent schedule) to keep the store current.
 
@@ -242,7 +243,7 @@ flowchart TB
   `get_trades(source='live')` and of the MCP server's `--stream` loop, as placeholders with
   `source='live'` that their T+1 statement later lands on. A statement the Flex import
   refuses is not stored, and the tools say so ("⚠ … NOT stored"); `verify_flex_import`
-  lists its file as missing until it is imported.
+  lists its file "refused at pull, re-import" until the file is imported.
 - **Until 2.2.0 each of those also wrote `trades`, first.** A failure of that write left a
   statement or a streamed fill out of `flex_trade` (measured on scratch stores with that write
   made to fail, 2026-12-09), and `get_trades(source='live')` showed its warning for the wrong
