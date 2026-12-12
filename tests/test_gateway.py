@@ -94,6 +94,24 @@ def _published_beyond_loopback(made: dict[str, object]) -> dict[str, object]:
     return made | {"Config": {"Labels": labels}}
 
 
+def _made_without_no_new_privileges(made: dict[str, object]) -> dict[str, object]:
+    """`made` with one option taken away alone: its recorded options without `--security-opt
+    no-new-privileges`, as on a container made before `start()` passed it (2026-12-12)."""
+
+    def without(text: str) -> str:
+        words = text.split(" ")
+        for at, pair in enumerate(pairwise(words)):
+            if pair == ("--security-opt", "no-new-privileges"):
+                return " ".join(words[:at] + words[at + 2 :])
+        return text
+
+    config = made["Config"]
+    assert isinstance(config, dict)
+    labels = {key: without(text) for key, text in config["Labels"].items()}
+    assert labels != config["Labels"], "no label records no-new-privileges: this case would test nothing"
+    return made | {"Config": {"Labels": labels}}
+
+
 def _verbs(calls: list[list[str]]) -> list[str]:
     """The docker sub-commands issued, in order, among those that keep or replace a container."""
     return [argv[1] for argv in calls if argv[1] in {"restart", "stop", "rm", "run"}]
@@ -275,6 +293,10 @@ class TestStart:
                 id="published-beyond-loopback",
             ),
             pytest.param(
+                lambda: _made_without_no_new_privileges(_container_made_by(GatewayManager())),
+                id="made-without-no-new-privileges",
+            ),
+            pytest.param(
                 lambda: {"Image": _IMAGE_ID, "Config": {"Labels": {"org.opencontainers.image.title": "ubuntu"}}},
                 id="not-this-label",
             ),
@@ -316,6 +338,18 @@ class TestStart:
             *recorded.split(" "),
             "ibkr-core-gateway",
         ]
+
+    def test_docker_run_forbids_new_privileges(self) -> None:
+        """No process in the container may gain privileges through a setuid or setgid program.
+        OWASP Docker Security Cheat Sheet, Rule #4: "Always run your docker images with
+        `--security-opt=no-new-privileges`"; Docker: "commands that raise privileges such as `su`
+        or `sudo` no longer work" (docs.docker.com/reference/cli/docker/container/run/). Read as a
+        flag and its value, so the pair cannot be split or carry another value."""
+        run, calls = _fake_docker(None)
+        with patch("subprocess.run", side_effect=run):
+            GatewayManager().start()
+        argv = next(argv for argv in calls if argv[1] == "run")
+        assert ("--security-opt", "no-new-privileges") in set(pairwise(argv)), argv
 
     def test_a_container_docker_will_not_restart_is_removed_and_run_anew(self) -> None:
         """So reusing a container never leaves the gateway down where recreating it would not."""

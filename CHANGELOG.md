@@ -1715,6 +1715,26 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   delete.
 
 ### Security
+- **The gateway container runs with `--security-opt no-new-privileges` (2026-12-12).** It is one
+  of `GatewayManager.start()`'s run options, so it reaches `docker run` and the label
+  `ibkr-core-mcp.run-options` from the one list. OWASP's Docker Security Cheat Sheet, Rule #4:
+  "Always run your docker images with `--security-opt=no-new-privileges`"; Docker: "commands that
+  raise privileges such as `su` or `sudo` no longer work"
+  (https://docs.docker.com/reference/cli/docker/container/run/#security-opt). The image's Ubuntu
+  layers hold seven setuid-root programs, and CVE-2026-136270 (the entries below) escalated
+  through such programs. **What it gives, exactly:** every process in the container still runs as
+  root, and a root process keeps root's power; the option closes the setuid and setgid route for a
+  process that is not root. **What follows from it:** the first start after this change recreates
+  the gateway container, because no container made before it carries the option in its label, and
+  the old container's own files, the gateway's log among them, go with it (register F43's restart
+  in place applies only when the options are unchanged). **An installed file changes**
+  (`gateway/manager.py`); no image changes. Documents: `SECURITY.md` § Container Isolation Model
+  (a dated paragraph), § Shell Scripts (the recorded options), the defense-in-depth row on
+  container compromise; `docs/gateway-auth-reference.md` § Restarted in place, or recreated;
+  `docs/security-architecture.md` § 8 (2026-12-12). Tests first, each seen failing before the
+  change: `test_docker_run_forbids_new_privileges`, and a `made-without-no-new-privileges` case of
+  `test_a_container_that_is_not_current_is_removed_and_run_anew`. With the pair moved out of the
+  list and beside it, that case and the label test fail.
 - **A gateway image build pulls its base image and skips the build cache (2026-12-12).**
   `GatewayManager.build_image()` runs `docker build --pull --no-cache`, where it ran `docker build`.
   Without the flags a rebuild reused the cached `eclipse-temurin:21` and every cached layer, the

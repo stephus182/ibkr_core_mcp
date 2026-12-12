@@ -93,8 +93,10 @@ tag names now and was made with the manager's own run options is restarted in pl
 2026-11-07 on a throwaway container, then seen on the gateway's own) — so its own files survive,
 the gateway's log among them: the one place a login IBKR refused shows (claudia_ui gap #93). `start()` records its run options on the container as the
 label `ibkr-core-mcp.run-options`; a container on another image, made with other options (a
-port, the loopback binding, a variable) or without the label — every one made before 2.2.0 — is
-removed and run anew, as is one Docker will not restart. Docker Compose decides the same way: it
+port, the loopback binding, `--security-opt no-new-privileges`, a variable) or without the
+label — every one made before 2.2.0 — is removed and run anew, as is one Docker will not restart.
+`no-new-privileges` joined the options on 2026-12-12, so the first start after that change
+recreates a container made before it, and that container's log goes with it. Docker Compose decides the same way: it
 recreates a container when "the service's configuration or image was changed after the
 container's creation" ([compose up](https://docs.docker.com/reference/cli/docker/compose/up/)).
 `restart()` is `start()`.
