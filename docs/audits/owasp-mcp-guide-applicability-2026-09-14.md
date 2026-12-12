@@ -454,3 +454,170 @@ lives in the client. It is a documented known limit.
   the test files — real duplication, pre-dating this pass and not caused by it; out of scope for
   a security recalibration and better done as its own change.
 - SBOM / AIBOM / image signing, SIEM, seccomp/AppArmor, OPA, MCP-Scan, OpenSSF Scorecard — deployment model or platform.
+
+## Addendum 2026-11-11 — §1's lifecycle row, re-answered
+
+An addition, dated; the row above is left as written on 2026-09-14.
+
+§1's row *Strict lifecycle management (flush handles, temp storage, cached tokens on session
+end)* answers NO-D with "Nothing is cached per session". That was true of the package on
+2026-09-14 and stopped being true of the deployment on 2026-10-13, when the login window got a
+Chrome profile of its own (register F44): after a login, `~/.ibkr_core/login-chrome` keeps the
+gateway's `localhost` cookies — four of them session cookies — a short history, and Chrome's
+singleton lock, socket and cookie links (measured 2026-11-11; `SECURITY.md` § The login window's
+profile). Re-answered:
+
+| OWASP item | Relevant? | Existing control | Evidence | Gap? | Action |
+|---|---|---|---|---|---|
+| Strict lifecycle management (flush handles, temp storage, cached tokens on session end) | **PARTIAL** (was NO-D) | The package's own state is still not cached per session: `OrderWriteAuthorization` is frame-local, the suspend lock is released in `finally`, and the login window's process is ended at the first authenticated reading. What stays is the browser's — cookies encrypted by Chrome, `0600` in a `0700` profile under a `0700` parent — and the session they belong to is IBKR's, which expires without activity | `SECURITY.md` § The login window's profile; `tests/test_gateway_session.py` (the lock's release, the window's close) | **accepted residual**: nothing flushes the profile at session end, and its modes are Chrome's, not enforced by the package | **none built** (operator, 2026-11-11: removing the lock links is overkill — Chromium removes an orphaned lock at the next launch). Revisit with a second OS user on the machine |
+
+## Addendum 2026-11-19 — §3's output-size row, the sandbox's compile errors
+
+An addition, dated; the row above is left as written on 2026-09-14.
+
+§3's row *Enforce size limits on all outputs from tools* says the sandbox error channel "is capped
+twice — 300 characters in the child, re-capped at 1,000 by the handler". That is true of a runtime
+error, and was never true of a strategy that does not compile: the child sends RestrictedPython's
+messages as they are (`backtest.py`, `_execute_in_subprocess`), and 3,890 characters of source
+were measured coming back as one line of 30,182. The handler's 1,000 is their only cap, so the
+model sees at most 1,000 characters; a direct caller of `run_backtest` receives them whole. They
+hold names from the strategy's source and nothing it computed, since none of it has run, and
+data a strategy computed is what the cap exists to keep from leaving. The row's verdict, partial
+by decision, is unchanged. `docs/security-architecture.md` § 6.3 and `SECURITY.md` now say what
+is capped where.
+
+## Addendum 2026-11-29 — §1's local-HTTP row and §6's network row, read against the gateway
+
+An addition, dated; the rows above are left as written on 2026-09-14.
+
+§1's row *Local HTTP: "still utilize explicit authorization/authentication"* was answered YES for
+the SSE transport, whose bearer token it describes, and that answer stands. The row did not ask
+the same of the gateway. The gateway is not an MCP server, but it is the local HTTP service that
+holds the brokerage session, and it asks a caller for no credential: once a session exists it
+answers a request that carries no cookie (measured on 2026-10-13 and 2026-11-09, and from
+containers on 2026-11-29 with the reachability probe). It is IBKR's program, and the settings IBKR
+ships name nothing that identifies a caller.
+
+§6's row *Network segmentation, firewall / NetworkPolicy* is NO-D with the reason "Loopback binds
+are the local equivalent". That reason covered the gateway's publish as well as the SSE bind (the
+row above it calls the gateway "loopback-published"). It does not hold against a container on the
+same machine. Measured on 2026-11-29, on Docker Desktop with a session held: a container that has
+a network was answered by the gateway, at the gateway container's address and at
+`host.docker.internal:5055`, from the default bridge and from a Docker network of its own; only a
+container with no network was not. Nothing was measured against the SSE listener, which is also a
+loopback bind on the host. Against another local caller this package relies on that listener's
+token (invariant 10); whether its bind keeps a container out is not known.
+
+The row's verdict is left as written. For the gateway, its reason no longer supports it. What the gateway
+leaves open, the rule that stands in for a control, and what is not built are in `SECURITY.md`
+§ Residual risk — Docker bridge-network sibling containers, and in the decision log of
+`docs/security-architecture.md` (§ 8, 2026-11-29).
+
+## Addendum 2026-11-30 — the sources checked again; §7's audit-log answer; the transports link
+
+An addition, dated; the rows above are left as written on 2026-09-14.
+
+**The sources, checked again** (`gateway-caller-exposure-2026-11-30.md` § 4, which says how). The
+guide's page still shows February 16, 2026, the same download link and the same stamp; the PDF,
+where the version is printed, was not fetched again. The MCP security best practices page is
+still served as the `2026-07-28` revision; against the copy archived here it has two sentences
+more, on Dynamic Client Registration being deprecated, and "MCP servers intending" has become
+"MCP server developers intending". Neither touches a row above.
+
+**The transports specification.** The table of sources above cites it at `2025-06-18`. The
+current revision is `2026-07-28`, where the three rules this document relies on (Origin
+validation MUST; loopback bind and authentication SHOULD) stand on the page for the Streamable
+HTTP transport, and are stated for that transport. The same revision lists the HTTP+SSE transport
+as deprecated since `2025-03-26` and says existing implementations "SHOULD migrate to" Streamable
+HTTP. HTTP+SSE is the transport behind `--transport sse`. §1's rows on local HTTP were answered
+for it and their answers stand: the controls are the same. Nothing in this document, written on
+2026-09-14 when the `2026-07-28` best-practices page was already the one read, mentions that the
+transport is deprecated; the migration is not done and no replacement is decided.
+
+**§7's answer on audit logs.** The row *Audit logs of every tool invocation with parameters* is
+NO-D: "The MCP client's transcript is the operator's audit trail", with no per-call log added.
+The package has kept its own audit record since 2026-11-09
+(`SECURITY.md` § Audit Record; the checklist document's follow-up of that day). The summary row
+in `SECURITY.md` § External Baselines went on quoting the old answer until 2026-11-30.
+
+**Sources this document did not have.** OWASP's *MCP Security Cheat Sheet* (Cheat Sheet Series)
+was first published on 2026-03-02, six months before this document, and was not found then; it
+has changed nine times since. OWASP's *A Practical Guide for Securely Using Third-Party MCP
+Servers* (v1.0, October 2025) is older still. OWASP's *Securing Agentic Applications V2* is of
+October 2026. None is mapped here. They are read on one issue in the document named above.
+
+**§1's row on local HTTP, once more.** The addendum of 2026-11-29 said the row did not ask its
+question of the gateway. The read of 2026-11-30 puts the answer in the catalogue's terms: the
+gateway is a case of CWE-306, and because the two gates are enforced in `IBKRClient` and not
+repeated by the gateway, of CWE-602, a server that relies on the client for a protection meant
+to protect the server. The guide's § 4 row on human-in-the-loop for high-risk actions is answered
+YES above, with the note "stronger — the checkpoint is out-of-band and server-side". There
+"server-side" means this package as against an MCP client. The answer holds for a caller that
+goes through this package; by reading, a caller that goes straight to the gateway meets no
+checkpoint.
+
+## Addendum 2026-12-02 — four rows, read against the tool-layer change of 2.2.0
+
+An addition, dated; the rows above are left as written on 2026-09-14. Five commits of 2026-12-02,
+`d6ae379` to `d40f29c`, change what four rows rest on. Re-answered:
+
+| OWASP item | Relevant? | Existing control | Evidence | Gap? | Action |
+|---|---|---|---|---|---|
+| §2 Tool structure validation: expose only minimal fields to the model | YES | `ClaudeToolkit.tools` strips `capabilities` and, since 2.2.0, `review`, the second key the package keeps for itself; neither reaches the MCP list | `test_the_schemas_handed_to_the_model_carry_no_capabilities_key`, extended to `review`; `test_the_published_schemas_carry_no_review_key` | covered | none |
+| §3 Resource usage limits, timeouts, isolated compute budgets | PARTIAL | As above, plus a rate limit on tool invocations: 60 tool calls a minute per toolkit, the MCP server's two local tools in the same budget, refused at once (`rate_limited`), never waiting. Per toolkit, not the guide's per session: a stdio server serves one client, so there the two coincide; sessions that share a toolkit share its budget. A page's text still has no cap (§3's output-size row) | `test_tool_call_limit.py`; `SECURITY.md` § Rate Limiting and Retry Safety | covered for what applies | **implemented** (`d40f29c`); the figure lives in `rate_limiter.TOOL_CALL_LIMIT` and in `SECURITY.md`, which a test holds equal |
+| §3 JSON Schema for every tool's inputs; reject non-matching requests | YES | Both paths validate. MCP: unchanged (inv. 11). Anthropic-API path: `ClaudeToolkit.execute` validates every call against the tool's schema before its handler runs, with a validator built as the SDK builds one, and refuses with the SDK's own text (`invalid_input`); the row's "handlers coerce" no longer describes what a malformed call meets. Every schema is closed, and every string field carries an `enum`, a format or a length cap with its reason | `test_tool_input_validation.py` (both paths); `test_tool_schema_strictness.py` | covered, on both paths | **implemented** (`d6ae379`, `ddd88b0`) |
+| §4 Human-in-the-loop for high-risk actions (e.g. MCP elicitation) | YES | Order writes: unchanged, the two gates inside `IBKRClient` (inv. 1), for a caller that goes through this package (the addendum of 2026-11-30). Deleting data: `delete_cache` runs only when the host's approver, shown the tool and a copy of its full arguments, returns exactly `True` for that call; nothing is kept; with no approver it is refused, and the MCP server has none (inv. 14). The alert writes and the web tools run without review, by the operator's decision of 2026-12-01 | `test_order_write_boundary.py`; `test_tool_review.py` | **the answer above was wider than what held**: it answered YES for orders, while the guide's first example is "deleting data", which had no checkpoint until 2.2.0. Covered now for deleting data. The approval there is the host's code, not out-of-band like the order gates, and over MCP the call is refused rather than elicited | **implemented** (`c45cb18`) |
+
+## Addendum 2026-12-08 — the guide checked again; two labels; the rows that name the cookie
+
+An addition, dated; the rows above are left as written on 2026-09-14.
+
+**The guide, checked again on 2026-12-08.** It is still version 1.0, with the same text.
+
+| What | Address | Retrieved (UTC) | Method | Result |
+|---|---|---|---|---|
+| The guide's page | https://genai.owasp.org/resource/a-practical-guide-for-secure-mcp-server-development/ | 2026-12-08T14:02Z | Firecrawl, `-f markdown,links` | Dated February 16, 2026, as on 2026-09-14; the same *Download* link and the same stamp |
+| A made-up address, as the control | https://genai.owasp.org/resource/a-practical-guide-for-secure-mcp-server-development-made-up-control/ | 2026-12-08T14:02Z | Firecrawl | 404, "Page not found": the check can fail |
+| The guide, parsed from the PDF | https://genai.owasp.org/download/52676/?tmstv=1771286427 | 2026-12-08T14:03Z | Firecrawl | "Version 1.0", "February, 2026"; 2,727 words, against 2,747 in the copy archived here |
+| The PDF itself | the same link | 2026-12-08T14:04Z | `curl` | A PDF of 17 pages, 637,801 bytes, SHA-256 `e0681dc7f64074f9dfceedda90533cf6db1cc3566508d28f77c69cc3cc2307b0`. On 2026-09-14 the same request had returned an HTML page |
+| OWASP's own search for "MCP" | https://genai.owasp.org/?s=MCP | 2026-12-08T14:03Z | Firecrawl | The first page of results was read: one guide for building MCP servers, this one |
+
+The two parsed copies were compared by their words, with the markup taken out, because the
+parser writes headings, bold and underline differently on the two dates. 34 runs of words
+differ, and none changes the words of a recommendation: four titles where a space stood before
+the colon; one repeated line of the link to RFC 8693; the line of the Minimum Bar named below;
+and, after the last section, the order in which the contributors' table is read and the
+sponsors' and supporters' names. A web search for a newer edition returned this page and
+commentary on version 1.0. Byte counts, times and fingerprints of the five retrievals:
+`audit-evidence/scrapes/manifest.json` (the web search is a query, not a page, and has no
+entry). Every check so far, and the steps to make the next one:
+`docs/external-docs-reference.md`, "Checking the principal baseline again".
+
+**Two labels above do not match the guide.** Found by that comparison, and by reading the 49
+items against the guide once more. Every other item is in the guide as it is labelled above.
+
+- *Minimum Bar, lines 4 and 5.* The guide's line "Server runs containerized, non-root,
+  network-restricted" is the first of line 5, "Hardened Deployment & Continuous Oversight" (the
+  PDF's page 14). The table above has "containerized non-root" at the end of line 4, and leaves
+  "network-restricted" out. The copy archived on 2026-09-14 has that line before the heading of
+  line 5, which is the parser's doing. The answer stands (containerized: NO-A), and
+  "network-restricted" is §6's row on network segmentation, as qualified on 2026-11-29.
+- *§1, "Run the server in an isolated subprocess or container with minimal privileges".* The
+  guide's sentence is longer: "Run processes in isolated/sandboxed subprocesses or containers,
+  with minimal or no access to external networks and minimal privileges." The row does not
+  answer the words on external networks, and this addendum does not either.
+
+**The rows that name the cookie.** `SECURITY.md` and `docs/security-architecture.md` said until
+2026-12-08 that the IBKR session "is read from that user's browser cookie store". It is not: the
+gateway process holds the session, and serves a caller that sends no cookie (`SECURITY.md`
+§ Residual risk — Docker bridge-network sibling containers, "Corrected 2026-12-08"). This document
+repeats that sentence and leans on it in three rows. Read again; no verdict changes.
+
+| Where above | What it says | Read on 2026-12-08 |
+|---|---|---|
+| The deployment model, second paragraph | The server runs as the operator because of two controls, "and the IBKR session is read from that user's browser cookie store" | The third item is withdrawn in the two living documents. The two gates remain, and every answer above that turns on "runs as the operator" stands on them |
+| §1, isolated subprocess or container: NO-A | "The server must run as the operator (Touch ID, the dialog, the cookie store)" | NO-A stands on Touch ID and the dialog. The package does read the browser's cookie store when it can; the session does not need it |
+| §5, token delegation and passthrough: NO-A | The server "holds its own credentials (IBKR cookie read from the browser store, …)" | NO-A stands: the server receives no client token and passes none on. The cookie is read, and sent to the gateway, when the read succeeds; the session does not rest on it |
+| §5, short-lived, scoped tokens: NO-D | "The IBKR session is IBKR's, re-read per client instantiation, 401 never retried" | NO-D is left as written. "IBKR's" and "401 never retried" hold. "Re-read per client instantiation" describes the cookie read, which revalidates nothing: the gateway asks a caller for no credential while a session lives, the residual risk recorded on 2026-11-29 |
+
+The two other places that name the cookie store (§ Phase 3 A) say who can read it, and stand.

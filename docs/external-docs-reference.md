@@ -34,7 +34,17 @@
 > |---|---|
 > | Clean markdown of any page | append `.md` to the page URL |
 > | Full documentation index (469 pages, measured 2026-08-07) | https://www.interactivebrokers.com/docs/web-api/llms.txt |
-> | MCP server (Claude Code, Cursor, …) | https://ibkrcampus.com/docs/web-api/_mcp/server |
+> | MCP server (Claude Code, Cursor, …) | https://ibkrcampus.com/docs/web-api/_mcp/server — **not available on 2026-10-05**: that host answered HTTP 403 with a Cloudflare error 1000 on every page, and the same path on `www.interactivebrokers.com` answers `{"error":"MCP is disabled for this docs site"}`. Use `.md` and `llms.txt` on `www.interactivebrokers.com` |
+>
+> **Which host to cite (2026-10-05).** The site is served on two hosts, `www.interactivebrokers.com/docs/…` and
+> `ibkrcampus.com/docs/…`, with the same paths; IBKR's own `llms.txt` lists its pages on the second. On 2026-10-05
+> `ibkrcampus.com/docs/…` answered HTTP 403 with a Cloudflare error 1000 ("DNS points to prohibited IP") for every page
+> tried, while `www.interactivebrokers.com/docs/…` served them. **Cite `www.interactivebrokers.com/docs/…`.** The 189
+> links in this repository that used the other host were repointed that day, by path — each target checked by its `.md`
+> variant, against `llms.txt`, and beside a fabricated control — and ten of them turned out to carry page names that
+> never existed (`contract/contract-rules` for `contract/search-contract-rules`, and nine more in `models.py`); they
+> were corrected from the index and each replacement confirmed to name its endpoint. Whether the first host returns is
+> not known. Released sections of the CHANGELOG and `docs/audits/` keep the URLs they were written with.
 >
 > `FirecrawlClient.crawl()` used to return 0 pages on `interactivebrokers.com` — that method was
 > removed on 2026-07-30 with the rest of the crawl ladder, and `crawl_site` (the local browser)
@@ -97,6 +107,7 @@ old-prefix URL fails even for a page that genuinely exists.
 | **Configure Flex with AI** (natural-language Flex Query builder, last updated 2026-05-07) | https://www.ibkrguides.com/clientportal/configure-flex-with-ai.htm |
 | **Flex Queries — landing page** (navigation index only: Run/Create/Edit Flex Query links, delivery settings, 4-year retention note — live-fetched 2026-07-14; kept as a general Flex-Queries pointer, no longer cited as the source for the "all trade origins" claim below; institutional equivalent at `orgportal/performanceandstatements/flex.htm` if this package ever needs to support orgportal accounts) | https://www.ibkrguides.com/clientportal/performanceandstatements/flex.htm |
 | **Activity Statements** (account-level reports, not per-platform logs — backs `flex_query.py`'s "What Flex covers" claim) | https://www.interactivebrokers.com/campus/glossary-terms/activity-statements/ |
+| **Statement cutoff times** (what a day's statement *includes*: commodities 5:15 PM EST, securities 8:20 PM EST, IB-JP ~6:00 AM ET; no retrieval time is published — `store.newest_statement_day` rests on this page plus the measured `toDate`s) | https://www.ibkrguides.com/clientportal/performanceandstatements/statements.htm |
 
 **Citation fix (2026-07-14):** `flex_query.py`'s "## What Flex covers" docstring (and two copies
 of the same claim in `claude_tools.py`) previously cited the orgportal landing page above as
@@ -116,6 +127,10 @@ note in `client.py`), not re-presented as independently sourced from the glossar
 | **WebSocket API reference** (connection, subscriptions, message format — also covers market-data `smd`/`umd` subscriptions, which IBKR does not document under a separate anchor) | https://www.interactivebrokers.com/docs/web-api/v1/ws/introduction |
 | **Trades subscription** (`str`/`utr`, execution fields) | https://www.interactivebrokers.com/docs/web-api/v1/ws/order-position-operations/request-trades-data |
 | **P&L subscription** (`spl`/`upl`, account P&L fields) | https://www.interactivebrokers.com/docs/web-api/v1/ws/order-position-operations/request-profit-loss |
+| **Authentication status** (`sts`, unsolicited — "when initially connecting" and on every change; `connect()` returns only after it reports `authenticated: true`) | https://www.interactivebrokers.com/docs/web-api/v1/ws/unsolicited-messages/authentication-status |
+| **System connection messages** (`system`: the username on connect, then a heartbeat every 10 s) | https://www.interactivebrokers.com/docs/web-api/v1/ws/unsolicited-messages/system-connection-messages |
+| **Send a topic** (IBKR's own example sleeps 3 s after the open before its first topic) | https://www.interactivebrokers.com/docs/web-api/v1/ws/connection-guide/send-a-websocket-topic |
+| **Which topics need a brokerage session** (`str`, `smd`, `act`, `sts` do; `spl`, `system` do not) | https://www.interactivebrokers.com/docs/web-api/v1/ws/introduction |
 
 **Google Drive API v3** (`cache.py`)
 
@@ -191,7 +206,41 @@ exactly and dating the introduction precisely.
 |---|---|
 | **OWASP GenAI Security Project — *A Practical Guide for Secure MCP Server Development*, v1.0, February 2026** (the principal external security baseline since 2026-09-14; the guide is the PDF behind the page's *Download* link — retrieved in full with Firecrawl on 2026-09-14, 8 sections + a minimum-bar checklist; mapped item by item in `docs/audits/owasp-mcp-guide-applicability-2026-09-14.md`) | https://genai.owasp.org/resource/a-practical-guide-for-secure-mcp-server-development/ |
 | **MCP security best practices** (supporting, protocol-specific reference — a companion to the MCP Authorization spec; served as the `2026-07-28` revision on 2026-09-14, in which *Session Hijacking* became *State Handle Hijacking* and *Scope Minimization* concerns OAuth token scopes; cited here only for SSRF and local-server hardening) | https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices |
-| **MCP transports specification — security warning** (Origin validation MUST; loopback bind SHOULD; authentication SHOULD — the requirements behind `build_sse_app`) | https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#security-warning |
+| **MCP transports specification — security rules** (Origin validation MUST; loopback bind SHOULD; authentication SHOULD — the requirements behind `build_sse_app`). The current revision is `2026-07-28`, where the three rules stand on the Streamable HTTP page under "Security & Endpoint" and are stated for that transport; this row pointed at the `2025-06-18` revision's "Security Warning" until 2026-11-30 | https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http |
+| **MCP specification — deprecated features** (lists the HTTP+SSE transport, the one behind `--transport sse`, as deprecated since `2025-03-26`, migration path Streamable HTTP; the transport's page says existing implementations SHOULD migrate; noted 2026-11-30, not done, no replacement decided) | https://modelcontextprotocol.io/specification/2026-07-28/deprecated |
+| **OWASP Cheat Sheet Series — *MCP Security Cheat Sheet*** (first published 2026-03-02, last changed 2026-11-25; found 2026-11-30 and read that day against the whole package, bullet by bullet: `docs/audits/owasp-mcp-cheat-sheet-and-mcp-spec-read-2026-11-30.md`; whether it becomes a baseline is not decided) | https://cheatsheetseries.owasp.org/cheatsheets/MCP_Security_Cheat_Sheet.html |
+| **OWASP GenAI Security Project — *Securing Agentic Applications V2*** (v2.0, October 2026; found 2026-11-30, searched for its passages on isolation and on the caller's authentication, not read whole; not a baseline) | https://genai.owasp.org/resource/securing-agentic-applications-v2/ |
+| **OWASP GenAI Security Project — *A Practical Guide for Securely Using Third-Party MCP Servers*** (v1.0, October 2025; found 2026-11-30, read for one sentence on Docker containers and the host's network, which the measurement of 2026-11-29 does not bear out; not a baseline) | https://genai.owasp.org/resource/cheatsheet-a-practical-guide-for-securely-using-third-party-mcp-servers-1-0/ |
+| **OpenSSF — *Open Source Project Security Baseline*** (v2026.08.28; found 2026-11-30, read for three controls on security assessment and on publishing vulnerabilities, which apply from its level 2; the package has not been read against it) | https://baseline.openssf.org/versions/2026-08-28 |
+| **IBKR Web API — authentication methods** (of its three methods the pages list the gateway alone for individual accounts; OAuth 1.0a and 2.0 are listed for other account types; the page of additional security features describes the Pre-Trade Compliance restriction that blocks a user from placing orders, with two statements of who has it; read 2026-11-30) | https://www.interactivebrokers.com/docs/web-api/authentication/introduction |
+
+**Checking the principal baseline again.** OWASP can change the guide without changing its
+address, so each check is recorded as a row below and the next one has something exact to
+compare with. The steps, as made on 2026-12-08:
+
+1. Scrape the guide's page (the first URL in the table above) with Firecrawl and the
+   subscription's key: `firecrawl scrape <URL> -f markdown,links`. In the same batch scrape a
+   made-up address on the same site. It must come back 404, "Page not found"; if it does not,
+   the check proves nothing.
+2. Compare three things with the last row below: the date under the title, the *Download* link,
+   and the `tmstv` stamp on that link.
+3. Scrape the PDF behind the *Download* link, `firecrawl scrape <link>`, and read the version
+   and the date printed on its first page.
+4. Look for a newer guide under another address: OWASP's own search,
+   `https://genai.owasp.org/?s=MCP`.
+5. If all of it is as in the last row: add a row, add each retrieval to
+   `docs/audits/audit-evidence/scrapes/manifest.json` (time, method, bytes, SHA-256), and stop.
+6. If anything differs: archive the new copy beside the old one, compare the two texts by
+   their words (the PDF parser's markup changes from one date to the next, so the bytes always
+   differ), read every row of `docs/audits/owasp-mcp-guide-applicability-2026-09-14.md` against
+   what changed, and record the result there as a dated addendum. The rows of that document
+   are never rewritten.
+
+| Checked | Page date | *Download* link and stamp | Printed in the PDF | Result | Record |
+|---|---|---|---|---|---|
+| 2026-09-14 | February 16, 2026 | `/download/52676/?tmstv=1771286427` | Version 1.0, February, 2026 | Retrieved in full and archived | the applicability document, its table of sources |
+| 2026-11-30 | February 16, 2026 | the same | not fetched | The page is unchanged | that document's addendum of 2026-11-30 |
+| 2026-12-08 | February 16, 2026 | the same | Version 1.0, February, 2026 | Unchanged: the same words as the archived copy, apart from how the parser renders them; OWASP's search lists no newer guide for building MCP servers. The PDF itself, downloaded directly, is 637,801 bytes, 17 pages, SHA-256 `e0681dc7f64074f9dfceedda90533cf6db1cc3566508d28f77c69cc3cc2307b0` | that document's addendum of 2026-12-08 |
 
 ---
 

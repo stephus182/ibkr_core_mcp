@@ -38,6 +38,7 @@ from .flex_schema import ELEMENTS
 __all__ = [
     "STATEMENT_CODES",
     "FlexImportError",
+    "FlexNotAStatementError",
     "ParsedStatement",
     "execution_key_for",
     "live_trade_rows",
@@ -54,6 +55,18 @@ class FlexImportError(FlexQueryError):
     Subclasses :class:`FlexQueryError` so existing callers that already handle Flex
     failures keep working; catch this specifically to distinguish a *parse* failure
     from a *fetch* failure.
+    """
+
+
+class FlexNotAStatementError(FlexImportError):
+    """Raised when the payload is not a Flex statement at all.
+
+    That is XML that is not well-formed (a download cut off, a page that is not XML), or a
+    root other than ``<FlexQueryResponse>``, such as IBKR's ``<FlexStatementResponse>`` 1019
+    "Statement generation in progress". It needs a different fix from an attribute the schema
+    does not know: download the statement again, where the other needs the schema regenerated
+    (review finding 6, 2026-12-11). A subclass, so every caller of :class:`FlexImportError`
+    still catches it.
     """
 
 
@@ -347,22 +360,23 @@ class ParsedStatement:
 def parse_statement(xml_text: str, src_file: str = "") -> ParsedStatement:
     """Parse a Flex XML statement into complete typed rows, or raise.
 
-    Raises :class:`FlexImportError` if the payload is not a statement (IBKR returns
-    ``<FlexStatementResponse>`` with a ``Status``/``ErrorCode`` for warnings such as
-    1019 "Statement generation in progress"), or if any element carries an attribute
-    the generated schema does not know about.
+    Raises :class:`FlexNotAStatementError` if the payload is not a statement (not well-formed
+    XML, or IBKR's ``<FlexStatementResponse>`` with a ``Status``/``ErrorCode`` for warnings
+    such as 1019 "Statement generation in progress"), and :class:`FlexImportError` if any
+    element carries an attribute the generated schema does not know about or a value it
+    cannot read.
     """
     try:
         root = ET.fromstring(xml_text)
     except ET.ParseError as exc:
-        raise FlexImportError(f"{src_file or '<xml>'}: not well-formed XML: {exc}") from exc
+        raise FlexNotAStatementError(f"{src_file or '<xml>'}: not well-formed XML: {exc}") from exc
 
     if root.tag != "FlexQueryResponse":
         status = root.findtext("Status", "").strip()
         code = root.findtext("ErrorCode", "").strip()
         message = root.findtext("ErrorMessage", "").strip()
         detail = f" Status={status} ErrorCode={code}: {message}" if (status or code) else ""
-        raise FlexImportError(
+        raise FlexNotAStatementError(
             f"{src_file or '<xml>'}: root is <{root.tag}>, not <FlexQueryResponse> — "
             f"this is not a statement and must not be imported.{detail}"
         )

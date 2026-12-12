@@ -1,9 +1,9 @@
-"""Security constitution §1 — no order reaches IBKR except through the six functions in
+"""Security constitution §1 — no order reaches IBKR except through the seven functions in
 `GATED_OWNERS` below, and no toolkit or MCP handler references them or their endpoints.
 
 The gates (Touch ID, then a confirmation dialog) live inside `place_order`,
-`modify_order`, `cancel_order`, `reply_order` and `place_bracket_and_confirm`
-(+ `_resolve_one_reply` for the chained replies). That is the right place — innermost call
+`modify_order`, `cancel_order`, `reply_order`, `place_bracket_and_confirm` and
+`attach_order_and_confirm` (+ `_resolve_one_reply` for the chained replies). That is the right place — innermost call
 site — but until 2026-09-13 it was
 enforced by docstrings and grep: `client._post("/iserver/account/…/orders", …)` from a new
 tool handler would have been lint-clean, fully typed and gate-free
@@ -24,6 +24,7 @@ from .structural import (
     PACKAGE_DIR,
     attribute_names_referenced,
     call_lines,
+    callee_name,
     function_named,
     functions_calling,
     functions_using_url_templates,
@@ -54,6 +55,9 @@ GATED_OWNERS = {
     # rather than calling `place_order` — the single-order path is live-proven and must not
     # gain a branch (claudia_ui gap #36). It therefore owns the URL and must gate it.
     "place_bracket_and_confirm",
+    # One child attached to an order already working: the same array endpoint, a one-element
+    # array, its own Touch ID scoped to the ticket and the parent id (2026-10-17).
+    "attach_order_and_confirm",
 }
 GATE_CALLS = (
     "require_touch_id",
@@ -75,6 +79,7 @@ ORDER_WRITE_NAMES = {
     "place_order_and_confirm",
     "modify_order_and_confirm",
     "place_bracket_and_confirm",
+    "attach_order_and_confirm",
     "_resolve_one_reply",
     "_authorize_order_write",
     "OrderWriteAuthorization",
@@ -117,6 +122,112 @@ def test_order_write_authorizations_are_minted_in_exactly_one_place():
         if found:
             owners[path.name] = found
     assert owners == {"client.py": {"_authorize_order_write"}}, owners
+
+
+def test_every_gated_write_records_an_audit_entry():
+    """MCP security checklist 8.1 (2026-11-09): each gated write carries `@_audited_write("<its own
+    name>")`, so every order write — sent, denied at Gate 1, declined or timed out at Gate 2,
+    refused before the gates, rejected by IBKR — leaves one redacted record. The decorator is on
+    the gated method itself, beside the gates, for the same reason the gates are: a wrapper one
+    level up can be bypassed by calling what it wraps."""
+    for name in GATED_OWNERS:
+        fn = function_named(CLIENT, name)
+        audited = [d for d in fn.decorator_list if isinstance(d, ast.Call) and callee_name(d) == "_audited_write"]
+        assert audited, f"{name} is not decorated with _audited_write"
+        assert audited[0].args and ast.literal_eval(audited[0].args[0]) == name, (
+            f"{name}'s audit label is not its own name"
+        )
+
+
+# ── An order-write request is sent once ────────────────────────────────────────
+
+# Feedback A8 from the ClaudIA side; the operator, 2026-11-28: "yes agree to the fix, it is safer
+# as well". `with_retry` sends a request again on a 429 and on a 503 with no text of IBKR's. An
+# empty 503 does not say whether IBKR took the order, so after one Touch ID and one dialog the
+# second request could be a second order nobody authorised. Every request primitive a gated
+# method calls is an order-write request — it may build an order-write URL nowhere else (the
+# first test of this file) — and each passes `max_retries=0`. `_get` is left out: a GET writes
+# nothing. Every other primitive is in, so one the client grows later is held here unasked.
+_WRITE_PRIMITIVES = tuple(name for name in NETWORK_CALLS if name != "_get")
+
+# The one exemption, keyed by its owner and the body it sends, unparsed.
+SENT_AGAIN_EXEMPT = {
+    ("_resolve_one_reply", "{'confirmed': False}"): (
+        "The chain's decline. A no can place, change or cancel nothing, and sent once, a declined "
+        "question that meets an empty 503 stays unanswered at IBKR with nobody left to answer it: "
+        "the chain raises next. `reply_order` is sent once whatever its flag says: its caller holds "
+        "the reply id and can answer again. Held by "
+        "tests/test_client.py::test_the_chains_decline_answered_an_empty_503_is_still_sent_again."
+    ),
+}
+
+
+def _order_write_requests(source: str, owners: set[str]) -> list[tuple[str, int, str, bool]]:
+    """(owner, line, body sent, sent once) for each request-primitive call in each owner.
+
+    Sent once means `max_retries=0` written as a literal int: `False == 0` in Python, and a
+    bool there is not what the line means to say.
+    """
+    found = []
+    for name in sorted(owners):
+        for node in ast.walk(function_named(source, name)):
+            if not (isinstance(node, ast.Call) and callee_name(node) in _WRITE_PRIMITIVES):
+                continue
+            body = ast.unparse(node.args[1]) if len(node.args) > 1 else ""
+            once = any(
+                kw.arg == "max_retries"
+                and isinstance(kw.value, ast.Constant)
+                and type(kw.value.value) is int
+                and kw.value.value == 0
+                for kw in node.keywords
+            )
+            found.append((name, node.lineno, body, once))
+    return found
+
+
+def test_every_order_write_request_is_sent_once():
+    """Seven requests pass `max_retries=0`; the decline, named above, keeps its retries.
+
+    Its limit, stated rather than implied: it reads the calls written in each gated method's own
+    body. A request moved into a helper the method calls is not seen. A method left with no
+    request of its own fails the `seen` check; one that keeps another request does not, which is
+    the review's point of 2026-11-28 and not made transitive here.
+    """
+    found = _order_write_requests(CLIENT, GATED_OWNERS)
+    seen = {owner for owner, *_ in found}
+    assert seen == GATED_OWNERS, f"no request seen in {sorted(GATED_OWNERS - seen)}: the guard is blind there"
+    exempt = {(owner, body) for owner, _line, body, _once in found} & set(SENT_AGAIN_EXEMPT)
+    assert exempt == set(SENT_AGAIN_EXEMPT), "an exemption outlives its call site"
+    again = [
+        f"{owner}:{line}" for owner, line, body, once in found if not once and (owner, body) not in SENT_AGAIN_EXEMPT
+    ]
+    assert again == [], f"order-write requests that may be sent again after one Touch ID: {again}"
+
+
+def test_the_sent_once_probe_sees_a_request_that_may_be_sent_again():
+    """The control: without it, the test above could pass because the probe sees nothing."""
+    snippet = (
+        "class C:\n"
+        "    def no_keyword(self, account_id, body):\n"
+        '        return self._post(f"/iserver/account/{account_id}/orders", body)\n'
+        "    def through_with_retry(self, url):\n"
+        "        return with_retry(lambda: self._session.delete(url), path=url)\n"
+        "    def three(self, reply_id):\n"
+        '        return self._post(f"/iserver/reply/{reply_id}", {"confirmed": True}, max_retries=3)\n'
+        "    def false_is_not_zero(self, reply_id):\n"
+        '        return self._post(f"/iserver/reply/{reply_id}", {"confirmed": True}, max_retries=False)\n'
+        "    def once(self, account_id, body):\n"
+        '        return self._post(f"/iserver/account/{account_id}/orders", body, max_retries=0)\n'
+    )
+    owners = {"no_keyword", "through_with_retry", "three", "false_is_not_zero", "once"}
+    found = {owner: once for owner, _line, _body, once in _order_write_requests(snippet, owners)}
+    assert found == {
+        "no_keyword": False,
+        "through_with_retry": False,
+        "three": False,
+        "false_is_not_zero": False,
+        "once": True,
+    }
 
 
 # ── Guards on the guards ───────────────────────────────────────────────────────
@@ -302,6 +413,13 @@ PRE_GATE_EXEMPT = {
         "IBKR's documented prerequisite for order operations; a GET of the operator's own "
         "account list. Ordering pinned by test_place_order_initializes_accounts_before_touch_id."
     ),
+    "get_order_status": (
+        "The attach write reads its parent from IBKR BEFORE Gate 1 and refuses one that is not "
+        "working, so no fingerprint is spent on an order nothing can be attached to (claudia_ui "
+        "gap #36, design 2026-10-17 § 1): a GET of the operator's own order — the read "
+        "`cancel_order` makes between its gates for its dialog. Ordering pinned by "
+        "test_attach_refuses_a_parent_that_is_not_working_before_any_gate."
+    ),
 }
 
 
@@ -335,7 +453,8 @@ def test_the_transitive_probe_sees_the_exempted_call():
     probe is blind, not because the property holds.
 
     Five of them since 2026-09-21: `place_bracket_and_confirm` opens the same way, because a
-    bracket needs the account list resolved exactly as a single order does. `_resolve_one_reply`
+    bracket needs the account list resolved exactly as a single order does; six since
+    2026-10-17, `attach_order_and_confirm` likewise. `_resolve_one_reply`
     is absent because it does not make that call — it runs inside a chain whose opening write
     already did."""
     reaching = methods_reaching_the_network(CLIENT, NETWORK_CALLS)
@@ -347,7 +466,14 @@ def test_the_transitive_probe_sees_the_exempted_call():
         gates = call_lines(fn, GATE_CALLS)
         if [ln for ln in call_lines(fn, reaching - {name}) if ln < min(gates)]:
             seen.add(name)
-    assert seen == {"place_order", "modify_order", "cancel_order", "reply_order", "place_bracket_and_confirm"}, seen
+    assert seen == {
+        "place_order",
+        "modify_order",
+        "cancel_order",
+        "reply_order",
+        "place_bracket_and_confirm",
+        "attach_order_and_confirm",
+    }, seen
 
 
 def test_the_transitive_probe_ignores_a_helper_that_touches_nothing():
@@ -369,6 +495,28 @@ def test_no_pre_gate_exemption_outlives_its_call_site():
 # `test_the_denied_gate_case_list_covers_every_public_gated_write` can assert it is complete:
 # a write added without a case here would be silently exempt from the behavioural half of
 # SEC-02, which is the failure this whole file exists to prevent one level up.
+
+
+def _attach_to_a_working_parent(c: Any) -> None:
+    """The attach write reads its parent from IBKR before any gate and refuses one that is
+    not working, so a denied Gate 1 is reachable only through a working parent: that read
+    is answered here, and the write — the thing under test — is what the denied gate stops."""
+    from unittest.mock import patch
+
+    working = {
+        "order_status": "Submitted",
+        "side": "B",
+        "total_size": "1",
+        "conid": 265598,
+        "order_type": "LIMIT",
+        "limit_price": "150.0",
+        "tif": "DAY",
+        "symbol": "AAPL",
+    }
+    with patch.object(c, "get_order_status", return_value=working):
+        c.attach_order_and_confirm("U1234567", "123", {"orderType": "LMT", "price": 170.0})
+
+
 _DENIED_GATE_CASES = [
     ("place_order", lambda c: c.place_order("U1234567", {"conid": 265598, "side": "BUY", "quantity": 1})),
     ("modify_order", lambda c: c.modify_order("U1234567", "123", {"conid": 265598, "quantity": 1})),
@@ -382,6 +530,7 @@ _DENIED_GATE_CASES = [
             [{"conid": 265598, "parentId": "C-1", "side": "SELL", "quantity": 1}],
         ),
     ),
+    ("attach_order_and_confirm", _attach_to_a_working_parent),
 ]
 
 
@@ -541,7 +690,11 @@ def test_every_public_gated_write_is_named_in_the_README_and_SECURITY_docs():
 # `GATED_OWNERS`, the living documents split cleanly: seven name four or five of them and
 # are genuinely listing the gated writes, while the two that mention one or two in passing
 # (`docs/test-coverage.md`, `docs/ibkr-api-behaviors-reference.md`) name three and omit
-# `place_order` or `modify_order`, which no real enumeration would. Hence four.
+# `place_order` or `modify_order`, which no real enumeration would. Hence four. The sixth
+# public member, `attach_order_and_confirm` (2026-10-17), left the seven enumerating documents
+# where they were and pushed one more over the threshold by being named in it:
+# `docs/consumers.md`, a dated per-release log that never lists the gated set and is excluded
+# below for the same reason as CHANGELOG.
 #
 # The first version of this guard used a threshold of five, calibrated by hand against the
 # wrong set — the seven names a reader thinks of, rather than the five `GATED_OWNERS`
@@ -557,6 +710,10 @@ _NOT_AN_ENUMERATION = {
     # the five writes that existed then is correct, and editing it would falsify the record
     # — the same reason CLAUDE.md gives for leaving cpapi-v1 URLs in audit artifacts.
     "CHANGELOG.md",
+    # The same shape, per release, for consumers: each section says what changed in that
+    # release and names the writes that changed then. It crossed the threshold on 2026-10-17
+    # by naming the sixth write in its own section, not by enumerating the gated set.
+    "docs/consumers.md",
 }
 _NOT_AN_ENUMERATION_DIRS = (
     # Evidence artifacts, committed as run and not maintained.
