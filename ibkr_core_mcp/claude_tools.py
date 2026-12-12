@@ -2238,7 +2238,8 @@ _SIDE_MAP = {"B": "BUY", "S": "SELL", "BUY": "BUY", "SELL": "SELL"}
 def _parse_live_trades(raw: list[Trade | dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
     """Validate and normalise raw IBKR live trade records into store schema.
 
-    Mirrors the integrity guarantees of FlexQueryClient._parse_trades:
+    Applies the checks `FlexQueryClient._parse_trades` applied to a statement's trades until
+    2.2.0 removed it (review finding 2):
     - Skips records missing execution_id, symbol, side, or time.
     - Never falls back to a loop index for execution_id (would cause cross-call collisions).
     - Normalises side: B→BUY, S→SELL.
@@ -3564,13 +3565,16 @@ class ClaudeToolkit:
         cov = self._store.get_trade_date_coverage()
         archive = flex.last_archive_result
         backup = flex.last_backup_result
+        # What IBKR sent. A statement the Flex import cannot parse returns no list, and its
+        # `<Trade>` count is kept on the result instead (review finding 2, 2026-12-11).
+        fetched = archive.trade_count if archive is not None and archive.trade_count is not None else len(trades)
         # A pull is the one thing that can change whether the dataset is sound, so it is
         # re-checked here, for every caller — the model, the MCP server, a host's startup.
         validity = validate_dataset(self._config.sqlite_path)
         self._store.log_entry(
             "flex_sync",
             account=account_id,
-            trades_fetched=len(trades),
+            trades_fetched=fetched,
             newest=cov.get("newest"),
             total=cov.get("total_trades"),
             archive_ok=archive.ok if archive else None,
@@ -3589,7 +3593,7 @@ class ClaudeToolkit:
                 f"  None of its rows were stored; the coverage below is the store as it was.\n"
                 f"  Fix: {archive.remedy}"
             )
-        lines.append(f"Flex sync complete: {len(trades)} trades fetched for account {account_id}.")
+        lines.append(f"Flex sync complete: {fetched} trades fetched for account {account_id}.")
         lines.extend(_format_coverage(cov))
         if backup is not None and (line := _BACKUP_LINES.get(backup.status)):
             lines.append(line + (f" {backup.reason}" if backup.reason else ""))

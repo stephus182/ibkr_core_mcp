@@ -18,10 +18,11 @@ Base URL is `ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/`
 
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import TYPE_CHECKING, Any
 
@@ -54,6 +55,11 @@ class FlexArchiveResult:
     scrubbed, at most 300 characters. The Flex tools show it to the model and the session
     log keeps it, so it is redacted here, where it is built, and not by each tool that
     prints it (2.2.0). The whole text stays in the log line written beside it.
+
+    ``trade_count`` is the number of ``<Trade>`` elements the statement holds, refused or not;
+    ``None`` when the payload is not a statement. A statement the Flex import cannot parse returns
+    no trade list, and this is how `sync_flex_trades` still says how many trades IBKR sent
+    (review finding 2, 2026-12-11).
     """
 
     ok: bool
@@ -61,6 +67,7 @@ class FlexArchiveResult:
     rows: dict[str, int] = field(default_factory=dict)
     kind: str | None = None
     reason: str | None = None
+    trade_count: int | None = None
 
     @property
     def remedy(self) -> str:
@@ -265,8 +272,8 @@ class FlexQueryClient:
         self._store = store
         self._cache = cache
         #: Outcome of the most recent flex_* archive write, or None if none has run.
-        #: `fetch_trades` and `import_from_file` return the statement's trade list whether or not it
-        #: was stored, so this is how a caller learns that it was not.
+        #: `fetch_trades` and `import_from_file` return the statement's trade list whenever the
+        #: statement could be read, stored or not, so this is how a caller learns that it was not.
         self.last_archive_result: FlexArchiveResult | None = None
         #: Outcome of the `store.db` Drive backup after the most recent `fetch_trades`, or
         #: None if no pull has run on this client.
@@ -276,10 +283,11 @@ class FlexQueryClient:
         """Parse a locally downloaded Flex XML file → store it in the Flex dataset → return its trades.
 
         Use for historical backfill; importing a file twice changes nothing. The statement goes into
-        the generated `flex_*` tables (`_store_full_statement`), and whether it was stored is kept on
+        the generated `flex_*` tables (`_store_statement`), and whether it was stored is kept on
         :attr:`last_archive_result`. The returned list is the statement's `<Trade>` rows in the
-        ten-key shape this method has always returned. Since 2.2.0 nothing else is written: the
-        legacy `trades` table is not.
+        ten-key shape this method has always returned (`_trade_list`); it is empty when the Flex
+        import cannot read the statement. Since 2.2.0 nothing else is written: the legacy
+        `trades` table is not.
         """
         from pathlib import Path
 
@@ -300,8 +308,8 @@ class FlexQueryClient:
         """
         from datetime import UTC, datetime
 
-        trades = self._parse_trades(xml_text)
-        if self._store_full_statement(xml_text, src_file).ok:
+        archive, trades = self._store_statement(xml_text, src_file)
+        if archive.ok:
             try:
                 if self._store.mark_refused_flex_import_stored(src_file, datetime.now(UTC).isoformat()):
                     log.info("flex archive: %s, refused at pull, is now stored and marked verified", src_file)
@@ -310,7 +318,21 @@ class FlexQueryClient:
         return trades
 
     def _store_full_statement(self, xml_text: str, src_file: str) -> FlexArchiveResult:
-        """Store every element of the statement into the generated flex_* tables.
+        """Store the statement and return the outcome alone; `_store_statement` says how."""
+        return self._store_statement(xml_text, src_file)[0]
+
+    def _store_statement(self, xml_text: str, src_file: str) -> tuple[FlexArchiveResult, list[dict[str, Any]]]:
+        """Store every element of the statement into the generated flex_* tables, and return the outcome
+        with the statement's trade list.
+
+        **One parse.** The list `fetch_trades` and `import_from_file` return is built from the
+        rows this write parsed (`_trade_list`). A second parser used to build it, first: it left
+        out a trade missing tradeID, symbol, buySell or a readable dateTime and raised when more
+        than a fifth were left out, which blocked a statement this write accepts, and it raised on
+        a file that is not XML, which ended `sync_archive_from_drive` at that file (review
+        finding 2, 2026-12-11).
+        The list is empty when the statement cannot be parsed; it is the statement's whether or
+        not the write then succeeds.
 
         The one write of a statement since 2.2.0. The legacy `trades` table used to be written
         first, and a failure there left the statement out of the `flex_*` tables entirely
@@ -329,8 +351,9 @@ class FlexQueryClient:
         reporting a successful sync. The result is now a typed value the caller can
         surface, and it is retained on :attr:`last_archive_result`.
         """
-        from .flex_import import FlexImportError, FlexNotAStatementError, parse_statement
+        from .flex_import import FlexImportError, FlexNotAStatementError, ParsedStatement, parse_statement
 
+        parsed: ParsedStatement | None = None
         try:
             parsed = parse_statement(xml_text, src_file)
             written = self._store.upsert_flex_statement(parsed)
@@ -361,8 +384,16 @@ class FlexQueryClient:
             log.error("flex archive: unexpected failure storing %s: %s", src_file, exc, exc_info=True)
             result = FlexArchiveResult(False, src_file, {}, "unexpected", redact_text(str(exc)))
 
+        trade_rows = parsed.rows.get("Trade", []) if parsed is not None else None
+        if trade_rows is not None:
+            trade_count: int | None = len(trade_rows)
+        elif result.kind == "not-a-statement":
+            trade_count = None
+        else:  # refused by the parse: count the elements without it
+            trade_count = _trade_element_count(xml_text)
+        result = replace(result, trade_count=trade_count)
         self.last_archive_result = result
-        return result
+        return result, _trade_list(trade_rows or [], src_file)
 
     def sync_archive_from_drive(self) -> dict[str, Any]:
         """Download all XML files from account_data/ on Drive and import them into SQLite.
@@ -439,10 +470,9 @@ class FlexQueryClient:
         before = dataset_fingerprint(self._config.sqlite_path)
         ref_code, url = self._send_request(start_date=start_date, end_date=end_date)
         xml_text = self._get_statement(url, ref_code)
-        trades = self._parse_trades(xml_text)
-        stored = self._store_full_statement(xml_text, f"flex_{account_id}_{ref_code}.xml").ok
+        archive, trades = self._store_statement(xml_text, f"flex_{account_id}_{ref_code}.xml")
         try:
-            self._archive_and_log(xml_text, account_id, ref_code, stored=stored)
+            self._archive_and_log(xml_text, account_id, ref_code, stored=archive.ok)
         except Exception as exc:
             # Drive archive and manifest log are supplementary.
             # A Drive auth failure must not abort the sync.
@@ -668,80 +698,65 @@ class FlexQueryClient:
                 unique_ids.add(eid)
         return unique_ids, raw_count
 
-    def _parse_trades(self, xml_text: str) -> list[dict[str, Any]]:
-        """Parse <Trade> elements from Flex XML into the ten-key dicts `fetch_trades` and `import_from_file` return (the legacy table's row shape; nothing writes them there since 2.2.0).
 
-        Validates required fields per record. Skips invalid records and logs them.
-        Raises FlexQueryError if more than 20% of records are invalid (likely corrupt file).
-        """
-        import logging
+def _trade_list(trade_rows: list[dict[str, Any]], src_file: str) -> list[dict[str, Any]]:
+    """The ten-key dicts `fetch_trades` and `import_from_file` return, one per parsed `<Trade>` row.
 
-        log = logging.getLogger(__name__)
+    The keys and their values are those the legacy `trades` table's rows had, read from each
+    row's `raw_attrs` (the attributes as IBKR wrote them) and its `date_time_iso`; nothing writes
+    them to that table since 2.2.0. A row with no dateTime has no time to list and is left out,
+    with a warning; it is stored all the same. Nothing else is left out: since review finding 2
+    the list mirrors the statement, and a trade missing tradeID, symbol or buySell is listed
+    with that key empty.
+    """
+    trades: list[dict[str, Any]] = []
+    undated = 0
+    for row in trade_rows:
+        if not row.get("date_time_iso"):
+            undated += 1
+            continue
+        attrs = json.loads(row["raw_attrs"])
+        # fifoPnlRealized is IBKR's realised P&L for this execution, already net of
+        # the wash-sale adjustment — verified against IBKR's own SymbolSummary totals
+        # in 20 of 20 archived statements and against its annual statements 6/6 years.
+        #
+        # `tradePnl` was read here first for months. It does not exist in the XML at
+        # all (all 85 <Trade> attributes are enumerated in docs/audits/flex-xml-structure-audit.md),
+        # so the lookup always fell through to fifoPnlRealized — dead code with a
+        # comment that asserted the wrong field was authoritative. Removed 2026-08-04.
+        #
+        # NB for consumers: realised P&L is the sum over ALL trades, with no
+        # openCloseIndicator filter — some opening trades legitimately realise.
+        # See docs/flex-query-reference.md § How to compute realised P&L.
+        # assetCategory: STK, FUT, OPT, BOND, CASH, etc.
+        raw_pnl = attrs.get("fifoPnlRealized")
+        trades.append(
+            {
+                "execution_id": (attrs.get("tradeID") or "").strip(),
+                "symbol": (attrs.get("symbol") or "").upper().strip(),
+                "side": (attrs.get("buySell") or "").strip(),
+                "size": _safe_float(attrs.get("quantity")),
+                "price": _safe_float(attrs.get("tradePrice")),
+                "time": row["date_time_iso"],
+                "commission": abs(_safe_float(attrs.get("ibCommission"))),
+                "account": attrs.get("accountId", ""),
+                "asset_class": (attrs.get("assetCategory") or "").strip().upper(),
+                "realized_pnl": _safe_float(raw_pnl) if raw_pnl else None,
+            }
+        )
+    if undated:
+        log.warning(
+            "flex archive: %s: %d <Trade> row(s) with no dateTime left out of the trade list", src_file, undated
+        )
+    return trades
 
-        root = ET.fromstring(xml_text)
-        trades: list[dict[str, Any]] = []
-        skipped: list[str] = []
 
-        for trade_el in root.iter("Trade"):
-            execution_id = (trade_el.get("tradeID") or "").strip()
-            symbol = (trade_el.get("symbol") or "").upper().strip()
-            side = (trade_el.get("buySell") or "").strip()
-            raw_dt = trade_el.get("dateTime", "")
-
-            if not execution_id:
-                skipped.append(f"missing tradeID (symbol={symbol or '?'})")
-                continue
-            if not symbol:
-                skipped.append(f"missing symbol (tradeID={execution_id})")
-                continue
-            if not side:
-                skipped.append(f"missing buySell (tradeID={execution_id}, symbol={symbol})")
-                continue
-
-            try:
-                time_iso = _parse_flex_datetime(raw_dt)
-            except FlexQueryError as exc:
-                skipped.append(str(exc))
-                continue
-
-            # fifoPnlRealized is IBKR's realised P&L for this execution, already net of
-            # the wash-sale adjustment — verified against IBKR's own SymbolSummary totals
-            # in 20 of 20 archived statements and against its annual statements 6/6 years.
-            #
-            # `tradePnl` was read here first for months. It does not exist in the XML at
-            # all (all 85 <Trade> attributes are enumerated in docs/audits/flex-xml-structure-audit.md),
-            # so the lookup always fell through to fifoPnlRealized — dead code with a
-            # comment that asserted the wrong field was authoritative. Removed 2026-08-04.
-            #
-            # NB for consumers: realised P&L is the sum over ALL trades, with no
-            # openCloseIndicator filter — some opening trades legitimately realise.
-            # See docs/flex-query-reference.md § How to compute realised P&L.
-            # assetCategory: STK, FUT, OPT, BOND, CASH, etc.
-            raw_pnl = trade_el.get("fifoPnlRealized")
-            trades.append(
-                {
-                    "execution_id": execution_id,
-                    "symbol": symbol,
-                    "side": side,
-                    "size": _safe_float(trade_el.get("quantity")),
-                    "price": _safe_float(trade_el.get("tradePrice")),
-                    "time": time_iso,
-                    "commission": abs(_safe_float(trade_el.get("ibCommission"))),
-                    "account": trade_el.get("accountId", ""),
-                    "asset_class": (trade_el.get("assetCategory") or "").strip().upper(),
-                    "realized_pnl": _safe_float(raw_pnl) if raw_pnl else None,
-                }
-            )
-
-        total = len(trades) + len(skipped)
-        if skipped:
-            log.warning("Skipped %d/%d invalid trade records: %s", len(skipped), total, skipped[:5])
-        if total > 0 and len(skipped) / total > 0.20:
-            raise FlexQueryError(
-                f"Data integrity failure: {len(skipped)}/{total} records invalid — possible corrupt file. "
-                f"First errors: {skipped[:3]}"
-            )
-        return trades
+def _trade_element_count(xml_text: str) -> int | None:
+    """`<Trade>` elements in a statement the Flex import could not parse; None if it cannot be read as XML."""
+    try:
+        return FlexQueryClient.extract_execution_ids(xml_text)[1]
+    except (ET.ParseError, ValueError):  # defusedxml's refusals are ValueErrors
+        return None
 
 
 def _validate_flex_date(value: str, name: str) -> None:
@@ -751,21 +766,6 @@ def _validate_flex_date(value: str, name: str) -> None:
             f"Flex {name} must be in YYYYMMDD format (8 digits), got {value!r}. "
             f"Source: https://www.ibkrguides.com/clientportal/performanceandstatements/flex3.htm"
         )
-
-
-def _parse_flex_datetime(raw: str) -> str:
-    """Convert IBKR Flex dateTime to ISO 'YYYY-MM-DDTHH:MM:SS'.
-
-    Handles formats:
-      'YYYYMMDD;HHMMSS'  — standard with semicolon separator
-      'YYYYMMDD'         — date-only (older exports or date-range queries)
-    """
-    if ";" in raw:
-        date_part, time_part = raw.split(";", 1)
-        return f"{date_part[:4]}-{date_part[4:6]}-{date_part[6:8]}T{time_part[:2]}:{time_part[2:4]}:{time_part[4:6]}"
-    if len(raw) == 8 and raw.isdigit():
-        return f"{raw[:4]}-{raw[4:6]}-{raw[6:8]}T00:00:00"
-    raise FlexQueryError(f"Unexpected Flex dateTime format: {raw!r}")
 
 
 def _safe_float(val: str | None) -> float:

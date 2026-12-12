@@ -614,9 +614,10 @@ def test_empty_flex_dataset_is_reported_as_such():
 # ── what a pull reports about the Drive backup and the dataset's soundness (2.2.0) ──
 
 
-def _sync_with(toolkit, monkeypatch, backup, archive=None):
+def _sync_with(toolkit, monkeypatch, backup, archive=None, returned=None):
     """Run `_sync_flex_trades` against a fake Flex client whose pull left `backup` behind,
-    and `archive` as what became of the statement in the `flex_*` tables."""
+    and `archive` as what became of the statement in the `flex_*` tables. The pull returns
+    `returned`, one trade when it is None."""
     from ibkr_core_mcp import claude_tools as ct
 
     class FakeFlex:
@@ -625,7 +626,7 @@ def _sync_with(toolkit, monkeypatch, backup, archive=None):
             self.last_backup_result = backup
 
         def fetch_trades(self, account_id):
-            return [{"time": "2026-08-10T09:30:00"}]
+            return [{"time": "2026-08-10T09:30:00"}] if returned is None else returned
 
     monkeypatch.setattr(ct, "FlexQueryClient", FakeFlex, raising=False)
     monkeypatch.setattr("ibkr_core_mcp.flex_query.FlexQueryClient", FakeFlex)
@@ -655,6 +656,20 @@ def test_sync_flex_trades_says_what_became_of_the_drive_backup(toolkit, monkeypa
 
     assert expected in text.splitlines()
     assert toolkit._store.log_entry.call_args.kwargs["backup"] == status
+
+
+def test_sync_flex_trades_counts_what_ibkr_sent_when_a_refused_statement_returns_no_list(toolkit, monkeypatch):
+    """Since review finding 2 a statement the Flex import cannot parse returns no list. The count
+    line and the session log still say how many trades IBKR sent, as they did when a second
+    parser built the list."""
+    from ibkr_core_mcp.flex_query import FlexArchiveResult
+
+    archive = FlexArchiveResult(ok=False, src_file="s.xml", kind="schema-drift", reason="new field", trade_count=3)
+
+    text = _sync_with(toolkit, monkeypatch, None, archive=archive, returned=[])
+
+    assert "Flex sync complete: 3 trades fetched for account U0000000." in text.splitlines()
+    assert toolkit._store.log_entry.call_args.kwargs["trades_fetched"] == 3
 
 
 def test_sync_flex_trades_reports_a_dataset_that_fails_validation(toolkit, monkeypatch):

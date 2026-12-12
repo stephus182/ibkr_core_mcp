@@ -1104,8 +1104,9 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   write every reader uses, so a failed legacy write left a statement or a streamed fill out of
   `flex_trade` (measured on scratch stores with that write made to fail, 2026-12-09). The
   table and its rows stay in every store; no row is changed or removed. What a caller sees:
-  - `fetch_trades` and `import_from_file` return the same list as before; the statement's
-    rows go into the Flex dataset only;
+  - `fetch_trades` and `import_from_file` return the same list as before, built from the Flex
+    import's own parse, and empty for a statement it cannot parse (review finding 2, under
+    *Fixed*); the statement's rows go into the Flex dataset only;
   - a statement the Flex import refuses (IBKR added a field) has none of its rows stored, and
     the tools say so: `sync_flex_trades` leads with "⚠ Flex statement NOT stored (<kind>): …"
     and "None of its rows were stored" (it read "⚠ Flex archive NOT updated … The legacy
@@ -1232,6 +1233,26 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   new tests, each seen failing first, and three breaks caught. One existing test handed in a
   row no version writes (an auto row with a matching hash and no `verified_at`); it now
   carries the time every stored pull wrote.
+- **A statement is parsed once: the second Flex parser is gone (review finding 2,
+  2026-12-11).** The list `fetch_trades` and `import_from_file` return was built by a parser
+  of its own, `FlexQueryClient._parse_trades`, before the statement was stored. It left out
+  a trade missing tradeID, symbol, buySell or a readable dateTime, and raised "Data
+  integrity failure" when more than a fifth were left out, so it could block a statement the
+  Flex import accepts; and it raised on a file that is not XML, which ended
+  `sync_flex_archive` at that file, the files after it unread. The list is now built from the
+  rows the Flex import parsed (`_trade_list`), with the same ten keys and values: identical
+  on all 57 archived statements, 6,055 trades, every `<Trade>` the Flex import parsed
+  (measured 2026-12-11), so neither happened to any archived statement. Every `<Trade>` is
+  listed except one with no dateTime, which is stored and left out with a warning. A
+  statement the Flex import cannot parse (an attribute it does not know, a value it cannot
+  read, a payload that is not a statement) returns an empty list, where the old parser listed
+  trades that were not stored; one parsed but not stored, by a locked store say, still
+  returns its list. `FlexArchiveResult.trade_count` keeps the `<Trade>` count, `None` when
+  the payload is not a statement, so "Flex sync complete: N trades fetched" and the session
+  log's `trades_fetched` still say how many trades IBKR sent. In `sync_archive_from_drive` a
+  file that cannot be parsed has `trades` 0 and range "no trades". Eleven new tests;
+  ten were seen failing first, and the eleventh pins the ten keys, which the old parser gave
+  too. Seven tests of the old parser are removed, and nine breaks are each caught.
 - **Four sentences in the living docs still sent a reader to the legacy `trades` table
   (documentation only; nothing installed changes).** The usage example of
   `docs/flex-query-reference.md` called the deprecated `store.get_trades`; the `get_trades`

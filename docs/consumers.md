@@ -826,8 +826,10 @@ What changes for a caller:
   hold as "✗ N missing" whatever its hash. The reason in a refusal line is one line of at
   most 300 characters. "Flex sync complete: N trades fetched …" is unchanged. For a host
   that calls `FlexQueryClient` itself: a store that cannot be opened during a pull is
-  reported on `last_archive_result` where it used to raise out of `fetch_trades`, and
-  `sync_archive_from_drive()["trades"]` counts the stored statements only. The flow is
+  reported on `last_archive_result` where it used to raise out of `fetch_trades`,
+  `sync_archive_from_drive()["trades"]` counts the stored statements only, and `fetch_trades`
+  and `import_from_file` return an empty list for a statement the Flex import cannot parse, its
+  `<Trade>` count kept on `last_archive_result.trade_count`. The flow is
   drawn in `docs/flex-query-reference.md` § *The `trades` table is legacy*.
 
 ### 2.1.0 — brackets, and three stricter refusals

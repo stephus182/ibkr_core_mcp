@@ -245,50 +245,6 @@ def test_get_statement_rejects_document_without_flex_statement(flex_client):
 
 
 # ---------------------------------------------------------------------------
-# _parse_trades
-# ---------------------------------------------------------------------------
-
-
-def test_parse_trades_maps_fields_correctly(flex_client):
-    trades = flex_client._parse_trades(GET_STATEMENT_XML.decode())
-    assert len(trades) == 2
-    aapl = next(t for t in trades if t["symbol"] == "AAPL")
-    assert aapl["execution_id"] == "111222333"
-    assert aapl["side"] == "BUY"
-    assert aapl["size"] == 100.0
-    assert aapl["price"] == 182.50
-    assert aapl["commission"] == 1.05
-    assert aapl["account"] == "U1234567"
-    assert aapl["time"] == "2023-04-15T09:15:30"
-
-
-def test_parse_trades_returns_empty_on_no_trades(flex_client):
-    xml = b"""<FlexQueryResponse><FlexStatements><FlexStatement><Trades/></FlexStatement></FlexStatements></FlexQueryResponse>"""
-    trades = flex_client._parse_trades(xml.decode())
-    assert trades == []
-
-
-def test_parse_trades_raises_on_malformed_datetime(flex_client):
-    xml = b"""<FlexQueryResponse><FlexStatements><FlexStatement><Trades>
-        <Trade tradeID="1" symbol="AAPL" buySell="BUY" quantity="1"
-               tradePrice="100" dateTime="BADFORMAT" ibCommission="0" accountId="U1" />
-    </Trades></FlexStatement></FlexStatements></FlexQueryResponse>"""
-    with pytest.raises(FlexQueryError, match="dateTime format"):
-        flex_client._parse_trades(xml.decode())
-
-
-def test_parse_trades_tolerates_non_numeric_quantity(flex_client):
-    xml = """<FlexQueryResponse><FlexStatements><FlexStatement><Trades>
-        <Trade tradeID="X1" symbol="AAPL" buySell="BUY" quantity="N/A"
-               tradePrice="182.50" dateTime="20230415;091530" ibCommission="-1.05" accountId="U1234567" />
-    </Trades></FlexStatement></FlexStatements></FlexQueryResponse>"""
-    trades = flex_client._parse_trades(xml)
-    assert len(trades) == 1
-    assert trades[0]["size"] == 0.0
-    assert trades[0]["price"] == 182.50
-
-
-# ---------------------------------------------------------------------------
 # fetch_trades
 # ---------------------------------------------------------------------------
 
@@ -298,14 +254,13 @@ def test_fetch_trades_archives_xml_and_writes_no_legacy_row(flex_client):
     with (
         patch.object(flex_client, "_send_request", return_value=("REF123", "https://example.com/Get")),
         patch.object(flex_client, "_get_statement", return_value=GET_STATEMENT_XML.decode()),
-        patch.object(flex_client, "_parse_trades", return_value=[{"execution_id": "1"}]),
     ):
         result = flex_client.fetch_trades("U1234567")
     flex_client._store.upsert_trades.assert_not_called()
     # XML archived to account_data/, not parquet to market_data/
     flex_client._cache.upload_account_file_bytes.assert_called_once()
     flex_client._cache.save.assert_not_called()
-    assert result == [{"execution_id": "1"}]
+    assert [t["execution_id"] for t in result] == ["111222333", "444555666"]
 
 
 def test_fetch_trades_returns_empty_list_on_no_trades(flex_client):
@@ -466,59 +421,6 @@ def test_invalid_date_format_raises(flex_client):
     """fetch_trades must raise ValueError for non-YYYYMMDD date strings."""
     with pytest.raises(ValueError, match="YYYYMMDD"):
         flex_client.fetch_trades("U1234567", start_date="2026-01-01")  # dashes not allowed
-
-
-# ---------------------------------------------------------------------------
-# _parse_trades — 20% integrity guard boundary
-# ---------------------------------------------------------------------------
-
-
-def _flex_xml(valid_count: int, invalid_count: int) -> str:
-    """Build Flex XML with valid trades and trades missing tradeID (which are skipped)."""
-    valid = "".join(
-        f'<Trade tradeID="V{i}" symbol="AAPL" buySell="BUY" quantity="1"'
-        f' tradePrice="100" dateTime="20230415;091530" ibCommission="0" accountId="U1" />'
-        for i in range(valid_count)
-    )
-    # Missing tradeID — the required-field check causes these to be skipped
-    bad = "".join(
-        f'<Trade symbol="BAD{i}" buySell="BUY" quantity="1"'
-        f' tradePrice="100" dateTime="20230415;091530" ibCommission="0" accountId="U1" />'
-        for i in range(invalid_count)
-    )
-    return (
-        "<FlexQueryResponse><FlexStatements><FlexStatement><Trades>"
-        + valid
-        + bad
-        + "</Trades></FlexStatement></FlexStatements></FlexQueryResponse>"
-    )
-
-
-def test_parse_trades_integrity_guard_at_threshold_does_not_raise(flex_client):
-    """8 valid + 2 invalid = 20% skipped — exactly at the threshold, must NOT raise."""
-    xml = _flex_xml(valid_count=8, invalid_count=2)
-    trades = flex_client._parse_trades(xml)
-    assert len(trades) == 8
-
-
-def test_parse_trades_integrity_guard_above_threshold_raises(flex_client):
-    """7 valid + 3 invalid = 30% skipped — above threshold, must raise FlexQueryError."""
-    xml = _flex_xml(valid_count=7, invalid_count=3)
-    with pytest.raises(FlexQueryError, match="Data integrity"):
-        flex_client._parse_trades(xml)
-
-
-# ---------------------------------------------------------------------------
-# _parse_flex_datetime — date-only path
-# ---------------------------------------------------------------------------
-
-
-def test_parse_flex_datetime_date_only():
-    """YYYYMMDD format (no time) must produce T00:00:00 timestamp."""
-    from ibkr_core_mcp.flex_query import _parse_flex_datetime
-
-    result = _parse_flex_datetime("20260625")
-    assert result == "2026-06-25T00:00:00"
 
 
 # ---------------------------------------------------------------------------
@@ -945,3 +847,132 @@ def test_import_from_file_marks_a_file_refused_at_pull_verified_only_once_it_is_
     now = archive_client._store.get_flex_import_entry(row["filename"])["verified_at"]
 
     assert (still, now is not None) == (None, True)
+
+
+# ── the returned list comes from the one Flex parse (review finding 2, 2026-12-11) ───
+#
+# A second parser built the list `fetch_trades` and `import_from_file` return, before the
+# statement was stored. It left out a trade missing tradeID, symbol or buySell and raised when
+# more than a fifth were left out, which blocked a statement the Flex import accepts; and it
+# raised on a file that is not XML, which ended `sync_archive_from_drive` at that file. The
+# list is now built from the rows the Flex import parsed.
+
+
+def test_the_returned_list_carries_the_ten_fields_of_each_trade(archive_client, tmp_path):
+    from tests.flex_fixtures import statement, trade
+
+    second = trade(tradeID="700000002", ibExecID="0000aaaa.60000002.01.01", dateTime="20260602", fifoPnlRealized="")
+    path = tmp_path / "s.xml"
+    path.write_text(statement(trade(symbol=" test ", fifoPnlRealized="-12.5") + second), encoding="utf-8")
+
+    first, date_only = archive_client.import_from_file(str(path))
+
+    assert first == {
+        "execution_id": "700000001",
+        "symbol": "TEST",
+        "side": "BUY",
+        "size": 10.0,
+        "price": 100.5,
+        "time": "2026-06-01T09:30:01",
+        "commission": 1.25,
+        "account": "U0000000",
+        "asset_class": "STK",
+        "realized_pnl": -12.5,
+    }
+    assert (date_only["time"], date_only["realized_pnl"]) == ("2026-06-02T00:00:00", None)
+
+
+def test_a_trade_the_old_parser_left_out_is_stored_and_listed(archive_client, tmp_path):
+    """One of two trades has no buySell. The Flex import stores both; the old parser, finding
+    half the trades invalid, raised "Data integrity failure" before either was stored."""
+    from tests.flex_fixtures import statement, trade
+
+    second = trade(tradeID="700000002", ibExecID="0000aaaa.60000002.01.01", buySell="")
+    path = tmp_path / "s.xml"
+    path.write_text(statement(trade() + second), encoding="utf-8")
+
+    returned = archive_client.import_from_file(str(path))
+
+    assert archive_client.last_archive_result.ok
+    assert ([t["side"] for t in returned], _rows(archive_client)[1]) == (["BUY", ""], 2)
+
+
+def test_a_trade_with_no_dateTime_is_stored_and_left_out_of_the_list_with_a_warning(archive_client, tmp_path, caplog):
+    """The list is dated, and the tools read each entry's date; the row itself is stored."""
+    import logging
+
+    from tests.flex_fixtures import statement, trade
+
+    second = trade(tradeID="700000002", ibExecID="0000aaaa.60000002.01.01", dateTime="")
+    path = tmp_path / "s.xml"
+    path.write_text(statement(trade() + second), encoding="utf-8")
+
+    with caplog.at_level(logging.WARNING, logger="ibkr_core_mcp.flex_query"):
+        returned = archive_client.import_from_file(str(path))
+
+    assert ([t["execution_id"] for t in returned], _rows(archive_client)[1]) == (["700000001"], 2)
+    assert any("no dateTime" in r.getMessage() and "s.xml" in r.getMessage() for r in caplog.records)
+
+
+def test_sync_archive_from_drive_reports_a_broken_file_and_carries_on(archive_client):
+    """The old parser raised on the cut-off file and the sync ended there, the files after it unread."""
+    from tests.flex_fixtures import TRUNCATED_XML, statement, trade
+
+    archive_client._cache.download_account_files.return_value = [
+        ("cut.xml", TRUNCATED_XML.encode()),
+        ("good.xml", statement(trade()).encode()),
+    ]
+
+    result = archive_client.sync_archive_from_drive()
+
+    cut, good = result["processed"]
+    assert (cut["stored"], cut["reason"].split(":")[0], good["stored"], result["trades"]) == (
+        False,
+        "not-a-statement",
+        True,
+        1,
+    )
+
+
+@pytest.mark.parametrize(
+    "refused",
+    [{"brandNewField": "x"}, {"dateTime": "BADFORMAT"}, {"quantity": "N/A"}],
+    ids=["new-attribute", "bad-dateTime", "non-numeric-quantity"],
+)
+def test_a_statement_the_flex_import_refuses_lists_nothing_and_keeps_its_trade_count(archive_client, tmp_path, refused):
+    """The old parser listed such a statement's trades while none were stored, or raised on the
+    bad dateTime. Nothing is listed now; `trade_count` keeps how many trades IBKR sent, for the
+    sync line."""
+    from tests.flex_fixtures import statement, trade
+
+    second = trade(tradeID="700000002", ibExecID="0000aaaa.60000002.01.01")
+    path = tmp_path / "s.xml"
+    path.write_text(statement(trade(**refused) + second), encoding="utf-8")
+
+    returned = archive_client.import_from_file(str(path))
+
+    result = archive_client.last_archive_result
+    assert (returned, result.ok, result.kind, result.trade_count) == ([], False, "schema-drift", 2)
+
+
+@pytest.mark.parametrize("payload", ["WARN_1019_XML", "TRUNCATED_XML"])
+def test_a_payload_that_is_not_a_statement_has_no_trade_count(archive_client, payload):
+    from tests import flex_fixtures
+
+    result = archive_client._store_full_statement(getattr(flex_fixtures, payload), "x.xml")
+
+    assert (result.kind, result.trade_count) == ("not-a-statement", None)
+
+
+def test_a_statement_read_but_not_stored_keeps_its_list_and_its_count(archive_client):
+    """A locked or unopenable store refuses the write after the parse; the list is the statement's."""
+    import sqlite3
+
+    from ibkr_core_mcp.store import SQLiteStore
+    from tests.flex_fixtures import statement, trade
+
+    with patch.object(SQLiteStore, "_connect", side_effect=sqlite3.OperationalError("unable to open database file")):
+        returned = _pull(archive_client, statement(trade()))
+
+    result = archive_client.last_archive_result
+    assert (len(returned), result.kind, result.trade_count) == (1, "database", 1)
