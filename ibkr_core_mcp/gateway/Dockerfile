@@ -25,6 +25,21 @@ COPY healthcheck.sh /usr/local/bin/healthcheck.sh
 
 RUN chmod +x /app/run_gateway.sh /usr/local/bin/healthcheck.sh
 
+# The gateway runs as an account of its own, never as root (OWASP Docker Security Cheat Sheet,
+# Rule #2; Docker's build best practices, USER: "Consider an explicit UID/GID"). uid and gid
+# 10001: explicit, used by nothing in the base image, and not 1000, which is `ubuntu`'s. The
+# account owns only what the gateway was measured writing (`docker diff`, 2026-12-12): IBKR's logs
+# and Vert.x's file cache, under the working directory. The JVM also writes in /tmp, which the base
+# image has at mode 1777. Everything else stays root's: the gateway reads it and cannot change it.
+# Set here, not by `docker run -u`, which would also reach an image built before this line, whose
+# files are root's. What it does not do: protect the session, which lives in the gateway process.
+RUN groupadd -r -g 10001 ibkrgw \
+    && useradd --no-log-init -r -u 10001 -g ibkrgw ibkrgw \
+    && mkdir -p api_gateway/logs api_gateway/.vertx \
+    && chown ibkrgw:ibkrgw api_gateway/logs api_gateway/.vertx
+
+USER ibkrgw
+
 EXPOSE 5055
 
 ENTRYPOINT ["/app/run_gateway.sh"]

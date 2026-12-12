@@ -1301,10 +1301,36 @@ privileges via `setuid` or `setgid` binaries"; Docker: "commands that raise priv
 https://docs.docker.com/reference/cli/docker/container/run/#security-opt). The image's Ubuntu
 layers hold seven setuid-root programs (`chfn`, `chsh`, `gpasswd`, `mount`, `passwd`, `su`,
 `umount`, read from the layers on 2026-12-12), and CVE-2026-136270 (glibc) escalated through such
-programs. What it gives, exactly: every process in the container still runs as root, and a root
-process keeps root's power; the option closes the setuid and setgid route for a process that is
-not root. It is one of `start()`'s run options, recorded in the label `ibkr-core-mcp.run-options`
-(§ Shell Scripts), so a container made without it is recreated at its next start.
+programs. What it gives, exactly: the option closes the setuid and setgid route for a process
+that is not root, which every process of an image built from today's `Dockerfile` is (the next
+paragraph). In an image built before that, every process runs as root, and a root process keeps
+root's power. It is one of `start()`'s run options, recorded in the label
+`ibkr-core-mcp.run-options` (§ Shell Scripts), so a container made without it is recreated at its
+next start.
+
+**The gateway's own user (2026-12-12).** The image runs the gateway as `ibkrgw`, uid and gid
+10001, set by `USER` in the `Dockerfile` before its `ENTRYPOINT` (OWASP Docker Security Cheat
+Sheet, Rule #2: "Configuring the container to use an unprivileged user is the best way to prevent
+privilege escalation attacks"; Docker's building best practices: "If a service can run without
+privileges, use `USER` to change to a non-root user", and "Consider an explicit UID/GID",
+https://docs.docker.com/build/building/best-practices/). The id is explicit, is used by no account
+or group of the base image, and is not 1000, which is the base image's `ubuntu` (both read from
+the image's layers on 2026-12-12). The account owns two folders and nothing else: `logs/` and
+`.vertx/` under `/app/api_gateway`, which are what the running gateway was seen writing there
+(`docker diff` of a container running since 2026-11-29: IBKR's log files, and Vert.x's file cache
+of the gateway's keystore). The JVM's own files go to `/tmp`, which the base image has at mode
+1777. Every other file stays root's; every file of IBKR's zip carries mode 644 or 755 in the
+zip, readable by any account. The user belongs to the image and is not a run option:
+`docker run -u` would also reach an image built before it, where the two folders do not exist and
+the working directory is root's. So an image built before 2026-12-12 runs the gateway as root
+until it is rebuilt (`docs/gateway-auth-reference.md` § What a rebuild does), and a rebuild
+recreates the container because its image changes. **What it does not do:** a non-root user does
+not protect the session, because a foothold in the gateway is inside the process that holds it.
+It limits what a foothold can change in the container, and its reach toward the Docker VM. With
+`no-new-privileges` (above), the image's setuid programs cannot raise it back to root. Held by
+`tests/test_gateway.py::TestTheImageUser`, which reads the `Dockerfile`: the last `USER` is not
+root and comes before `ENTRYPOINT`, the account is made there with explicit ids that are neither 0
+nor 1000, and it owns exactly the two folders.
 
 ### Residual risk — Docker bridge-network sibling containers
 
@@ -2181,7 +2207,7 @@ No single control is the sole barrier. Each threat has layered mitigations:
 | Session credential exposure in 401 retry | 401 raises `IBKRAuthError` immediately, never retried | — |
 | Docker supply chain (IBKR zip download) | HTTPS with server cert verification from IBKR's official distribution server | Accepted risk: same class as `pip install` without a separately-verified hash |
 | Cross-origin browser requests to gateway | `cors.origin.allowed` is the gateway's own origin (2026-11-09, checklist 5.4), and the gateway refuses a request carrying any other origin with `403` before it reaches the session (measured 2026-11-09, preflight and plain `GET` alike). `allowCredentials: false` is not a control here: a request with no cookie is served on the authenticated session (measured 2026-11-09) | IP allowlist (`127.*`, `192.168.*`, `172.16.*`–`172.31.*`, `131.216.*`, fixed 2026-07-11) restricts inbound connections to loopback and the actual RFC 1918 private ranges |
-| Gateway container compromise / escape | Loopback-only port exposure (`-p 127.0.0.1:5055:5055`, fixed 2026-07-11), no `--privileged`, no host volume mounts, `--security-opt no-new-privileges` (2026-12-12; the processes still run as root, § Container Isolation Model) | Standard Docker isolation: the gateway has no access to the host filesystem. That is not network isolation: a container made from the gateway's image was answered at another container's address and at `host.docker.internal` (measured 2026-11-29, § Residual risk — Docker bridge-network sibling containers) |
+| Gateway container compromise / escape | Loopback-only port exposure (`-p 127.0.0.1:5055:5055`, fixed 2026-07-11), no `--privileged`, no host volume mounts, `--security-opt no-new-privileges`, and the gateway runs as its own non-root account, `ibkrgw` (both 2026-12-12; an image built before runs it as root until it is rebuilt, § Container Isolation Model) | Standard Docker isolation: the gateway has no access to the host filesystem. That is not network isolation: a container made from the gateway's image was answered at another container's address and at `host.docker.internal` (measured 2026-11-29, § Residual risk — Docker bridge-network sibling containers). The non-root user does not protect the session: a foothold in the gateway is inside the process that holds it. |
 
 ---
 

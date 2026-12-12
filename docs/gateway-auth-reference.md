@@ -150,6 +150,9 @@ packages of an earlier build. What follows from it:
   network, which matters because a networked container can reach a running gateway
   (`docs/security-architecture.md` § 8, 2026-11-29). A `docker build` run by hand has no such
   ordering.
+- Since 2026-12-12 the image runs the gateway as an account of its own, `ibkrgw` (uid 10001), not
+  as root: `SECURITY.md` § Container Isolation Model, which also says what that does not protect.
+  An image built before keeps running the gateway as root until it is rebuilt.
 
 ---
 

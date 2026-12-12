@@ -505,10 +505,12 @@ class GatewayManager:
             # as `su` or `sudo` no longer work"
             # (https://docs.docker.com/reference/cli/docker/container/run/#security-opt). The
             # image's Ubuntu layers hold seven setuid-root programs, `su` among them, and
-            # CVE-2026-136270 (glibc, 2026-12-12) escalated through such programs. While the
-            # gateway runs as root this takes nothing from a root process; it closes the route
-            # for one that is not. In this list, not beside it: the label records it, so a
-            # container made without it is recreated at its next start.
+            # CVE-2026-136270 (glibc, 2026-12-12) escalated through such programs. It closes
+            # that route for a process that is not root: the image's own `ibkrgw` (`Dockerfile`,
+            # `USER`) cannot become root through them. An image built before that `USER` runs
+            # the gateway as root, and this takes nothing from a root process. In this list, not
+            # beside it: the label records it, so a container made without it is recreated at
+            # its next start.
             "--security-opt",
             "no-new-privileges",
             # GATEWAY_PORT is the only variable anything in the image reads, and

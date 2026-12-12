@@ -7,8 +7,9 @@ import json
 import logging
 import os
 import platform
+import re
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,6 +21,7 @@ import requests
 from ibkr_core_mcp.exceptions import GatewayError, RestartRefusedError
 from ibkr_core_mcp.gateway import GatewayManager, LoginWindow
 from ibkr_core_mcp.gateway.manager import (
+    _DOCKER_DIR,
     _LOGIN_WINDOW_ENV,
     GATEWAY_LOG_DIR,
     KeepAwake,
@@ -1318,3 +1320,104 @@ class TestKeepAwake:
         ):
             awake.hold()
         process.terminate.assert_called_once_with()
+
+
+# ---------------------------------------------------------------------------
+# The image's user (the Dockerfile build_image() hands to Docker)
+# ---------------------------------------------------------------------------
+
+
+def _dockerfile_instructions() -> list[tuple[str, str]]:
+    """The Dockerfile's instructions in order, as (KEYWORD, arguments): comment and blank lines
+    dropped, a line ending in a backslash joined to the next, as Docker's parser does."""
+    instructions: list[tuple[str, str]] = []
+    pending = ""
+    for raw in (_DOCKER_DIR / "Dockerfile").read_text().splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.endswith("\\"):
+            pending += line[:-1] + " "
+            continue
+        keyword, _, arguments = (pending + line).strip().partition(" ")
+        instructions.append((keyword.upper(), arguments.strip()))
+        pending = ""
+    return instructions
+
+
+def _run_commands(instructions: list[tuple[str, str]]) -> Iterator[list[str]]:
+    """Each shell command of every RUN instruction, as words, split at `&&`, `||` and `;`."""
+    for keyword, arguments in instructions:
+        if keyword == "RUN":
+            for command in re.split(r"&&|\|\||;", arguments):
+                if words := command.split():
+                    yield words
+
+
+def _option(words: list[str], *names: str) -> str | None:
+    """The value after the first of `names` among `words`, or None."""
+    return next((value for flag, value in pairwise(words) if flag in names), None)
+
+
+def _the_image_user() -> str | None:
+    """The account the last USER instruction names, without a group, or None when there is none."""
+    users = [arguments for keyword, arguments in _dockerfile_instructions() if keyword == "USER"]
+    return users[-1].partition(":")[0] if users else None
+
+
+class TestTheImageUser:
+    """The gateway runs as an account of its own, not as root (OWASP Docker Security Cheat Sheet,
+    Rule #2: "Configuring the container to use an unprivileged user is the best way to prevent
+    privilege escalation attacks"; Docker's build best practices, USER: "Consider an explicit
+    UID/GID", https://docs.docker.com/build/building/best-practices/). Set in the Dockerfile, never
+    by `-u` in `docker run`: a run option would reach an image built before the change too, whose
+    files are root's, where the gateway could create neither its log folder nor Vert.x's file
+    cache, and Vert.x 3.5.0 throws "Failed to create cache dir" when it cannot (its `FileResolver`,
+    read, not run)."""
+
+    def test_the_last_user_is_not_root_and_comes_before_the_entrypoint(self) -> None:
+        instructions = _dockerfile_instructions()
+        keywords = [keyword for keyword, _ in instructions]
+        assert "ENTRYPOINT" in keywords, keywords
+        assert "USER" in keywords, "the Dockerfile sets no USER: every process in the gateway runs as root"
+        last_user = len(keywords) - 1 - keywords[::-1].index("USER")
+        last_entrypoint = len(keywords) - 1 - keywords[::-1].index("ENTRYPOINT")
+        assert last_user < last_entrypoint, "the last USER comes after the ENTRYPOINT"
+        assert _the_image_user() not in {"root", "0", ""}, _the_image_user()
+
+    def test_the_user_is_an_account_made_here_with_explicit_ids_neither_root_nor_1000(self) -> None:
+        """Explicit, so a rebuild cannot hand the account another number (Docker's note); not 1000,
+        which the base image already gives to `ubuntu` (its /etc/passwd, read 2026-12-12)."""
+        user = _the_image_user()
+        assert user, "the Dockerfile sets no USER"
+        commands = list(_run_commands(_dockerfile_instructions()))
+        made = [words for words in commands if words[0] == "useradd" and words[-1] == user]
+        assert len(made) == 1, f"the account {user!r} is not made once by useradd in this Dockerfile"
+        uid, group = _option(made[0], "-u", "--uid"), _option(made[0], "-g", "--gid")
+        grouped = [words for words in commands if words[0] == "groupadd" and words[-1] == group]
+        assert len(grouped) == 1, f"the account's group {group!r} is not made once by groupadd here"
+        gid = _option(grouped[0], "-g", "--gid")
+        for name, number in (("uid", uid), ("gid", gid)):
+            assert number is not None and number.isdigit(), f"no explicit {name}: {made[0]}, {grouped[0]}"
+            assert int(number) not in {0, 1000}, f"{name} {number}"
+
+    def test_the_account_owns_only_the_two_folders_the_gateway_was_measured_writing(self) -> None:
+        """`docker diff` on the operator's gateway, 2026-12-12, a container made 2026-11-29 that had
+        served logins since: it added `logs/` (IBKR's logback) and `.vertx/` (Vert.x 3.5.0's file
+        cache) under the working directory, and wrote in `/tmp`, which the base image already has
+        at mode 1777. Nothing else is handed over: no recursive `chown`, and no `chmod` but the one
+        that makes the two scripts executable."""
+        commands = list(_run_commands(_dockerfile_instructions()))
+        chowns = [words for words in commands if words[0] == "chown"]
+        assert len(chowns) == 1, chowns
+        flags = [word for word in chowns[0][1:] if word.startswith("-")]
+        assert not flags, f"chown takes no option here, a recursive one least of all: {flags}"
+        owner, *paths = chowns[0][1:]
+        assert owner.partition(":")[0] == _the_image_user(), owner
+        assert sorted(paths) == ["api_gateway/.vertx", "api_gateway/logs"], paths
+        chmods = [words for words in commands if words[0] == "chmod"]
+        assert chmods == [_THE_ONE_CHMOD], chmods
+
+
+_THE_ONE_CHMOD = ["chmod", "+x", "/app/run_gateway.sh", "/usr/local/bin/healthcheck.sh"]
+"""The scripts' execute bit, which the Dockerfile set before it had a user; it gives no write."""

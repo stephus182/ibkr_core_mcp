@@ -1715,6 +1715,36 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   delete.
 
 ### Security
+- **The gateway runs as a non-root account of its own, `ibkrgw` (2026-12-12).** The `Dockerfile`
+  makes the account with uid and gid 10001 and ends with `USER ibkrgw` before its `ENTRYPOINT`, so
+  IBKR's gateway, its launch script and the health check run as `ibkrgw`, not root (OWASP's Docker
+  Security Cheat Sheet, Rule #2; Docker's building best practices, `USER`: "Consider an explicit
+  UID/GID", https://docs.docker.com/build/building/best-practices/). The id is used by nothing in
+  the base image and is not 1000, the base image's `ubuntu`. The account owns `logs/` and
+  `.vertx/` under `/app/api_gateway` and nothing else: what the running gateway was seen writing
+  there (`docker diff`, 2026-12-12), IBKR's logs and Vert.x's file cache. The JVM writes in `/tmp`,
+  mode 1777 in the base image. Every other file stays root's. The user is set in the image, not
+  with `docker run -u`, which would also reach an image built before it, where neither folder
+  exists. **What it does not do:** a non-root user does not protect the session, because a
+  foothold in the gateway is inside the process that holds it. It limits what a foothold can
+  change in the container, and its reach toward the Docker VM; with `no-new-privileges` (the
+  entry below) the image's setuid programs cannot raise it back to root. **An installed file
+  changes** (the `Dockerfile`, which ships in the wheel), and the image changes when it is built.
+  **An image already built keeps running the gateway as root until it is rebuilt**
+  (`docker rmi -f ibkr-core-gateway`, then start the gateway; `docs/gateway-auth-reference.md`),
+  and the rebuild recreates the container, its log with it, because its image changes. No run
+  option changes. Tests first, each seen failing before the change:
+  `tests/test_gateway.py::TestTheImageUser`, three tests that read the `Dockerfile` (the last
+  `USER` is not root and comes before `ENTRYPOINT`; the account is made there with explicit ids,
+  neither 0 nor 1000; it owns exactly the two folders, and the one `chmod` is the scripts'
+  `+x`). Five mutations of the `Dockerfile` are each caught (`USER root`, `USER` after
+  `ENTRYPOINT`, uid 1000, `chown -R` of the tree, a world-writable `chmod`), and a change to a
+  comment is not. Corrected in the same change: the entry below said every process in the
+  container still runs as root, and `GatewayManager.start()`'s comment on the option said the
+  same. `SECURITY.md` § Container Isolation Model (a dated paragraph) and the defense-in-depth
+  row on container compromise; `docs/gateway-auth-reference.md` § What a rebuild does;
+  `docs/security-architecture.md` § 8 (2026-12-12). The proof that the gateway starts, logs and
+  takes a login as `ibkrgw` is the operator's rebuild, not a unit test.
 - **The gateway container runs with `--security-opt no-new-privileges` (2026-12-12).** It is one
   of `GatewayManager.start()`'s run options, so it reaches `docker run` and the label
   `ibkr-core-mcp.run-options` from the one list. OWASP's Docker Security Cheat Sheet, Rule #4:
@@ -1722,9 +1752,10 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   raise privileges such as `su` or `sudo` no longer work"
   (https://docs.docker.com/reference/cli/docker/container/run/#security-opt). The image's Ubuntu
   layers hold seven setuid-root programs, and CVE-2026-136270 (the entries below) escalated
-  through such programs. **What it gives, exactly:** every process in the container still runs as
-  root, and a root process keeps root's power; the option closes the setuid and setgid route for a
-  process that is not root. **What follows from it:** the first start after this change recreates
+  through such programs. **What it gives, exactly:** the option closes the setuid and setgid route
+  for a process that is not root, which the gateway is in an image built after the entry above; in
+  an image built before it every process runs as root, and a root process keeps root's power.
+  **What follows from it:** the first start after this change recreates
   the gateway container, because no container made before it carries the option in its label, and
   the old container's own files, the gateway's log among them, go with it (register F43's restart
   in place applies only when the options are unchanged). **An installed file changes**
@@ -1772,8 +1803,9 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   was checked offline against Ubuntu's signed indexes and needs nothing the image lacks. The four
   glibc packages come from the security pocket and are not phased; nine of the 36 are under
   Ubuntu's phased rollout and may be deferred, so a build raises between 27 and 36. Read against
-  the gateway as shipped, where every process runs as root, the advisory gives a foothold nothing
-  it lacks; it is fixed because the package can fix it, as `docs/security-architecture.md` § 10's
+  the gateway as it shipped that day, where every process ran as root (until the first entry of
+  this section), the advisory gave a foothold nothing it lacked; it is fixed because the package
+  can fix it, as `docs/security-architecture.md` § 10's
   recipe says first. **No entry in `security/trivy-ignores.txt`**: one would keep the scan green if
   the upgrade stopped working, and every id in that file is in a jar IBKR ships. **An installed
   file changes**: the `Dockerfile` ships in the wheel. **An image already built is not changed**:
