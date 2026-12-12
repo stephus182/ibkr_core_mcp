@@ -1181,6 +1181,14 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   since 2.1.0, and this release adds it to `import_flex_file`. The line now carries the
   traceback, as the `unexpected` kind's already did. One test in `tests/test_flex_query.py`,
   seen failing first.
+- **A test added in this release could fail on a run that crossed midnight (review finding 11,
+  2026-12-11; test only, nothing installed changes).**
+  `test_a_refused_pull_is_not_marked_verified_in_the_manifest` pulls twice and reads one
+  manifest row. The archive's name carries the pull's local date, so pulls on either side of
+  midnight wrote two rows, and the test read the refused one. Reproduced with the clock moved
+  past midnight between the two pulls. The test now freezes the date, and still fails when a
+  refused pull is marked verified. Archive files are still named by the day of the pull, not
+  by the statement's period.
 - **Four sentences in the living docs still sent a reader to the legacy `trades` table
   (documentation only; nothing installed changes).** The usage example of
   `docs/flex-query-reference.md` called the deprecated `store.get_trades`; the `get_trades`

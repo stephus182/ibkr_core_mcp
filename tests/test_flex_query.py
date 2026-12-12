@@ -834,10 +834,24 @@ def test_sync_archive_from_drive_marks_a_statement_that_was_not_stored(archive_c
     assert result["trades"] == 1, "a refused statement's trades are not counted as imported"
 
 
-def test_a_refused_pull_is_not_marked_verified_in_the_manifest(archive_client):
+def test_a_refused_pull_is_not_marked_verified_in_the_manifest(archive_client, monkeypatch):
     """`verified_at` was set on every pull ("import is verified by definition"), a refused one
-    included. It is NULL for a statement that was not stored, and set once one is."""
+    included. It is NULL for a statement that was not stored, and set once one is.
+
+    The archive name carries the pull's local date (`_archive_and_log`), so the date is
+    frozen: two pulls on either side of midnight write two rows, and the second assertion
+    then read the first one (review finding 11, reproduced 2026-12-11)."""
+    from datetime import date
+
+    import ibkr_core_mcp.flex_query as flex_query
     from tests.flex_fixtures import statement, trade
+
+    class _OneDay(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 12, 11)
+
+    monkeypatch.setattr(flex_query, "date", _OneDay)
 
     _pull(archive_client, _drifted_statement())
     refused = archive_client._store.get_flex_import_log()
