@@ -25,6 +25,7 @@ import pytest
 from ibkr_core_mcp.flex_import import (
     STATEMENT_CODES,
     FlexImportError,
+    FlexNotAStatementError,
     execution_key_for,
     live_trade_rows,
     normalise_datetime,
@@ -127,6 +128,20 @@ def test_error_response_is_rejected_with_its_ibkr_message():
     )
     with pytest.raises(FlexImportError, match="1019"):
         parse_statement(xml, "err.xml")
+
+
+def test_a_payload_that_is_not_a_statement_raises_its_own_error_and_a_new_field_does_not():
+    """The two have different fixes: download the statement again, or regenerate the schema
+    (review finding 6, 2026-12-11). A subclass, so every `FlexImportError` caller still catches it."""
+    from tests.flex_fixtures import TRUNCATED_XML, WARN_1019_XML
+
+    for xml in (WARN_1019_XML, TRUNCATED_XML):
+        with pytest.raises(FlexNotAStatementError):
+            parse_statement(xml, "x.xml")
+    with pytest.raises(FlexImportError, match="brandNewIBKRField") as drift:
+        parse_statement(_statement(_trade().replace("<Trade ", '<Trade brandNewIBKRField="42" ')), "s.xml")
+    assert not isinstance(drift.value, FlexNotAStatementError)
+    assert issubclass(FlexNotAStatementError, FlexImportError)
 
 
 # ── de-duplication semantics ────────────────────────────────────────────────────

@@ -566,6 +566,19 @@ def test_store_full_statement_reports_schema_drift_instead_of_an_empty_dict(arch
     assert "brandNewIBKRField" in result.reason
 
 
+@pytest.mark.parametrize("payload", ["WARN_1019_XML", "TRUNCATED_XML"])
+def test_a_file_that_is_not_a_statement_is_reported_as_such_with_its_own_fix(archive_client, payload):
+    """It was reported as schema drift, whose fix, regenerating the schema, cannot help
+    (review finding 6, 2026-12-11)."""
+    from tests import flex_fixtures
+
+    result = archive_client._store_full_statement(getattr(flex_fixtures, payload), "x.xml")
+
+    assert (result.ok, result.kind) == (False, "not-a-statement")
+    assert "audit_flex_xml" not in result.remedy
+    assert "download the statement again" in result.remedy
+
+
 def test_store_full_statement_distinguishes_a_zero_row_statement_from_a_refusal(archive_client):
     """An empty statement is a success; both used to produce an identical `{}`."""
     from tests.flex_fixtures import statement

@@ -1189,6 +1189,21 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   past midnight between the two pulls. The test now freezes the date, and still fails when a
   refused pull is marked verified. Archive files are still named by the day of the pull, not
   by the statement's period.
+- **A file that is not a Flex statement is reported as one, with the fix that applies (review
+  finding 6, 2026-12-11).** Since this release `import_flex_file` and `sync_flex_archive` say
+  when a file was refused (Changed, above). Given IBKR's 1019 answer ("Statement generation
+  in progress") or XML that is not well-formed, they said "NOT stored (schema-drift)" and
+  sent the reader to `scripts/audit_flex_xml.py`, which cannot help; before this release
+  `import_flex_file` answered "No trades found". `parse_statement` now raises
+  `FlexNotAStatementError` for such a payload. It is a subclass of `FlexImportError`, so
+  every caller of the parent still catches it. The refusal's kind is `not-a-statement`
+  (it was `schema-drift` on `last_archive_result` since 2.1.0), and its fix line reads "this
+  file is not a Flex statement: download the statement again and import that in its place".
+  A pull never meets one: `_get_statement` retries the 1019 answer. Four new tests, each
+  seen failing first: one in `tests/test_flex_import.py`, two in `tests/test_flex_query.py`,
+  one in `tests/claude_tools/test_flex.py`. `tests/security/test_error_redaction.py` now
+  drives the new kind, and a wrongly typed value through the real parser as schema drift. A
+  deliberate break of that redaction is caught.
 - **Four sentences in the living docs still sent a reader to the legacy `trades` table
   (documentation only; nothing installed changes).** The usage example of
   `docs/flex-query-reference.md` called the deprecated `store.get_trades`; the `get_trades`

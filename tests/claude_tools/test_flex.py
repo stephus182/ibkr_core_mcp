@@ -693,6 +693,28 @@ def test_import_flex_file_says_when_the_statement_was_not_stored(toolkit, tmp_pa
     assert "Imported" not in text
 
 
+def test_import_flex_file_says_a_file_is_not_a_statement_with_the_fix_that_applies(toolkit, tmp_path):
+    """IBKR's 1019 answer saved under ~/.ibkr_core read "NOT stored (schema-drift) … Fix: python
+    scripts/audit_flex_xml.py …" (review finding 6, 2026-12-11). Driven through the real parser."""
+    from unittest.mock import patch
+
+    from ibkr_core_mcp.store import SQLiteStore
+    from tests.flex_fixtures import WARN_1019_XML
+
+    toolkit._store = SQLiteStore(toolkit._config)
+    allowed_root = tmp_path / ".ibkr_core"
+    allowed_root.mkdir()
+    xml_file = allowed_root / "flex_1019.xml"
+    xml_file.write_text(WARN_1019_XML)
+
+    with patch("pathlib.Path.home", return_value=tmp_path):
+        text, _ = toolkit.execute("import_flex_file", {"path": str(xml_file)})
+
+    assert "flex_1019.xml NOT stored (not-a-statement)" in text, text
+    assert "Fix: this file is not a Flex statement" in text, text
+    assert "audit_flex_xml" not in text, text
+
+
 def test_sync_flex_archive_names_a_statement_that_was_not_stored(toolkit):
     from unittest.mock import patch
 

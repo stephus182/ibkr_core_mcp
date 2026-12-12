@@ -363,7 +363,8 @@ _REFUSAL_TEXT = "access_token=SECRETFLEXFILE " + "FREE TEXT FROM THE FILE " * 40
 @pytest.mark.parametrize(
     ("kind", "raised"),
     [
-        ("schema-drift", None),  # the real parser, on a file that is not a statement
+        ("not-a-statement", None),  # the real parser, on a file that is not a statement
+        ("schema-drift", "value"),  # the real parser, on a value of the wrong type
         ("parser-drift", ValueError(_REFUSAL_TEXT)),
         ("database", sqlite3.OperationalError(_REFUSAL_TEXT)),
         ("unexpected", RuntimeError(_REFUSAL_TEXT)),
@@ -376,7 +377,8 @@ def test_the_reason_a_flex_statement_was_refused_is_redacted_where_it_is_built(m
     schema does not know, and for a file that is not a statement the file's own text, a secret
     shape intact (measured 2026-12-10). The tools interpolate `archive.reason`, not an
     exception, so the source-reading test above cannot see it. This one drives each of the
-    four ways the write can refuse, with a canary.
+    five ways the write can refuse, with a canary (four until the "not-a-statement" kind,
+    review finding 6, 2026-12-11).
     """
     from ibkr_core_mcp.flex_query import FlexQueryClient
     from ibkr_core_mcp.store import SQLiteStore
@@ -390,6 +392,8 @@ def test_the_reason_a_flex_statement_was_refused_is_redacted_where_it_is_built(m
             "<FlexStatementResponse><Status>Warn</Status><ErrorCode>1019</ErrorCode>"
             f"<ErrorMessage>{_REFUSAL_TEXT}</ErrorMessage></FlexStatementResponse>"
         )
+    elif raised == "value":
+        xml = statement(trade(quantity=_REFUSAL_TEXT))
     else:
         xml = statement(trade())
 

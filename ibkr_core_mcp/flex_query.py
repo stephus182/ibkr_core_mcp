@@ -45,8 +45,10 @@ class FlexArchiveResult:
     so nothing was imported" and "this statement legitimately had no rows", and the
     callers discarded it either way.
 
-    ``kind`` is one of ``schema-drift`` (regenerate the schema), ``parser-drift``,
-    ``database``, or ``unexpected``; ``None`` when :attr:`ok`.
+    ``kind`` is one of ``not-a-statement`` (download the statement again), ``schema-drift``
+    (regenerate the schema), ``parser-drift``, ``database``, or ``unexpected``; ``None`` when
+    :attr:`ok`. ``not-a-statement`` was reported as ``schema-drift`` until 2.2.0 (review
+    finding 6, 2026-12-11).
 
     ``reason`` is the exception's text through `redact_text`: one line, secret shapes
     scrubbed, at most 300 characters. The Flex tools show it to the model and the session
@@ -63,6 +65,8 @@ class FlexArchiveResult:
     @property
     def remedy(self) -> str:
         """The one action that resolves this failure, phrased for a tool response."""
+        if self.kind == "not-a-statement":
+            return "this file is not a Flex statement: download the statement again and import that in its place"
         if self.kind == "schema-drift":
             return "python scripts/audit_flex_xml.py --src ~/.ibkr_core/flex_archive, then re-sync"
         if self.kind == "parser-drift":
@@ -304,7 +308,7 @@ class FlexQueryClient:
         reporting a successful sync. The result is now a typed value the caller can
         surface, and it is retained on :attr:`last_archive_result`.
         """
-        from .flex_import import FlexImportError, parse_statement
+        from .flex_import import FlexImportError, FlexNotAStatementError, parse_statement
 
         try:
             parsed = parse_statement(xml_text, src_file)
@@ -316,6 +320,9 @@ class FlexQueryClient:
                 src_file,
             )
             result = FlexArchiveResult(ok=True, src_file=src_file, rows=written)
+        except FlexNotAStatementError as exc:  # before its parent: the fix differs
+            log.error("flex archive: %s is not a Flex statement: %s", src_file, exc)
+            result = FlexArchiveResult(False, src_file, {}, "not-a-statement", redact_text(str(exc)))
         except FlexImportError as exc:
             log.error("flex archive: %s not stored in flex_* tables: %s", src_file, exc)
             result = FlexArchiveResult(False, src_file, {}, "schema-drift", redact_text(str(exc)))
