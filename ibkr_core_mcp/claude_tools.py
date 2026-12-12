@@ -3619,6 +3619,8 @@ class ClaudeToolkit:
                 lines.append(f"  {p['file']}: {p['trades']} trades ({p['range']})")
             else:
                 lines.append(f"  ⚠ {p['file']}: NOT stored ({p.get('reason')}) — none of its rows were stored")
+                if p.get("remedy"):  # as sync_flex_trades and import_flex_file give it (review finding 8)
+                    lines.append(f"    Fix: {p['remedy']}")
         lines.extend(_format_coverage(self._store.get_trade_date_coverage()))
         return "\n".join(lines), None
 

@@ -1111,8 +1111,9 @@ below. The consumer's half — importing the owner, deleting its own copies — 
     and "None of its rows were stored" (it read "⚠ Flex archive NOT updated … The legacy
     trades table DID update …"); `import_flex_file` answers "⚠ <file> NOT stored (<kind>): …"
     instead of "Imported N trades"; `sync_flex_archive` gives the file its own "⚠ <file>: NOT
-    stored (<reason>)" line, and its first line counts only the stored files and their
-    trades. `sync_archive_from_drive`'s entries carry `stored` and `reason`, and its
+    stored (<reason>)" line with a "Fix:" line under it, and its first line counts only the
+    stored files and their trades. `sync_archive_from_drive`'s entries carry `stored`,
+    `reason` and `remedy`, and its
     `"trades"` total counts the stored statements only. On a pull the XML is still archived
     to Drive, and the session log and the manifest still get their rows.
     "Flex sync complete: N trades fetched …" is unchanged;
@@ -1204,6 +1205,18 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   one in `tests/claude_tools/test_flex.py`. `tests/security/test_error_redaction.py` now
   drives the new kind, and a wrongly typed value through the real parser as schema drift. A
   deliberate break of that redaction is caught.
+- **`sync_flex_archive` names the Drive file, and gives a refused one its fix (review findings
+  7 and 8, 2026-12-11).** `sync_archive_from_drive` wrote each Drive file to a temporary copy
+  and imported that, so a refusal's reason and its log line named `tmp….xml` beside the Drive
+  file's name. Every row the sync stored carried that temporary name in `src_file`, since
+  the Flex tables began (2026-08-04, released in 2.0.0 and 2.1.0). Each file is now imported
+  from its bytes under its Drive name, and no temporary copy is written. A refused file's
+  entry carries `remedy`, and the tool prints it under the file's line, as `sync_flex_trades`
+  and `import_flex_file` do. When the sync stores a statement again, its `<Trade>` rows take
+  the Drive name in `src_file`, under the import's existing rule that a statement generated
+  at the same time or later updates the row; rows of other tables keep the name they have.
+  Two new tests, each seen failing first; a break of the fix line and one of the remedy are
+  each caught.
 - **Four sentences in the living docs still sent a reader to the legacy `trades` table
   (documentation only; nothing installed changes).** The usage example of
   `docs/flex-query-reference.md` called the deprecated `store.get_trades`; the `get_trades`

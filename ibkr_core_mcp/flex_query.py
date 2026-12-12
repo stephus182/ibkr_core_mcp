@@ -284,8 +284,18 @@ class FlexQueryClient:
         from pathlib import Path
 
         xml_text = Path(xml_path).read_text(encoding="utf-8", errors="replace")
+        return self._import_text(xml_text, Path(xml_path).name)
+
+    def _import_text(self, xml_text: str, src_file: str) -> list[dict[str, Any]]:
+        """Store one statement under the name it is known by, and return its trades.
+
+        `src_file` is that name: the file's for `import_from_file`, Drive's for
+        `sync_archive_from_drive`. It is what a refusal's reason, the log line and the stored
+        rows' `src_file` name. The Drive sync used to write each file to a temporary copy and
+        import that, so all three named `tmp….xml` (review finding 7, 2026-12-11).
+        """
         trades = self._parse_trades(xml_text)
-        self._store_full_statement(xml_text, Path(xml_path).name)
+        self._store_full_statement(xml_text, src_file)
         return trades
 
     def _store_full_statement(self, xml_text: str, src_file: str) -> FlexArchiveResult:
@@ -348,11 +358,9 @@ class FlexQueryClient:
 
         Returns a summary: files processed, the trades of the statements that were stored, and
         coverage stats. Each processed entry says whether its statement was stored (`stored`,
-        with `reason` when not): since 2.2.0 none of a refused statement's rows are stored.
+        with `reason` and `remedy` when not): since 2.2.0 none of a refused statement's rows are
+        stored. Each file is imported under its Drive name.
         """
-        import tempfile
-        from pathlib import Path
-
         files = self._cache.download_account_files(extension=".xml")
         if not files:
             return {"files": 0, "trades": 0, "coverage": None}
@@ -360,27 +368,23 @@ class FlexQueryClient:
         total_trades = 0
         processed = []
         for filename, content in files:
-            with tempfile.NamedTemporaryFile(suffix=".xml", delete=False) as tmp:
-                tmp.write(content)
-                tmp_path = tmp.name
-            try:
-                trades = self.import_from_file(tmp_path)
-                archive = self.last_archive_result
-                stored = archive is not None and archive.ok
-                if stored:
-                    total_trades += len(trades)
-                dates = sorted(t["time"][:10] for t in trades) if trades else []
-                processed.append(
-                    {
-                        "file": filename,
-                        "trades": len(trades),
-                        "range": f"{dates[0]} → {dates[-1]}" if dates else "no trades",
-                        "stored": stored,
-                        "reason": None if stored or archive is None else f"{archive.kind}: {archive.reason}",
-                    }
-                )
-            finally:
-                Path(tmp_path).unlink(missing_ok=True)
+            trades = self._import_text(content.decode("utf-8", errors="replace"), filename)
+            archive = self.last_archive_result
+            stored = archive is not None and archive.ok
+            if stored:
+                total_trades += len(trades)
+            dates = sorted(t["time"][:10] for t in trades) if trades else []
+            refused = archive if archive is not None and not stored else None
+            processed.append(
+                {
+                    "file": filename,
+                    "trades": len(trades),
+                    "range": f"{dates[0]} → {dates[-1]}" if dates else "no trades",
+                    "stored": stored,
+                    "reason": f"{refused.kind}: {refused.reason}" if refused else None,
+                    "remedy": refused.remedy if refused else None,
+                }
+            )
 
         coverage = self._store.get_trade_date_coverage()
         return {"files": len(processed), "trades": total_trades, "processed": processed, "coverage": coverage}

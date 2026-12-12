@@ -847,6 +847,27 @@ def test_sync_archive_from_drive_marks_a_statement_that_was_not_stored(archive_c
     assert result["trades"] == 1, "a refused statement's trades are not counted as imported"
 
 
+def test_sync_archive_from_drive_stores_and_reports_under_the_drive_name(archive_client):
+    """Each file went through a temporary copy, so the reason named `tmp….xml`, and so did the
+    `src_file` of the rows it stored; and the entry carried no remedy (review findings 7 and 8,
+    2026-12-11)."""
+    from ibkr_core_mcp.flex_query import FlexArchiveResult
+    from tests.flex_fixtures import statement, trade
+
+    archive_client._cache.download_account_files.return_value = [
+        ("flex_U0000000_2026-12-01_GOOD.xml", statement(trade()).encode()),
+        ("flex_U0000000_2026-12-02_DRIFT.xml", _drifted_statement().encode()),
+    ]
+
+    good, drift = archive_client.sync_archive_from_drive()["processed"]
+
+    with archive_client._store._connect() as conn:
+        src_files = {row[0] for row in conn.execute("SELECT src_file FROM flex_trade")}
+    assert src_files == {"flex_U0000000_2026-12-01_GOOD.xml"}
+    assert drift["reason"].startswith("schema-drift: flex_U0000000_2026-12-02_DRIFT.xml: "), drift["reason"]
+    assert (good["remedy"], drift["remedy"]) == (None, FlexArchiveResult(False, "", kind="schema-drift").remedy)
+
+
 def test_a_refused_pull_is_not_marked_verified_in_the_manifest(archive_client, monkeypatch):
     """`verified_at` was set on every pull ("import is verified by definition"), a refused one
     included. It is NULL for a statement that was not stored, and set once one is.

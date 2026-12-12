@@ -749,3 +749,29 @@ def test_sync_flex_archive_names_a_statement_that_was_not_stored(toolkit):
     assert "b.xml: 70 trades" not in text
     assert "a.xml: 80 trades" in text
     assert text.splitlines()[0] == "Imported 80 trades from 1 file(s):", "only what was stored; no clause"
+
+
+def test_sync_flex_archive_names_the_drive_file_and_gives_the_fix(toolkit):
+    """The reason named the temporary copy (`tmp….xml`), and no Fix line followed, where
+    `import_flex_file` and `sync_flex_trades` give one (review findings 7 and 8, 2026-12-11).
+    Driven through the real client and parser."""
+    import re
+
+    from ibkr_core_mcp.store import SQLiteStore
+    from tests.flex_fixtures import statement, trade
+
+    toolkit._store = SQLiteStore(toolkit._config)
+    toolkit._store.initialize()
+    drifted = statement(trade().replace("<Trade ", '<Trade brandNewIBKRField="42" '))
+    toolkit._cache.download_account_files.return_value = [("flex_U0000000_2026-12-01_REF1.xml", drifted.encode())]
+
+    text, _ = toolkit.execute("sync_flex_archive", {})
+
+    lines = text.splitlines()
+    (refused,) = [line for line in lines if "NOT stored" in line]
+    name = "flex_U0000000_2026-12-01_REF1.xml"
+    assert refused.startswith(f"  ⚠ {name}: NOT stored (schema-drift: {name}: "), text
+    assert re.search(r"tmp\w*\.xml", text) is None, text
+    assert lines[lines.index(refused) + 1] == (
+        "    Fix: python scripts/audit_flex_xml.py --src ~/.ibkr_core/flex_archive, then re-sync"
+    ), text
