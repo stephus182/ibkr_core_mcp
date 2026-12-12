@@ -1715,6 +1715,30 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   delete.
 
 ### Security
+- **A gateway image build pulls its base image and skips the build cache (2026-12-12).**
+  `GatewayManager.build_image()` runs `docker build --pull --no-cache`, where it ran `docker build`.
+  Without the flags a rebuild reused the cached `eclipse-temurin:21` and every cached layer, the
+  `apt-get upgrade` of the entry below among them, so an image rebuilt after an Ubuntu fix could
+  keep the old package. Docker's building best practices: "Use both together to get a fresh base
+  image and re-execute all build steps" (https://docs.docker.com/build/building/best-practices/).
+  `start()` still builds only when no image is under the tag; nothing rebuilds on its own.
+  **What follows from it.** Every build downloads IBKR's zip again, so the accepted risk that a
+  local build does not verify the zip's checksum (`SECURITY.md` § Supply Chain — Dockerfile) now
+  applies to every rebuild, and CI's checksum watch stays the only check. A rebuild needs Docker
+  Hub, Ubuntu's archive and IBKR's download server to answer, where one with unchanged
+  `Dockerfile` lines could finish from the cache. A build that `start()` runs happens while no
+  gateway container exists, because `start()` removes the container first. **An installed file
+  changes** (`gateway/manager.py`); an image already built is not changed until it is rebuilt.
+  Corrected in the same change: `build_image()`'s docstring ("Subsequent builds use the Docker
+  layer cache and are instant"), `SECURITY.md` § Supply Chain — Dockerfile ("the download only
+  occurs on the first `docker build`"), and `docs/gateway-auth-reference.md`'s rebuild paragraph,
+  which now says what a rebuild does and when one is needed. CI's `gateway-image-scan` job builds
+  with the same two flags, so the five sentences that say it builds the image as `GatewayManager`
+  does stay true; on its runner they change nothing (run 49032456389 downloaded the base image and
+  took no step from the cache). Test:
+  `test_a_build_pulls_the_base_image_and_skips_the_build_cache`, seen failing before the change,
+  and failing again with `--no-cache` alone taken out. `docs/security-architecture.md` § 8
+  (2026-12-12).
 - **The gateway image upgrades its system packages when it is built (2026-12-12; CVE-2026-136270,
   glibc, HIGH).** CI's image scan went red on run 48931104304 (`f77a6c2`) for one advisory in four
   packages of the image's Ubuntu layer: `libc6`, `libc-bin`, `libc-gconv-modules-extra` and

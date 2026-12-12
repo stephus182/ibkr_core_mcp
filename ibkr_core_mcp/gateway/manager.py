@@ -393,15 +393,25 @@ class GatewayManager:
         )
 
     def build_image(self) -> None:
-        """Build the gateway Docker image from the bundled Dockerfile.
+        """Build the gateway Docker image from the bundled Dockerfile, fresh: `--pull --no-cache`.
 
-        Downloads IBKR's Client Portal zip, about 10 MB, on first build.
-        Subsequent builds use the Docker layer cache and are instant.
+        `--pull` checks for a newer base image even when one is cached, and `--no-cache` runs every
+        step again, so a build takes the base image's latest build and Ubuntu's latest packages
+        through the Dockerfile's `apt-get upgrade`. Docker: "Use both together to get a fresh base
+        image and re-execute all build steps"
+        (https://docs.docker.com/build/building/best-practices/). Without them a rebuild reused the
+        cached layers, and an image rebuilt after an Ubuntu fix could keep the old package
+        (CVE-2026-136270, 2026-12-12).
+
+        What it costs: every build downloads IBKR's Client Portal zip again, about 10 MB, which a
+        local build does not verify by checksum (SECURITY.md, "Supply Chain — Dockerfile"), and
+        needs Docker Hub, Ubuntu's archive and IBKR's download server to answer. `start()` builds
+        only when no image is under the tag, after removing the gateway container.
         """
         log.info("Building IBKR gateway image '%s' ...", self.IMAGE_NAME)
         try:
             subprocess.run(
-                ["docker", "build", "-t", self.IMAGE_NAME, str(_DOCKER_DIR)],
+                ["docker", "build", "--pull", "--no-cache", "-t", self.IMAGE_NAME, str(_DOCKER_DIR)],
                 check=True,
             )
         except subprocess.CalledProcessError as exc:

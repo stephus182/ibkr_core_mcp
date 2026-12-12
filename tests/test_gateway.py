@@ -204,6 +204,21 @@ class TestBuildImage:
         assert "-t" in args
         assert GatewayManager.IMAGE_NAME in args
 
+    def test_a_build_pulls_the_base_image_and_skips_the_build_cache(self) -> None:
+        """Docker's build best practices: `--pull` "forces Docker to check for and download a newer
+        version of the base image, even if you have a version cached locally"; `--no-cache` "gets
+        the latest available versions of dependencies from package managers like `apt-get`"; "Use
+        both together to get a fresh base image and re-execute all build steps"
+        (https://docs.docker.com/build/building/best-practices/). Without them a rebuild reused the
+        cached base image and the cached `apt-get upgrade` layer, so an image rebuilt after an
+        Ubuntu fix could keep the old package (CVE-2026-136270, 2026-12-12)."""
+        gm = GatewayManager()
+        with patch("subprocess.run") as mock_run:
+            gm.build_image()
+        args = mock_run.call_args.args[0]
+        assert "--pull" in args, args
+        assert "--no-cache" in args, args
+
     def test_build_image_wraps_called_process_error_as_gateway_error(self) -> None:
         import subprocess
 

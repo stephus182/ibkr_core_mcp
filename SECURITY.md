@@ -1615,11 +1615,21 @@ RUN curl -O https://download2.interactivebrokers.com/portal/clientportal.gw.zip
 
 TLS certificate verification is performed (no `-k` flag). There is no SHA-256 checksum verification of the zip — this is an accepted risk in the same class as `pip install` or `apt-get install` without a separately verified hash. The download source is IBKR's official distribution server over HTTPS.
 
-The Docker layer cache means the download only occurs on the first `docker build`. Subsequent starts use the cached image.
+**Every build downloads it again (since 2026-12-12).** Until then this section said the Docker
+layer cache meant the download occurred only on the first `docker build`. `build_image()` now runs
+`docker build --pull --no-cache`, so a build takes the base image's latest build and Ubuntu's
+latest packages instead of the cached layers (Docker, "Building best practices": "Use both
+together to get a fresh base image and re-execute all build steps",
+https://docs.docker.com/build/building/best-practices/), and runs the download step every time.
+So the accepted risk above applies to every rebuild, not only the first, and a rebuild takes
+whatever build IBKR publishes at that moment. A start does not build: `start()` builds only when
+no image is under the tag, so starts and restarts use the image already built and download
+nothing.
 
 CI does compare the zip IBKR publishes with a recorded checksum, on every run since 2026-11-29
 (`security/gateway-zip.sha256`; next section). That watches what IBKR publishes. It does not
-verify what a user's own `docker build` downloads: the accepted risk above stands.
+verify what a user's own `docker build` downloads: the accepted risk above stands, and CI's
+check is the only one.
 
 ### Supply Chain — the libraries inside IBKR's zip
 

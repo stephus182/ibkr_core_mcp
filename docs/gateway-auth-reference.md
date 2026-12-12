@@ -116,16 +116,38 @@ login IBKR is still **validating** gets no second page. The window of our own cl
 first authenticated-and-connected reading; a failed login's window stays open, and a line says
 to close it (⌘Q on macOS). The runbook below says what each verdict asks of you.
 
-**A rebuild is not automatic.** `start()` builds the image only when it is absent, so after
-changing anything that ships into it (`Dockerfile`, `conf.yaml`, `run_gateway.sh`,
-`healthcheck.sh`) you must `docker rmi -f ibkr-core-gateway` first — a restart alone keeps
-running the old image. That is exactly how the in-container tickler survived its own removal for
-a day. `-f` because the container still uses the image: Docker refuses without it, stopped
-container or not ("must be forced", measured 2026-11-07 on a throwaway image), and with it removes
-only the tag. The next `start()` then finds no image under the tag: it removes the container,
-builds the image and runs a new one. The old image stays on disk, untagged, until it is removed
-(`docker image prune`). A rebuild does not fetch a newer gateway either: see
-[What IBKR ships in the gateway zip](#what-ibkr-ships-in-the-gateway-zip).
+**A rebuild is not automatic.** `start()` builds the image only when it is absent, so a restart
+alone keeps running the image already built. That is exactly how the in-container tickler
+survived its own removal for a day. An image is as old as its last build. Rebuild after changing
+anything that ships into it (`Dockerfile`, `conf.yaml`, `run_gateway.sh`, `healthcheck.sh`), and
+to pick up fixes to its system packages. CI scans a fresh build on every push to `main`, on every
+pull request to it and once a week, so its scan answers for a fresh build, not for the image on
+your machine. To rebuild, `docker rmi -f ibkr-core-gateway`, then start the gateway. `-f` because
+the container still uses the image: Docker refuses without it, stopped container or not ("must be
+forced", measured 2026-11-07 on a throwaway image), and with it removes only the tag. The next
+`start()` then finds no image under the tag: it removes the container, the gateway's log with
+it, builds the image and runs a new one. The old image stays on disk, untagged, until it is
+removed (`docker image prune`).
+
+**What a rebuild does (2026-12-12).** `build_image()` runs `docker build --pull --no-cache`.
+`--pull` checks Docker Hub for a newer `eclipse-temurin:21` even when one is cached, and
+`--no-cache` runs every step again, so the `Dockerfile`'s `apt-get upgrade` takes Ubuntu's latest
+packages ([Docker's building best practices](https://docs.docker.com/build/building/best-practices/):
+"Use both together to get a fresh base image and re-execute all build steps"). Until then a
+rebuild whose `Dockerfile` lines had not changed finished from the build cache and kept the
+packages of an earlier build. What follows from it:
+
+- A rebuild needs Docker Hub, Ubuntu's archive and IBKR's download server to answer. Before, one
+  with unchanged lines could finish from the cache.
+- Every rebuild downloads IBKR's zip again, and a local build does not verify it by checksum
+  (`SECURITY.md` § Supply Chain — Dockerfile); CI's checksum watch is the only check. A rebuild
+  takes whatever build IBKR publishes at that moment, though IBKR has published none since
+  April 2023: see [What IBKR ships in the gateway zip](#what-ibkr-ships-in-the-gateway-zip).
+- A build that `start()` runs happens while no gateway container exists, because `start()`
+  removes the container before it builds. So no session is held while the build's steps use the
+  network, which matters because a networked container can reach a running gateway
+  (`docs/security-architecture.md` § 8, 2026-11-29). A `docker build` run by hand has no such
+  ordering.
 
 ---
 
