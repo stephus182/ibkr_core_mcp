@@ -1636,6 +1636,15 @@ Financial Advisors, Organizations, IBrokers, and third party services"
 (https://www.interactivebrokers.com/docs/web-api/authentication/oauth-1a/introduction). So the
 findings cannot be removed here. They are decided one by one instead.
 
+**The operating-system layer (2026-12-12).** The sentence above held until 2026-12-12, when the
+scan reported one advisory there: CVE-2026-136270, glibc, HIGH, in four of the image's Ubuntu
+packages (`libc6`, `libc-bin`, `libc-gconv-modules-extra`, `locales`; CI run 48931104304). Ubuntu
+had published the fix on 2026-12-08 and the base image had last been built on 2026-12-02. It is
+fixed, not accepted: since that day the `Dockerfile` upgrades the image's system packages before it
+installs its own (`apt-get upgrade`, which never installs or removes a package), and nothing is
+listed for it in `security/trivy-ignores.txt`. An image built before that change keeps the old
+glibc until it is rebuilt.
+
 **How each was decided.** Every finding was read against its advisory's own words (NVD's record
 for each id; the one GitHub advisory under the CVE id it was published as), and against the
 gateway as shipped: the names every class file refers to, in IBKR's own two jars and in the 27

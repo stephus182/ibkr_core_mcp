@@ -2,7 +2,12 @@ FROM eclipse-temurin:21
 
 WORKDIR /app
 
-RUN apt-get update && apt-get install -y unzip curl && rm -rf /var/lib/apt/lists/*
+# Upgrade the base image's own system packages first. The base image is rebuilt on its
+# publisher's schedule, so an Ubuntu fix published since its last build reaches this image only
+# here (CVE-2026-136270 in glibc, 2026-12-12; SECURITY.md, "Supply Chain — the libraries inside
+# IBKR's zip"). `apt-get upgrade` never installs or removes a package (apt-get(8)); the
+# DEBIAN_FRONTEND form is the one the base image's own Dockerfile uses for its install.
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y && apt-get install -y unzip curl && rm -rf /var/lib/apt/lists/*
 
 # Download and unzip the official IBKR Client Portal Gateway
 RUN mkdir api_gateway && cd api_gateway && \

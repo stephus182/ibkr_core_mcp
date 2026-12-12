@@ -1715,6 +1715,29 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   delete.
 
 ### Security
+- **The gateway image upgrades its system packages when it is built (2026-12-12; CVE-2026-136270,
+  glibc, HIGH).** CI's image scan went red on run 48931104304 (`f77a6c2`) for one advisory in four
+  packages of the image's Ubuntu layer: `libc6`, `libc-bin`, `libc-gconv-modules-extra` and
+  `locales`, installed `2.43-2ubuntu2.7`, fixed `2.43-2ubuntu2.8`. Nothing in this repository
+  caused it: Ubuntu published the fix on 2026-12-08 (USN-9730-1), the base image
+  `eclipse-temurin:21` was last built on 2026-12-02, and the `Dockerfile` installed `unzip` and
+  `curl` without upgrading the rest (apt in that build: "0 upgraded, 1 newly installed, 0 to remove
+  and 36 not upgraded"). Its `RUN` line now runs `DEBIAN_FRONTEND=noninteractive apt-get upgrade
+  -y` before the install, the form the base image's own `Dockerfile` uses. `apt-get upgrade` never
+  installs or removes a package (apt-get(8)); the new version of each of the 36 pending packages
+  was checked offline against Ubuntu's signed indexes and needs nothing the image lacks. The four
+  glibc packages come from the security pocket and are not phased; nine of the 36 are under
+  Ubuntu's phased rollout and may be deferred, so a build raises between 27 and 36. Read against
+  the gateway as shipped, where every process runs as root, the advisory gives a foothold nothing
+  it lacks; it is fixed because the package can fix it, as `docs/security-architecture.md` § 10's
+  recipe says first. **No entry in `security/trivy-ignores.txt`**: one would keep the scan green if
+  the upgrade stopped working, and every id in that file is in a jar IBKR ships. **An installed
+  file changes**: the `Dockerfile` ships in the wheel. **An image already built is not changed**:
+  it keeps the old glibc until it is rebuilt (`docker rmi -f ibkr-core-gateway`, then `start()`;
+  `docs/gateway-auth-reference.md`). No new unit test: the proof is the `gateway-image-scan` job
+  on the commit that carries this entry, which was red on this finding; no local build was run.
+  `SECURITY.md` § Supply Chain — the libraries inside IBKR's zip, `docs/security-architecture.md`
+  § 7 (the scan's row) and § 8 (2026-12-12).
 - **The reason a Flex statement was refused is redacted where it is built (2026-12-10).**
   `FlexArchiveResult.reason` was the import's exception text, whole. `sync_flex_trades`
   printed it and kept it in the session log: one line of 1,703 characters for a statement
