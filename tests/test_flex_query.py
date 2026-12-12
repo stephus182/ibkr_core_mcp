@@ -592,6 +592,28 @@ def test_store_full_statement_reports_the_flex_store_drift_valueerror(archive_cl
     assert result.kind == "parser-drift"
 
 
+def test_a_database_refusal_logs_the_traceback_its_fix_line_points_to(archive_client, monkeypatch, caplog):
+    """The `database` remedy says "check the ibkr_core_mcp logs for the full traceback"; the
+    log line used to carry the message only (review finding 10, 2026-12-11)."""
+    import logging
+    import sqlite3
+
+    from tests.flex_fixtures import statement, trade
+
+    monkeypatch.setattr(
+        archive_client._store,
+        "upsert_flex_statement",
+        lambda parsed: (_ for _ in ()).throw(sqlite3.OperationalError("database is locked")),
+    )
+
+    with caplog.at_level(logging.ERROR, logger="ibkr_core_mcp.flex_query"):
+        result = archive_client._store_full_statement(statement(trade()), "s.xml")
+
+    (record,) = [r for r in caplog.records if "database failure" in r.getMessage()]
+    assert (result.kind, "traceback" in result.remedy) == ("database", True)
+    assert record.exc_info is not None and record.exc_info[0] is sqlite3.OperationalError
+
+
 def test_store_full_statement_records_its_result_on_the_client(archive_client, tmp_path):
     """Both call sites discarded the return value; the client now retains it."""
     path = tmp_path / "drifted.xml"

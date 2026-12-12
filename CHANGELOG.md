@@ -1174,6 +1174,13 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   a tradeID the dataset does not hold is listed "✗ N missing …", with what the manifest says
   of it, and counted under "Action: re-import". A refused pull leaves `verified_at` empty in
   `flex_import_log`. No existing manifest row is rewritten.
+- **A statement the database refused is logged with its traceback, as its fix line says (review
+  finding 10, 2026-12-11).** When the store refuses a statement (kind `database`, such as
+  "database is locked"), the tool's fix line reads "check the ibkr_core_mcp logs for the full
+  traceback", but the log line held the message only. `sync_flex_trades` has shown that line
+  since 2.1.0, and this release adds it to `import_flex_file`. The line now carries the
+  traceback, as the `unexpected` kind's already did. One test in `tests/test_flex_query.py`,
+  seen failing first.
 - **Four sentences in the living docs still sent a reader to the legacy `trades` table
   (documentation only; nothing installed changes).** The usage example of
   `docs/flex-query-reference.md` called the deprecated `store.get_trades`; the `get_trades`

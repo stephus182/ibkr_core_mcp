@@ -326,7 +326,8 @@ class FlexQueryClient:
             log.error("flex archive: parser drift storing %s: %s", src_file, exc)
             result = FlexArchiveResult(False, src_file, {}, "parser-drift", redact_text(str(exc)))
         except sqlite3.Error as exc:
-            log.error("flex archive: database failure storing %s: %s", src_file, exc)
+            # With the traceback: this kind's remedy sends the reader to the log for it.
+            log.error("flex archive: database failure storing %s: %s", src_file, exc, exc_info=True)
             result = FlexArchiveResult(False, src_file, {}, "database", redact_text(str(exc)))
         except Exception as exc:  # never fail a completed trade sync
             log.error("flex archive: unexpected failure storing %s: %s", src_file, exc, exc_info=True)
