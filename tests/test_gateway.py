@@ -1405,9 +1405,17 @@ class TestTheImageUser:
         """`docker diff` on the operator's gateway, 2026-12-12, a container made 2026-11-29 that had
         served logins since: it added `logs/` (IBKR's logback) and `.vertx/` (Vert.x 3.5.0's file
         cache) under the working directory, and wrote in `/tmp`, which the base image already has
-        at mode 1777. Nothing else is handed over: no recursive `chown`, and no `chmod` but the one
-        that makes the two scripts executable."""
-        commands = list(_run_commands(_dockerfile_instructions()))
+        at mode 1777. So the account is handed those two folders and nothing else.
+
+        What this reads, in the `Dockerfile`: the one `chown` names the two folders, with no
+        option; the one `chmod` is the scripts' `+x`; `chown`, `chgrp`, `chmod` and `setfacl`
+        appear nowhere else in a `RUN` line, after `xargs`, `-exec` or inside `sh -c` included; no
+        `RUN` command is `install`, or a `mkdir` given a mode; no `COPY` or `ADD` takes `--chown`
+        or `--chmod`. What it cannot read: a script the image runs. Until 2026-12-14 it read only
+        the `chown` and `chmod` that begin a command, and a `COPY --chown` passed it (review of
+        that day)."""
+        instructions = _dockerfile_instructions()
+        commands = list(_run_commands(instructions))
         chowns = [words for words in commands if words[0] == "chown"]
         assert len(chowns) == 1, chowns
         flags = [word for word in chowns[0][1:] if word.startswith("-")]
@@ -1417,7 +1425,36 @@ class TestTheImageUser:
         assert sorted(paths) == ["api_gateway/.vertx", "api_gateway/logs"], paths
         chmods = [words for words in commands if words[0] == "chmod"]
         assert chmods == [_THE_ONE_CHMOD], chmods
+        named = sorted(
+            program
+            for keyword, arguments in instructions
+            if keyword == "RUN"
+            for word in arguments.split()
+            if (program := word.lstrip("'\"`$(").rpartition("/")[2]) in _OWNER_AND_MODE_PROGRAMS
+        )
+        assert named == ["chmod", "chown"], f"only the two commands above may change an owner or a mode: {named}"
+        assert not [words for words in commands if words[0] == "install"], "install sets an owner and a mode"
+        moded = [
+            words
+            for words in commands
+            if words[0] == "mkdir"
+            and any(
+                word == "--mode" or word.startswith("--mode=") or (word[:1] == "-" and word[1:2] != "-" and "m" in word)
+                for word in words[1:]
+            )
+        ]
+        assert not moded, f"a mkdir given a mode: {moded}"
+        handed = [
+            (keyword, arguments)
+            for keyword, arguments in instructions
+            if keyword in ("COPY", "ADD") and any(word.startswith(("--chown", "--chmod")) for word in arguments.split())
+        ]
+        assert not handed, f"COPY and ADD leave their files root's, at their own modes: {handed}"
 
 
 _THE_ONE_CHMOD = ["chmod", "+x", "/app/run_gateway.sh", "/usr/local/bin/healthcheck.sh"]
 """The scripts' execute bit, which the Dockerfile set before it had a user; it gives no write."""
+
+_OWNER_AND_MODE_PROGRAMS = frozenset({"chown", "chgrp", "chmod", "setfacl"})
+"""Programs that change a file's owner, group, mode or access list, looked for anywhere in a `RUN`
+line. `install` is not among them: `apt-get install` carries the word; it is refused as a command."""

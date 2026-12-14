@@ -1715,6 +1715,18 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   delete.
 
 ### Security
+- **The test that holds the gateway account's ownership read only part of the `Dockerfile`
+  (review of 2026-12-14; test and documents only, nothing installed changes).** The third test of
+  `tests/test_gateway.py::TestTheImageUser` said nothing but the two folders is handed to
+  `ibkrgw`, yet it read only the `chown` and `chmod` that begin a `RUN` command. A
+  `COPY --chown=ibkrgw` of `conf.yaml` would have handed the gateway its own configuration with
+  all three tests green. It now also refuses `--chown` and `--chmod` on `COPY` and `ADD`;
+  `chown`, `chgrp`, `chmod` and `setfacl` anywhere else in a `RUN` line, after `xargs` or inside
+  `sh -c` included; and `install`, or a `mkdir` given a mode, as a command. Ten mutations of the
+  `Dockerfile` that the old test passed are each caught, each by the assertion written for it,
+  and two that hand nothing over (a comment, a `mkdir -p` with no mode) pass. The five mutations
+  of the entry below are still caught. What it cannot read: a script the image runs.
+  `SECURITY.md` § Container Isolation Model says the same.
 - **The gateway runs as a non-root account of its own, `ibkrgw` (2026-12-12).** The `Dockerfile`
   makes the account with uid and gid 10001 and ends with `USER ibkrgw` before its `ENTRYPOINT`, so
   IBKR's gateway, its launch script and the health check run as `ibkrgw`, not root (OWASP's Docker

@@ -1330,7 +1330,9 @@ It limits what a foothold can change in the container, and its reach toward the 
 `no-new-privileges` (above), the image's setuid programs cannot raise it back to root. Held by
 `tests/test_gateway.py::TestTheImageUser`, which reads the `Dockerfile`: the last `USER` is not
 root and comes before `ENTRYPOINT`, the account is made there with explicit ids that are neither 0
-nor 1000, and it owns exactly the two folders.
+nor 1000, and it owns exactly the two folders: no other `chown`, `chgrp`, `chmod` or `setfacl` in a
+`RUN` line, no `install` or `mkdir` given a mode, and no `--chown` or `--chmod` on `COPY` or `ADD`
+(since 2026-12-14; until then a `COPY --chown` passed it). A script the image runs is not read.
 
 ### Residual risk — Docker bridge-network sibling containers
 
