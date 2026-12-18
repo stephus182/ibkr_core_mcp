@@ -1166,6 +1166,37 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   The three keep working until 3.0, which removes them.
 
 ### Fixed
+- **The type check passes again, now under mypy 2.5.0, and the two Drive folder lookups and the
+  manifest download have their first unit tests (2026-12-17; CI run 50193546620; one package
+  file, `cache.py`, and what it stores and returns is unchanged).** CI installs its tools fresh
+  on every run, and on 2026-12-17 that brought mypy 2.5.0, which reports four errors 2.4.1 does
+  not. Three are in `cache.py`: `_resolve_cache_folder`, `_resolve_account_folder` and
+  `_load_manifest` each stored an untyped value on a declared attribute (Drive's answer, or
+  `json.loads`'s for the manifest) and returned the attribute, which 2.5.0 reads back as `Any`.
+  One is a list in `tests/test_client.py` whose item type it does not infer. In `cache.py` a
+  `cast` now gives each of the five values its type where it is stored, the spelling
+  `flex_sync.py` already uses, and `cast` returns its argument as it is when the code runs. In
+  the test the list's last item is declared. Both versions accept both. A first spelling, a
+  declared local in each function, passed too, and its independent review showed why not to
+  keep it: 2.5.0 reads a declared local back as `Any` in the same way, and that spelling passed
+  only because one branch of each `if` carried the annotation. The review measured the `cast`
+  in its place. The lines had no unit test: `coverage run` on the unit suite executed nothing of
+  what the three functions ask of Drive. No older test gets that far; those that go through
+  Drive use a fixture that hands over a folder already found and a manifest already loaded. So
+  five cases came with the change: a folder found, a folder created, the manifest downloaded,
+  each returned, kept on the instance and not asked of Drive a second time, and the folder
+  query sorted oldest first. They pass on the lines as they were and as they are. Thirteen
+  deliberate breaks all survive the cache tests as they were and are each caught by a named
+  test now, a comment-only change surviving. Still run by no unit test: the early return for a
+  configured account folder, and a Drive that holds no `manifest.json`. `cache.py` goes from 63%
+  to 76% under the unit suite. Why the pre-push hook let the errors through: this worktree's
+  environment had mypy 2.4.1. `scripts/check_env_drift.py` names 39 of 117 packages behind a
+  fresh resolve, and it was not run before the push of the entry below (`CLAUDE.md` § Dev Setup
+  says when to). The four gates were run on a fresh resolve as well, on Python 3.11. mypy's
+  notes for 2.5 name no change to assignment; their nearest entry is "Limit special treatment
+  during narrowing to imprecise forms of `Any`"
+  (https://mypy.readthedocs.io/en/stable/changelog.html, read 2026-12-17). So the cause given
+  here is the measurement under both versions, not the notes.
 - **A Touch ID refused on `place_order_and_confirm` or `modify_order_and_confirm` now leaves its
   audit record (2026-12-17; the review of the order path, finding 1; never released).** Those two
   ask for Touch ID themselves, once for the whole chain, and only then enter `place_order` or

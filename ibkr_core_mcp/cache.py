@@ -22,7 +22,7 @@ import stat
 import time
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 from googleapiclient.http import MediaIoBaseDownload, MediaIoBaseUpload
@@ -225,7 +225,10 @@ class GDriveCache:
                     "using oldest. Delete duplicates to avoid data split.",
                     len(files),
                 )
-            self._resolved_cache_folder = files[0]["id"]
+            # Drive's answer is untyped, and `cast` gives it its type where it is stored. Stored
+            # as it comes, mypy 2.5 reads the attribute back as `Any` and refuses the `return`
+            # below (CI run 50193546620, 2026-12-17).
+            self._resolved_cache_folder = cast("str", files[0]["id"])
         else:
             meta = {
                 "name": "market_data",
@@ -233,7 +236,7 @@ class GDriveCache:
                 "parents": [parent],
             }
             f = svc.files().create(body=meta, fields="id").execute()
-            self._resolved_cache_folder = f["id"]
+            self._resolved_cache_folder = cast("str", f["id"])
         return self._resolved_cache_folder
 
     def _resolve_account_folder(self) -> str:
@@ -261,7 +264,7 @@ class GDriveCache:
             .execute()
         )
         if files := results.get("files", []):
-            self._resolved_account_folder = files[0]["id"]
+            self._resolved_account_folder = cast("str", files[0]["id"])
         else:
             meta = {
                 "name": "account_data",
@@ -269,7 +272,7 @@ class GDriveCache:
                 "parents": [parent],
             }
             f = svc.files().create(body=meta, fields="id").execute()
-            self._resolved_account_folder = f["id"]
+            self._resolved_account_folder = cast("str", f["id"])
         return self._resolved_account_folder
 
     def _reset_cache_folder(self) -> None:
@@ -326,7 +329,7 @@ class GDriveCache:
         done = False
         while not done:
             _, done = downloader.next_chunk()
-        self._manifest = json.loads(buf.getvalue())
+        self._manifest = cast("dict[str, Any]", json.loads(buf.getvalue()))
         self._manifest_loaded_at = time.monotonic()
         return self._manifest
 

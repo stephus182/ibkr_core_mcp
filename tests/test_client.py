@@ -3048,7 +3048,8 @@ def test_paginated_history_removes_bars_repeated_across_a_chunk_seam():
         }
 
     # The second chunk repeats the first's oldest bar — the shared seam.
-    served = iter([chunk(0, 500), chunk(499, 500), {"data": []}])
+    no_more: dict[str, Any] = {"data": []}  # declared: mypy 2.5 cannot infer the list's item type
+    served = iter([chunk(0, 500), chunk(499, 500), no_more])
 
     with patch.object(c, "_get", side_effect=lambda *a, **k: next(served, {"data": []})):
         out = c.get_market_history_paginated(265598, period="30d", bar="1min")

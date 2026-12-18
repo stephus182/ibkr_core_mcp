@@ -1,4 +1,5 @@
 import io
+import json
 from datetime import date, timedelta
 from unittest.mock import MagicMock, patch
 
@@ -249,6 +250,92 @@ def test_load_drive_error_resets_cache_folder(drive_cache):
         drive_cache.load("AAPL", "1D", "1Y", "2026-05-22")
 
     assert drive_cache._resolved_cache_folder == ""
+
+
+# ── Finding the two folders, and the manifest download ────────────────────────
+#
+# No unit test reached what `_resolve_cache_folder`, `_resolve_account_folder` and
+# `_load_manifest` ask of Drive until 2026-12-17 (`coverage run` on the unit suite: no line of
+# the three after their early returns was executed). No older test gets that far: those that go
+# through Drive use `drive_cache` above, which hands over a folder already found and a manifest
+# already loaded. Only a live Drive run reached those lines. The gap came to light when mypy 2.5
+# refused them. Still run by no unit test: the early return for a configured
+# `GDRIVE_ACCOUNT_FOLDER_ID`, and `_load_manifest` when Drive holds no `manifest.json`.
+
+
+@pytest.fixture
+def undiscovered(cache):
+    """A cache that has not found its folders yet, as `__init__` leaves it: the next
+    `_resolve_*_folder()` asks Drive."""
+    cache._resolved_cache_folder = ""
+    cache._resolved_account_folder = ""
+    return cache
+
+
+_FOLDERS = [
+    ("market_data", "_resolve_cache_folder", "_resolved_cache_folder"),
+    ("account_data", "_resolve_account_folder", "_resolved_account_folder"),
+]
+
+
+@pytest.mark.parametrize(("name", "resolve", "stored"), _FOLDERS, ids=["cache", "account"])
+def test_a_folder_found_in_drive_is_returned_and_kept(undiscovered, name, resolve, stored):
+    """The first folder Drive lists (the query sorts oldest first) is the one used, and it is
+    kept on the instance: a second call asks Drive nothing."""
+    files = undiscovered._service.files.return_value
+    files.list.return_value.execute.return_value = {"files": [{"id": "found-id"}, {"id": "newer-id"}]}
+
+    assert getattr(undiscovered, resolve)() == "found-id"
+    assert getattr(undiscovered, stored) == "found-id"
+    asked = files.list.call_args.kwargs
+    assert f"name='{name}'" in asked["q"] and "'test-folder-id' in parents" in asked["q"]
+    assert asked["orderBy"] == "createdTime asc"
+    files.create.assert_not_called()
+
+    assert getattr(undiscovered, resolve)() == "found-id"
+    assert files.list.call_count == 1  # kept: Drive is not asked again
+
+
+@pytest.mark.parametrize(("name", "resolve", "stored"), _FOLDERS, ids=["cache", "account"])
+def test_a_folder_drive_does_not_list_is_created_returned_and_kept(undiscovered, name, resolve, stored):
+    """With no such folder, one is created under the configured root, and its id is used and
+    kept: a second call asks Drive nothing and creates nothing."""
+    files = undiscovered._service.files.return_value
+    files.list.return_value.execute.return_value = {"files": []}
+    files.create.return_value.execute.return_value = {"id": "created-id"}
+
+    assert getattr(undiscovered, resolve)() == "created-id"
+    assert getattr(undiscovered, stored) == "created-id"
+    assert files.create.call_args.kwargs["body"] == {
+        "name": name,
+        "mimeType": "application/vnd.google-apps.folder",
+        "parents": ["test-folder-id"],
+    }
+
+    assert getattr(undiscovered, resolve)() == "created-id"
+    assert (files.list.call_count, files.create.call_count) == (1, 1)  # kept: nothing is created twice
+
+
+def test_the_manifest_downloaded_from_drive_is_returned_and_kept(drive_cache):
+    """`_load_manifest` returns what `manifest.json` holds and keeps it on the instance for the
+    TTL: a second call inside it downloads nothing."""
+    drive_cache._manifest_loaded_at = 0.0  # not loaded yet; the fixture freezes it as loaded
+    files = drive_cache._service.files.return_value
+    files.list.return_value.execute.return_value = {"files": [{"id": "manifest-id"}]}
+    held = {"AAPL_1D_1Y_2026-05-22_RTH": {"symbol": "AAPL", "rows": 3}}
+
+    def fake_download(buf, request):
+        buf.write(json.dumps(held).encode())
+        m = MagicMock()
+        m.next_chunk.return_value = (None, True)
+        return m
+
+    with patch("ibkr_core_mcp.cache.MediaIoBaseDownload", side_effect=fake_download) as download:
+        assert drive_cache._load_manifest() == held
+        assert drive_cache._manifest == held
+        assert drive_cache._load_manifest() == held
+    assert download.call_count == 1  # kept for the TTL: one download
+    files.get_media.assert_called_once_with(fileId="manifest-id")
 
 
 # ── Drive API call paths: save() ──────────────────────────────────────────────
