@@ -32,6 +32,21 @@ audit record for every session write; then the documents. The entries live in th
 below. The consumer's half — importing the owner, deleting its own copies — waits for the pin.
 
 ### Added
+- **`docs/ibkr-api-behaviors-reference.md` says what IBKR did with a bracket when a question in
+  its reply chain was answered no (2026-12-18; documentation only, nothing installed changes).**
+  New § "A bracket's reply chain: in five brackets measured, no leg was placed before the last
+  yes". The 2.2.0 review asked whether a bracket's parent is already placed when a later
+  question, the child's, is declined: the reply dialog says "CANCEL: the order is not placed",
+  and it had not been measured here. Measured live on 2026-12-18 by the account holder, five
+  brackets on Ford and on the ES future: a yes that was not the last was answered by the next
+  question, with no order id; a no at any question was answered
+  `{"error": "Order not confirmed "}`, the body IBKR's API reference gives as its example, and
+  IBKR then answered "not found" for both legs. That includes a yes then a no on Ford with the
+  BUY above the ask, and yes, yes, then no on the child's question on ES. Both legs stay listed
+  as `Inactive` rows, which `get_live_orders()` returns; whether such a row can be transmitted
+  from another IBKR front end was not looked at. The dialog's text is unchanged. The entry on
+  the order-status 503 gains one sentence, and `docs/api-reference.md` points to the new section
+  from its line on `Inactive`.
 - **`front_month` and `FrontMonth`: the front-month rule has a public name (2026-12-06; the
   consumer's feedback of 2026-11-25, A5).** `front_month(rows, *, today=None)` takes the
   `/trsrv/futures` rows of one root, as `IBKRClient.get_futures([root])` returns them, and

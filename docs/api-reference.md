@@ -557,6 +557,9 @@ Working orders — every order **except** those in `_TERMINAL_STATUSES`:
 
 `Inactive` = order exists on IBKR but is stalled (e.g. failed risk check). These require
 user action to resolve.
+Not every `Inactive` row reads that way: for the two rows a refused bracket
+leaves, IBKR answered "not found" to a status read and "doesn't exist" to a cancel (measured
+2026-12-18; `docs/ibkr-api-behaviors-reference.md` § *A bracket's reply chain*).
 
 **Warmup, once per session:** a fresh brokerage session's first read returns an empty array
 until `?force=true` instantiates the order subscription. Since 2026-09-16 this method **reads
