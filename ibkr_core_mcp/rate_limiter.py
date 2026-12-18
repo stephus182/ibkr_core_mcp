@@ -1,9 +1,15 @@
-"""Proactive per-endpoint pacing and exponential backoff for IBKR Client Portal requests.
+"""Proactive per-endpoint pacing and exponential backoff for IBKR Client Portal requests, and the
+limit on tool calls.
 
-Two halves, and until 2026-09-16 only the second existed: `EndpointPacer` spaces requests
-so a published limit is not broken, and `with_retry` survives the 429 when one is anyway.
+Two halves for IBKR, and until 2026-09-16 only the second existed: `EndpointPacer` spaces
+requests so a published limit is not broken, and `with_retry` survives the 429 when one is
+anyway — on every request but a gated order write's own, which is sent once (`max_retries=0`).
 Described as a "token bucket" in three documents for months; it is a sliding window, which
 is what IBKR's limits are actually written as (N requests per fixed period).
+
+A third piece since 2.2.0 limits the model, not IBKR: `ToolCallLimit` admits
+`TOOL_CALL_LIMIT` tool calls per `TOOL_CALL_WINDOW_S` for one toolkit and refuses the rest at
+once. It never waits, unlike the pacer: a wait inside a tool call holds the whole MCP server.
 """
 
 from __future__ import annotations
@@ -70,6 +76,14 @@ ENDPOINT_LIMITS: dict[tuple[str, str], tuple[tuple[int, float], ...]] = {
 # "Any endpoint not listed in the table below follows the global restriction of 10
 # requests per second." — same page.
 GLOBAL_LIMIT: tuple[tuple[int, float], ...] = ((10, 1.0),)
+
+# Tool calls admitted per window for one toolkit: its own tools and, on MCP, the server's two
+# local tools, one budget (the operator's decision of 2026-12-01, "60 per minute ... keep info
+# in the security doc so it's explicit and easy to change"). This is the one place to change
+# it. SECURITY.md § Rate Limiting and Retry Safety states the same figure in a sentence that
+# `tests/security/test_documented_controls.py` reads: change both in one commit.
+TOOL_CALL_LIMIT = 60
+TOOL_CALL_WINDOW_S = 60.0
 
 # Longest pace this will impose before giving up and letting the request through. The
 # fifteen-minute endpoints are why it exists: blocking a tool call for 900 s would be a
@@ -249,6 +263,45 @@ class EndpointPacer:
         return wait, blocking
 
 
+class ToolCallLimit:
+    """A sliding-window count of tool calls that refuses over the limit, and never waits.
+
+    The MCP specification (2026-07-28, Tools § Security Considerations): "Servers **MUST**: …
+    Rate limit tool invocations". `ClaudeToolkit` holds one, privately, and asks it on every
+    call right after the actor check; the MCP server's two local tools count through the same
+    one, so a toolkit, and a server built over it, has one budget of `TOOL_CALL_LIMIT` per
+    `TOOL_CALL_WINDOW_S`.
+
+    It never sleeps, unlike `EndpointPacer`: measured on 2026-12-01, a wait inside a tool call
+    holds the whole MCP server, every client's calls with it. A call over the limit is refused
+    at once and the caller is told to wait. A refused call is not counted, so once the oldest
+    admitted call leaves the window a call is admitted again, however many were refused.
+
+    Thread-safe: a host such as ClaudIA runs tool calls on worker threads. Per process and per
+    toolkit, like the pacer's budget: two toolkits, or two processes, have two budgets.
+
+    Args:
+        clock: Monotonic time source. Injected so tests need not wait.
+    """
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        """Build a counter with no calls in its window. See the class docstring for the argument."""
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._admitted: deque[float] = deque()
+
+    def try_acquire(self) -> bool:
+        """Admit one call and count it, or refuse it without counting it. Never waits."""
+        with self._lock:
+            now = self._clock()
+            while self._admitted and self._admitted[0] <= now - TOOL_CALL_WINDOW_S:
+                self._admitted.popleft()
+            if len(self._admitted) >= TOOL_CALL_LIMIT:
+                return False
+            self._admitted.append(now)
+            return True
+
+
 _pacer = EndpointPacer()
 
 
@@ -264,17 +317,82 @@ def pace(path: str) -> float:
     return _pacer.acquire(path)
 
 
-def _rate_limit_message(status: int, max_retries: int) -> str:
+def _ibkr_error_text(resp: requests.Response) -> str:
+    """IBKR's own `error` sentence from a response body, or "". Never raises.
+
+    The gateway answers an application-level refusal with `{"error": "...", "statusCode": n}`.
+    Anything else — no JSON, a list, an `error` that is not text — is no message at all, and
+    none is made up from it.
+    """
+    try:
+        body = resp.json()
+    except Exception:
+        return ""
+    text = body.get("error") if isinstance(body, dict) else None
+    return " ".join(text.split())[:300] if isinstance(text, str) else ""
+
+
+def _rate_limit_message(status: int, max_retries: int, detail: str = "") -> str:
     """The text a user sees at the moment a limit bites — the one place it is certain to be read.
 
     A 429 is IBKR's pacing verdict, and both its consequence and its usual cause need saying:
     the IP is in the fifteen-minute penalty box for every endpoint, and `EndpointPacer`'s budget
     is per process while the limit is per IP, so another process on this machine is the first
-    thing to look for. A 503 is the gateway being unavailable and says none of that. Until
-    2026-09-19 the message was "Rate limit exceeded after 3 retries (HTTP 429)" and nothing
-    else, and the README did not mention rate limits at all.
+    thing to look for. Until 2026-09-19 the message was "Rate limit exceeded after 3 retries
+    (HTTP 429)" and nothing else, and the README did not mention rate limits at all.
+
+    **A 503 says none of that, and is never called a rate limit** (register F36, 2026-10-02).
+    Found live: the status read of an order IBKR listed as `Inactive` answered 503
+    `{"error": "Order … is not found"}` and was reported as "Rate limit exceeded after 3
+    retries (HTTP 503)". IBKR documents that answer: "If an order has been cancelled or filled
+    prior to the active session and there is no cached information saved, querying the order
+    status endpoint would be expected to result in a '503' error"
+    (https://www.interactivebrokers.com/docs/web-api/v1/endpoints/order-monitoring/order-status).
+    So the message says what was observed and gives IBKR's own sentence when the body carried
+    one; without one, the gateway may simply be unavailable and 503 was answered on every attempt.
+
+    **A 503 with IBKR's sentence is not retried** (operator decision 2026-10-02). Measured live
+    the same day: that status read took 28 s to fail — three paced retries of an answer that
+    cannot change, blocking whoever asked. The sentence is IBKR's answer, so `with_retry` raises
+    on the first attempt and the message names no attempt count. A bodyless 503 keeps its
+    retries — it may be the gateway down for a moment — except on an order write's own request
+    (below). What is established: one 503 body with a sentence has been read (the order-status
+    one). The watchlist and alert 503s of 2026-09-21 were recorded by status only, their bodies
+    unread.
+
+    **A request sent once says so, and claims no outcome** (feedback A8 from the ClaudIA side;
+    operator 2026-11-28). Every gated order write's own request but the reply chain's decline
+    passes `max_retries=0` (`client.IBKRClient._post`), so a 429 or a bodyless 503 is raised on
+    the first answer, where the counts would read "on all 1 attempts" and "after 0 retries". An
+    order's outcome is what a reader takes from this text, and neither answer tells it. IBKR
+    documents a 503 on the place, modify, cancel and reply endpoints as "service is unavailable.
+    For example if request takes more than 10s due to some internal service unavailability,
+    request aborted and this status returned", and says nowhere whether an order so answered was
+    taken (https://www.interactivebrokers.com/docs/web-api/api-reference/trading/trading-orders/submit-new-order,
+    the same sentence on `modify-open-order`, `cancel-open-order` and `confirm-order-reply`). It
+    documents a 429 on its pacing page, as the answer to a request over the limit, and not what
+    such a request leaves (`ENDPOINT_LIMITS`' source); none of those four order pages names a 429
+    (read 2026-11-28). So the message says the request was
+    sent once and not sent again, says neither "placed" nor "not placed", and sends the reader
+    to the live orders.
     """
-    message = f"Rate limit exceeded after {max_retries} retries (HTTP {status})."
+    if status == 503 and detail:
+        return f'IBKR answered HTTP 503 — not a pacing violation, not retried. IBKR\'s message: "{detail}".'
+    if max_retries == 0:
+        sent_once = (
+            " The request was sent once and was not sent again. Its outcome is not known:"
+            " read the live orders before sending anything again."
+        )
+        if status == 503:
+            return "IBKR answered HTTP 503 with no message — not a pacing violation." + sent_once
+        message = f"Rate limit exceeded (HTTP {status})." + sent_once
+    elif status == 503:
+        return (
+            f"IBKR answered HTTP 503 on all {max_retries + 1} attempts — not a pacing violation."
+            " No message came with it: the gateway may be unavailable."
+        )
+    else:
+        message = f"Rate limit exceeded after {max_retries} retries (HTTP {status})."
     if status == 429:
         message += (
             " IBKR has put this IP in its fifteen-minute penalty box, for every endpoint. Two causes to"
@@ -290,11 +408,13 @@ def with_retry(
     max_retries: int = _DEFAULT_MAX_RETRIES,
     path: str | None = None,
 ) -> requests.Response:
-    """Pace every attempt for its endpoint and call fn(), retrying on 429/503.
+    """Pace every attempt for its endpoint and call fn(), retrying on 429 and on a bodyless 503.
 
     Args:
         fn: Thunk performing the HTTP call.
-        max_retries: Attempts after the first before raising.
+        max_retries: Attempts after the first before raising. 0 sends the request once: every
+            gated order write's own request passes it but the reply chain's decline
+            (`client.IBKRClient._post`).
         path: Request path, e.g. `/iserver/marketdata/history`. When given, every attempt
             — the first and each retry — is paced against IBKR's published limit for that
             endpoint before it is sent. Optional only so that a caller with no path still
@@ -338,7 +458,8 @@ def with_retry(
 
     Raises:
         IBKRAuthError: on 401 (no retry — session must be re-established)
-        IBKRRateLimitError: on 429 or 503 after retries exhausted; `.status_code` says which
+        IBKRRateLimitError: on 429 or a bodyless 503 after retries exhausted, or at once on a
+            503 that carries IBKR's own `error` sentence; `.status_code` says which
         IBKRAPIError: on other 4xx/5xx
     """
     attempt = 0
@@ -356,8 +477,13 @@ def with_retry(
         if status == 401:
             raise IBKRAuthError("IBKR session not authenticated (401)")
         if status in (429, 503):
-            if attempt >= max_retries:
-                raise IBKRRateLimitError(_rate_limit_message(status, max_retries), status_code=status)
+            # A 503 carrying IBKR's own sentence is IBKR's answer, not an outage: raised at
+            # once (28 s of retries measured live on an order IBKR did not hold, 2026-10-02).
+            detail = _ibkr_error_text(resp) if status == 503 else ""
+            if detail or attempt >= max_retries:
+                raise IBKRRateLimitError(
+                    _rate_limit_message(status, max_retries, detail), status_code=status, detail=detail
+                )
             backoff = _BASE_BACKOFF * (2**attempt)
             time.sleep(backoff)
             attempt += 1

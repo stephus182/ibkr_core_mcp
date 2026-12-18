@@ -439,14 +439,15 @@ def test_create_price_alert_sends_the_documented_condition_fields(toolkit):
     ]
     toolkit._client.create_alert.return_value = {"order_id": 1, "success": True}
 
-    toolkit.execute("create_price_alert", {"symbol": "AAPL", "operator": ">", "price": 250.0})
+    # ">=" since 2.2.0: the schema's enum is [">=", "<="], and `execute()` now holds a call to it.
+    toolkit.execute("create_price_alert", {"symbol": "AAPL", "operator": ">=", "price": 250.0})
 
     condition = toolkit._client.create_alert.call_args.args[1]["conditions"][0]
     assert condition["conidex"] == "265598@SMART"
     assert condition["logicBind"] == "n", "END — a single-condition alert binds to nothing after it"
     assert condition["triggerMethod"] == "0", "IBKR: 'Pass the string representation of zero'"
     assert condition["type"] == 1
-    assert condition["operator"] == ">"
+    assert condition["operator"] == ">="
     assert condition["value"] == "250.0"
     assert "conid" not in condition and "exchange" not in condition, "conidex replaces both"
     assert "conditionType" not in condition, "not a field IBKR documents"
@@ -719,7 +720,7 @@ def test_create_price_alert_does_not_report_a_500_as_the_operator_block(toolkit)
         "IBKR gateway returned HTTP 500: internal error, ref 84031", status_code=500
     )
 
-    text, fig = toolkit.execute("create_price_alert", {"symbol": "AAPL", "operator": ">", "price": 250.0})
+    text, fig = toolkit.execute("create_price_alert", {"symbol": "AAPL", "operator": ">=", "price": 250.0})
 
     assert fig is None
     assert "NOT an account permissions problem" not in text, text
