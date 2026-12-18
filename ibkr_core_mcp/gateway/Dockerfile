@@ -2,6 +2,11 @@ FROM eclipse-temurin:21
 
 WORKDIR /app
 
+# TRIAL, not for merge: does the image scan stop reporting a file that a later layer removes?
+# `usr/bin/pebble` is Canonical's service manager. Ubuntu ships it inside its own image, outside
+# any system package, so `apt-get upgrade` below cannot reach it. Nothing in this image starts it.
+RUN rm -f /usr/bin/pebble && rm -rf /var/lib/pebble
+
 # Upgrade the base image's own system packages first. The base image is rebuilt on its
 # publisher's schedule, so an Ubuntu fix published since its last build reaches this image only
 # here (CVE-2026-136270 in glibc, 2026-12-12; SECURITY.md, "Supply Chain — the libraries inside
