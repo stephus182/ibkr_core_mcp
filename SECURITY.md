@@ -1164,7 +1164,8 @@ an **SBOM** of what a user installs — `.[server,scraper]` resolved on the runn
 112 components when generated locally on 2026-11-09), so a vulnerability advisory can be answered
 with "do we ship it?" from the artifact; and a **scan of the gateway image** (`gateway-image-scan`
 job: the image built from `ibkr_core_mcp/gateway/` exactly as `GatewayManager` builds it, then
-`trivy` over its OS packages and Java libraries, CRITICAL and HIGH, unfixed findings ignored).
+`trivy` over its OS packages, Java libraries and Go programs, CRITICAL and HIGH, unfixed findings
+ignored).
 Its first run found 85 findings, every one in a library jar IBKR ships inside its zip. Since
 2026-11-29 each is listed with its reason in `security/trivy-ignores.txt`, and the job is red for
 two things only: a finding that is not listed, and a new build of IBKR's zip (§ Supply Chain — the
@@ -1695,6 +1696,44 @@ fixed, not accepted: since that day the `Dockerfile` upgrades the image's system
 installs its own (`apt-get upgrade`, which never installs or removes a package), and nothing is
 listed for it in `security/trivy-ignores.txt`. An image built before that change keeps the old
 glibc until it is rebuilt.
+
+**The base image's own binary (2026-12-18).** On 2026-12-17 the scan reported six advisories on one
+file of the base image, `usr/bin/pebble`, and rated each HIGH (CVE-2026-97044, -97047, -97048,
+-97049, -97050 and -97053; CI runs 50193546620 and 50209827033). The file is Pebble, Canonical's
+service manager. Ubuntu builds its 26.04 image with Rockcraft and ships Pebble in it outside any
+system package: "For the time being, Pebble isn't delivered via a deb" (Canonical,
+https://bugs.launchpad.net/bugs/2153133). No `dpkg` file list in the image holds it, so the upgrade
+above cannot reach it. It is a Go program, and the six are in the standard library of the Go
+release it was built with (1.27.3; fixed in Go 1.27.5 of 2026-12-08). On 2026-12-17 no build of
+the base image carried the fixed Go, and Pebble's newest release (v1.33.4, 2026-12-07) is a day
+older than it. The scan had reported the file before, on 2026-11-19, for one advisory that Go
+1.27.4 fixes (CVE-2026-97054); Go publishes security releases about once a month, so the finding
+would have come back.
+
+Nothing in the image starts it. The `Dockerfile`, the two scripts the image runs, `conf.yaml` and
+the base image's entry script do not name it (read 2026-12-17), and no file of IBKR's zip does,
+the 4,879 class files in its 29 jars included (searched 2026-12-18). So it is removed, not
+accepted: a `RUN` of the `Dockerfile` deletes the file and its state folder, `/var/lib/pebble`,
+and nothing is listed for it in `security/trivy-ignores.txt`. The OWASP MCP guide, § 6, asks of a
+container to "drop all unnecessary container packages, dependencies, or Linux capabilities to
+limit residual attack surface" (written for the server's own container, read here for the
+gateway's), and NIST SP 800-40 Rev. 4 § 2.1 names the response: "eliminating the attack surface,
+such as by uninstalling the vulnerable software". It is not a path left out of the scan, which was
+rejected on 2026-11-29 (`docs/security-architecture.md` § 8): the scan still reads the whole
+image, and the file is no longer in it. With the line the scan no longer lists the file (CI run
+50227721645: 28 rows and none for the file; run 50193546620, on the same base image, has 29).
+`tests/test_gateway.py::TestTheBaseImagesUnusedServiceManager` fails if the line is dropped,
+stands in an earlier build stage or after `USER`, or if the `Dockerfile` or a script the image
+runs comes to name the program.
+
+What the removal does not do. It takes the file out of the image's file system, not out of the
+base image the gateway image is built on: someone who holds the image, or pulls the base image,
+can still read the file in that layer (the base layer was read on 2026-12-12; the built image's
+own layers were not). Only CI's linux/amd64 build was read and scanned: an image built on another
+processor was not, and the line removes the file there too if its Ubuntu layer keeps it at that
+path. An image built before the change keeps the file until it is rebuilt. CI builds the image
+and scans it; it does not start a container from it, so that the gateway starts without the file
+rests on the reading above until a start on a rebuilt image is seen.
 
 **How each was decided.** Every finding was read against its advisory's own words (NVD's record
 for each id; the one GitHub advisory under the CVE id it was published as), and against the

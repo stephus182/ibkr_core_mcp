@@ -1327,12 +1327,13 @@ class TestKeepAwake:
 # ---------------------------------------------------------------------------
 
 
-def _dockerfile_instructions() -> list[tuple[str, str]]:
+def _dockerfile_instructions(text: str | None = None) -> list[tuple[str, str]]:
     """The Dockerfile's instructions in order, as (KEYWORD, arguments): comment and blank lines
-    dropped, a line ending in a backslash joined to the next, as Docker's parser does."""
+    dropped, a line ending in a backslash joined to the next, as Docker's parser does. `text` is
+    a Dockerfile handed in by a test that plants a fault; without it, the package's own is read."""
     instructions: list[tuple[str, str]] = []
     pending = ""
-    for raw in (_DOCKER_DIR / "Dockerfile").read_text().splitlines():
+    for raw in (_DOCKER_DIR / "Dockerfile").read_text().splitlines() if text is None else text.splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
@@ -1458,3 +1459,154 @@ _THE_ONE_CHMOD = ["chmod", "+x", "/app/run_gateway.sh", "/usr/local/bin/healthch
 _OWNER_AND_MODE_PROGRAMS = frozenset({"chown", "chgrp", "chmod", "setfacl"})
 """Programs that change a file's owner, group, mode or access list, looked for anywhere in a `RUN`
 line. `install` is not among them: `apt-get install` carries the word; it is refused as a command."""
+
+
+# ---------------------------------------------------------------------------
+# What the base image brings that the gateway never starts
+# ---------------------------------------------------------------------------
+
+_THE_BASE_IMAGES_SERVICE_MANAGER = ("/usr/bin/pebble", "/var/lib/pebble")
+"""Canonical's Pebble and its state folder, which the Ubuntu 26.04 image carries (read from the
+base image's layers, 2026-12-17: the binary is 10,584,224 bytes and no `dpkg` file list holds it)."""
+
+
+def _without_comment_lines(script: str) -> str:
+    """A shell script or a Dockerfile without the lines that are only a comment."""
+    return "\n".join(line for line in script.splitlines() if not line.lstrip().startswith("#"))
+
+
+def _service_manager_problems(dockerfile: str, scripts: dict[str, str]) -> list[str]:
+    """What would leave the base image's unused service manager in the gateway image, stop the
+    build over it, or have the image start a program its own Dockerfile removes. Only the last
+    build stage is read: what an earlier `FROM` begins is not in the image."""
+    instructions = _dockerfile_instructions(dockerfile)
+    stages = [position for position, (keyword, _) in enumerate(instructions) if keyword == "FROM"]
+    instructions = instructions[stages[-1] :] if stages else instructions
+    keywords = [keyword for keyword, _ in instructions]
+    last_user = len(keywords) - 1 - keywords[::-1].index("USER") if "USER" in keywords else len(keywords)
+    problems: list[str] = []
+    removed: set[str] = set()
+    for position, (keyword, arguments) in enumerate(instructions):
+        commands = list(_run_commands([(keyword, arguments)])) if keyword == "RUN" else [arguments.split()]
+        for words in commands:
+            gone = [word for word in words[1:] if word in _THE_BASE_IMAGES_SERVICE_MANAGER]
+            if keyword != "RUN" or words[0] != "rm" or not gone:
+                if any("pebble" in word for word in words):
+                    problems.append(f"`{keyword} {' '.join(words)}` names pebble, which this Dockerfile removes")
+                continue
+            removed.update(gone)
+            options = "".join(word[1:] for word in words[1:] if word.startswith("-") and not word.startswith("--"))
+            if "f" not in options:
+                problems.append(f"`{' '.join(words)}` has no -f: the build stops once the base image has no such file")
+            if position > last_user:
+                problems.append(
+                    f"`{' '.join(words)}` comes after the last USER, whose account cannot remove root's file"
+                )
+    problems += [f"no RUN command removes {path}" for path in _THE_BASE_IMAGES_SERVICE_MANAGER if path not in removed]
+    problems += [
+        f"{name} names pebble, which the Dockerfile removes"
+        for name, script in scripts.items()
+        if "pebble" in _without_comment_lines(script)
+    ]
+    return problems
+
+
+_AN_IMAGE_WITHOUT_IT = (
+    "FROM eclipse-temurin:21\n"
+    "# pebble: a comment may name it\n"
+    "RUN rm -f /usr/bin/pebble && rm -rf /var/lib/pebble\n"
+    "USER ibkrgw\n"
+    'ENTRYPOINT ["/app/run_gateway.sh"]\n'
+)
+_ITS_SCRIPTS = {"run_gateway.sh": "#!/bin/sh\n# pebble: a comment may name it\nsh bin/run.sh root/conf.yaml &\nwait\n"}
+
+
+class TestTheBaseImagesUnusedServiceManager:
+    """The Dockerfile removes a program the base image brings and the gateway never starts.
+
+    Ubuntu builds its 26.04 image with Rockcraft and ships Canonical's service manager in it, outside
+    any system package: "it will follow our best practices and ship Pebble inside"; "For the time
+    being, Pebble isn't delivered via a deb" (Canonical, https://bugs.launchpad.net/bugs/2153133). So
+    `apt-get upgrade` cannot reach it, and the image scan reported it for advisories in the Go
+    release it was built with: one rated HIGH on 2026-11-19, six on 2026-12-17. Nothing in the image
+    starts it, so it is removed, which NIST SP 800-40 Rev. 4 § 2.1 calls avoiding the risk:
+    "eliminating the attack surface, such as by uninstalling the vulnerable software". With the
+    line, the scan no longer lists the file at all (CI run 50227721645, 2026-12-17: 28 rows, none
+    for the file; run 50193546620, on the same base image, has 29).
+
+    What this reads: the `Dockerfile`'s last build stage and the two scripts the image runs, by the
+    two names typed below. What it cannot read: a script added to the image later, and IBKR's
+    zip, which the build downloads (searched once, on 2026-12-18: no file of it holds the name, the
+    4,879 class files in its 29 jars included), and whether a container made from the image starts,
+    which is a look at the gateway."""
+
+    def test_it_is_removed_as_root_and_nothing_the_image_runs_names_it(self) -> None:
+        scripts = {name: (_DOCKER_DIR / name).read_text() for name in ("run_gateway.sh", "healthcheck.sh")}
+        assert "bin/run.sh" in _without_comment_lines(scripts["run_gateway.sh"]), "the entry script was not read"
+        assert _service_manager_problems((_DOCKER_DIR / "Dockerfile").read_text(), scripts) == []
+
+    def test_the_check_accepts_an_image_that_removes_it(self) -> None:
+        assert _service_manager_problems(_AN_IMAGE_WITHOUT_IT, _ITS_SCRIPTS) == []
+
+    @pytest.mark.parametrize(
+        ("dockerfile", "scripts", "expected"),
+        [
+            (
+                _AN_IMAGE_WITHOUT_IT.replace("RUN rm -f /usr/bin/pebble && rm -rf /var/lib/pebble\n", ""),
+                _ITS_SCRIPTS,
+                "no RUN command removes /usr/bin/pebble",
+            ),
+            (
+                _AN_IMAGE_WITHOUT_IT.replace(" && rm -rf /var/lib/pebble", ""),
+                _ITS_SCRIPTS,
+                "no RUN command removes /var/lib/pebble",
+            ),
+            (_AN_IMAGE_WITHOUT_IT.replace("rm -f /usr/bin/pebble", "rm /usr/bin/pebble"), _ITS_SCRIPTS, "has no -f"),
+            (
+                _AN_IMAGE_WITHOUT_IT.replace(
+                    "RUN rm -f /usr/bin/pebble && rm -rf /var/lib/pebble\nUSER ibkrgw\n",
+                    "USER ibkrgw\nRUN rm -f /usr/bin/pebble && rm -rf /var/lib/pebble\n",
+                ),
+                _ITS_SCRIPTS,
+                "comes after the last USER",
+            ),
+            (
+                _AN_IMAGE_WITHOUT_IT.replace('["/app/run_gateway.sh"]', '["/usr/bin/pebble", "run"]'),
+                _ITS_SCRIPTS,
+                "`ENTRYPOINT",
+            ),
+            (_AN_IMAGE_WITHOUT_IT + "RUN pebble version\n", _ITS_SCRIPTS, "`RUN pebble version` names pebble"),
+            (
+                _AN_IMAGE_WITHOUT_IT,
+                {"run_gateway.sh": _ITS_SCRIPTS["run_gateway.sh"] + "pebble run &\n"},
+                "run_gateway.sh names pebble",
+            ),
+            # The three below came from the review of 2026-12-18. A removal in an earlier build
+            # stage leaves the file in the final image:
+            (
+                "FROM eclipse-temurin:21 AS first\nRUN rm -f /usr/bin/pebble && rm -rf /var/lib/pebble\n"
+                + _AN_IMAGE_WITHOUT_IT.replace("RUN rm -f /usr/bin/pebble && rm -rf /var/lib/pebble\n", ""),
+                _ITS_SCRIPTS,
+                "no RUN command removes /usr/bin/pebble",
+            ),
+            # a command that names the two paths and is not `rm` removes nothing:
+            (
+                _AN_IMAGE_WITHOUT_IT.replace(
+                    "RUN rm -f /usr/bin/pebble && rm -rf /var/lib/pebble\n", "RUN ls /usr/bin/pebble /var/lib/pebble\n"
+                ),
+                _ITS_SCRIPTS,
+                "no RUN command removes /usr/bin/pebble",
+            ),
+            # and Ubuntu's archive holds another package of that name, which writes the same path:
+            (
+                _AN_IMAGE_WITHOUT_IT.replace("USER ibkrgw\n", "RUN apt-get install -y pebble\nUSER ibkrgw\n"),
+                _ITS_SCRIPTS,
+                "`RUN apt-get install -y pebble` names pebble",
+            ),
+        ],
+    )
+    def test_the_check_reports_what_would_undo_it(
+        self, dockerfile: str, scripts: dict[str, str], expected: str
+    ) -> None:
+        problems = _service_manager_problems(dockerfile, scripts)
+        assert any(expected in problem for problem in problems), problems

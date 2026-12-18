@@ -1776,6 +1776,29 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   delete.
 
 ### Security
+- **A container of the gateway image no longer has the base image's unused service manager
+  (2026-12-18; six advisories the image scan rated HIGH).** On 2026-12-17 the scan stopped on one
+  file of the image, `usr/bin/pebble` (CVE-2026-97044, -97047, -97048, -97049, -97050 and
+  -97053), each advisory in the standard library of the Go release the program was built with and
+  fixed in Go 1.27.5 of 2026-12-08. The file is Pebble, Canonical's service manager. Ubuntu ships
+  it inside its 26.04 image and outside any system package ("For the time being, Pebble isn't
+  delivered via a deb", https://bugs.launchpad.net/bugs/2153133), so the `apt-get upgrade` of the
+  entries below cannot reach it, and no build of the base image carried the fixed Go. Nothing in
+  the image starts it: the `Dockerfile`, its two scripts, `conf.yaml` and the base image's entry
+  script do not name it, and no file of IBKR's zip does, the 4,879 class files in its 29 jars
+  included. A `RUN` of the `Dockerfile` now removes the file and its state folder
+  (`rm -f /usr/bin/pebble && rm -rf /var/lib/pebble`), and nothing is added to
+  `security/trivy-ignores.txt`. It was tried in CI before it was written: with the line the scan
+  has no row for the file (run 50227721645: 28 rows; run 50193546620, on the same base image: 29).
+  `tests/test_gateway.py::TestTheBaseImagesUnusedServiceManager` fails if the line is dropped,
+  stands in an earlier build stage or comes after `USER`, or if the `Dockerfile` or a script the
+  image runs comes to name the program (ten planted faults, each reported; three of them came from
+  the change's own review). The `Dockerfile` is installed with the package, so an image already
+  built keeps the file until it is rebuilt: `docker rmi -f ibkr-core-gateway`, then start the
+  gateway. What it does not do: the file stays in the base image the gateway image is built on;
+  only CI's linux/amd64 build was read and scanned; and CI builds and scans the image without
+  starting a container from it. `SECURITY.md` § Supply Chain — the libraries inside IBKR's zip and
+  `docs/security-architecture.md` § 7, § 8 and § 10 say the same.
 - **The test that holds the gateway account's ownership read only part of the `Dockerfile`
   (review of 2026-12-14; test and documents only, nothing installed changes).** The third test of
   `tests/test_gateway.py::TestTheImageUser` said nothing but the two folders is handed to

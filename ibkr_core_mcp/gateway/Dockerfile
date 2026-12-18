@@ -2,6 +2,16 @@ FROM eclipse-temurin:21
 
 WORKDIR /app
 
+# Remove Canonical's service manager, which the base image brings and nothing here starts. Ubuntu
+# builds its 26.04 image with Rockcraft and ships Pebble in it outside any system package ("For
+# the time being, Pebble isn't delivered via a deb", https://bugs.launchpad.net/bugs/2153133), so
+# the upgrade below cannot reach it, and the image scan reported it twice in a month for
+# advisories in the Go release it was built with (2026-11-19, 2026-12-17; SECURITY.md, "Supply
+# Chain — the libraries inside IBKR's zip"). `-f`: the build must not stop the day the base image
+# no longer ships the file. Its bytes stay in the base layer; what is gone is the file in the
+# container.
+RUN rm -f /usr/bin/pebble && rm -rf /var/lib/pebble
+
 # Upgrade the base image's own system packages first. The base image is rebuilt on its
 # publisher's schedule, so an Ubuntu fix published since its last build reaches this image only
 # here (CVE-2026-136270 in glibc, 2026-12-12; SECURITY.md, "Supply Chain — the libraries inside
