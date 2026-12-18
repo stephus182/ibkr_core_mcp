@@ -1166,6 +1166,36 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   The three keep working until 3.0, which removes them.
 
 ### Fixed
+- **A Touch ID refused on `place_order_and_confirm` or `modify_order_and_confirm` now leaves its
+  audit record (2026-12-17; the review of the order path, finding 1; never released).** Those two
+  ask for Touch ID themselves, once for the whole chain, and only then enter `place_order` or
+  `modify_order`, which carry the record. So a Touch ID refused or timed out there raised
+  `HumanAuthError` and left no line, on the two calls a host normally places and modifies
+  through; the same refusal on the six other public writes was recorded `denied`. Nothing was
+  sent in either case. The test that held the record reads a decorator on the seven
+  `GATED_OWNERS`, and these two are not among them, so it could not see the gap. Each of the two
+  now records a write that ends before its gated method is entered, under that method's name
+  (`place_order`, `modify_order`), with the order's fields and the account masked as on every
+  record. A Touch ID not passed is `denied`: the line the gated method writes for the same
+  refusal when it is called directly. A body that cannot be read ends before any gate and is
+  `error`, with the entry point's own exception type. A write that goes on is recorded once, by
+  the gated method, as before: the decorator on the entry point as well would record every sent
+  order twice. The gates, their order, the Touch ID scope and what is sent are unchanged. **What
+  a host can notice:** one more line in the audit file when Touch ID is refused on those two
+  calls, or when anything else ends the write in those first steps. The audit record is new in
+  this release, so no released version had the gap. Tests: seventeen new cases, six red first.
+  The list of cases is checked against the public methods of `client.py` that call
+  `require_touch_id` or `_authorize_order_write` themselves, so a ninth that asks that way fails
+  until it has a case; one that asks through another helper, or from another module, is not
+  seen. Fifteen deliberate breaks each caught by a named test, a comment-only change
+  surviving. The independent review of the change found it doing what it says and changing
+  nothing else, on 21 cases run before and after. It found one thing the design rests on held
+  by no test: with the gated call moved into the recorded steps, an order declined at Gate 2
+  was written twice and the whole suite stayed green. Two of the seventeen cases now hold it,
+  watched failing on that break. Still held by no test: the exception object a caller
+  receives, and an interrupt at the prompt. One package file, `client.py`, and one sentence in
+  `audit.py`'s docstring. `SECURITY.md` § Audit Record and its rule 15,
+  `docs/security-architecture.md` § 4 and `CLAUDE.md` say where the record is now written from.
 - **`verify_flex_import` could end "all source tradeIDs confirmed present" above a count of
   missing ones (found 2026-12-10; never released).** Since the tool began to compare with the
   Flex dataset, earlier in this release, two kinds of file skipped the comparison: a manual

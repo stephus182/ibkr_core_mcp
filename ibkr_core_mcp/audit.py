@@ -20,7 +20,9 @@ Where a record is written from:
   (`kind: order_write`, `actor: operator` — the human at the gates; `decision` is the gates'
   own outcome: `sent`, `denied` at Gate 1, `declined` at Gate 2 or for a question IBKR was
   answered no to, `timed_out` at Gate 2, `refused` before any gate, `error` for anything else,
-  the exception's type as `outcome`);
+  the exception's type as `outcome`). `place_order_and_confirm` and `modify_order_and_confirm`
+  ask for Touch ID before they enter their gated method, so a write that ends there is
+  recorded by them, under that method's name (`client._audited_before_the_gated_write`);
 - the session owner's writes — `/logout`, `ssodh/init`, a container restart, the login page
   (`kind: session_write`; register F45 step 2).
 

@@ -1800,7 +1800,17 @@ it records. The file is `0600` in a `0700` directory, with one `.1` rotation at 
 (`tests/claude_tools/test_audit_record.py`); `mcp_server._dispatch` records the two server-local
 tools; every member of `GATED_OWNERS` carries `@_audited_write("<its name>")`
 (`tests/security/test_order_write_boundary.py::test_every_gated_write_records_an_audit_entry`) —
-on the gated method itself, beside the gates, for the reason the gates are there. The record's own
+on the gated method itself, beside the gates, for the reason the gates are there. Two public
+methods ask for Touch ID outside a gated method: `place_order_and_confirm` and
+`modify_order_and_confirm` ask once for the whole chain, then enter `place_order` or
+`modify_order`. Until 2026-12-17 a Touch ID refused there left no record, and the test above
+could not see it, because it reads the decorator on `GATED_OWNERS` and these two are not in
+it. Each now records a write that ends before its gated method is entered, under that method's
+name (`client._audited_before_the_gated_write`), and a write that goes on is recorded once, by
+the gated method. This one is driven, not read:
+`test_a_refused_touch_id_leaves_one_denied_record_on_every_public_way_in` refuses Touch ID on
+every public method of `client.py` that calls `require_touch_id` or `_authorize_order_write`
+itself; one that asked through another helper would not be seen. The record's own
 contract — fields, redaction, permissions, rotation, correlation, fail-open — is `tests/test_audit.py`.
 
 **What it is not.** Not a SIEM, not an alert (checklist 8.2, 8.3: a single-operator workstation
@@ -2231,7 +2241,7 @@ The following rules are enforced at PR review. Any PR that violates them will be
 12. **Never register the MCP call handler with `validate_input=False`**, and add every new server-local tool to `_ALL_TOOL_DEFS` as well as to `_dispatch` — the SDK validates only tools it has listed. Give any future tool that returns structured content an `outputSchema`. `tests/security/test_tool_input_validation.py` holds the first two; the third is a rule until a structured tool exists. **Close every schema** — `"additionalProperties": False` on the schema and on any object nested in it — **and declare every argument the handler reads** (2026-11-30): `tests/security/test_tool_schema_strictness.py` fails on an open object and on a key read but not declared.
 13. **Never give `build_sse_app`'s `token` a default, and never print the token** — a default makes an unauthenticated server reachable by forgetting an argument, and a terminal is not a secret store. The file is 0600 under `~/.ibkr_core/`; only its path is logged.
 14. **Never show the model an absolute path built from `Path.home()`** — pass it through `redaction.collapse_home` so the message names the root, not the account.
-15. **Never add a gated write without `@_audited_write("<its name>")`, and never record a result's text or an unredacted parameter** — a record passes `redaction.redact_text` on every string; `tests/security/test_order_write_boundary.py` and `tests/test_audit.py` hold both.
+15. **Never add a gated write without `@_audited_write("<its name>")`, and never record a result's text or an unredacted parameter** — a record passes `redaction.redact_text` on every string; `tests/security/test_order_write_boundary.py` and `tests/test_audit.py` hold both. A method that asks for Touch ID before it enters a gated write records what ends there (`_audited_before_the_gated_write`, as `place_order_and_confirm` and `modify_order_and_confirm` do), and has a case in `_REFUSED_TOUCH_ID_CASES`, which is checked against the public methods of `client.py` that call `require_touch_id` or `_authorize_order_write` themselves.
 
 ---
 

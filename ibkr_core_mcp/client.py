@@ -61,6 +61,7 @@ Endpoint reference: https://www.interactivebrokers.com/docs/web-api/
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import hashlib
 import json
@@ -69,7 +70,7 @@ import math
 import re
 import time
 import warnings
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, TypeVar, cast
 
@@ -539,6 +540,38 @@ def _audited_write(action: str) -> Callable[[_F], _F]:
         return cast(_F, run)
 
     return wrap
+
+
+@contextlib.contextmanager
+def _audited_before_the_gated_write(action: str, *args: Any) -> Iterator[None]:
+    """The record of a chained write that ends before it reaches its gated method.
+
+    `place_order_and_confirm` and `modify_order_and_confirm` ask for Touch ID themselves, once
+    for the whole chain, and only then enter `place_order` / `modify_order`, which carry
+    `_audited_write`. A Touch ID refused there ended the write with no record at all, on the two
+    calls a host normally places and modifies through (review of 2026-12-17, segment S1,
+    finding 1). What ends inside this block is recorded under the gated method's name
+    (`action`), with the arguments of a direct call to it (`args`), the decision read from the
+    exception: for a Touch ID not passed, the line that method writes when called directly.
+
+    Nothing is recorded when the block ends normally: the gated method is entered next and
+    records the write itself, and a second record would count one order twice. So this is a
+    block around the steps before that call, and not `_audited_write` on the entry point.
+    """
+    started = time.monotonic()
+    try:
+        yield
+    except BaseException as exc:
+        audit.record(
+            "order_write",
+            actor="operator",
+            action=action,
+            params=audit.summarise(args, {}),
+            decision=_write_decision(exc),
+            outcome=type(exc).__name__,
+            duration_ms=int((time.monotonic() - started) * 1000),
+        )
+        raise
 
 
 def _authorize_order_write(
@@ -3391,9 +3424,10 @@ class IBKRClient:
         `reply_log` collects one record per resolved reply (see _resolve_one_reply); the
         return value stays the terminal response.
         """
-        scope = _order_write_scope("place", account_id, order)
-        label = _order_label(order)
-        authorization = _authorize_order_write(f"place an IBKR order — {label}", scope, label)
+        with _audited_before_the_gated_write("place_order", account_id, order):
+            scope = _order_write_scope("place", account_id, order)
+            label = _order_label(order)
+            authorization = _authorize_order_write(f"place an IBKR order — {label}", scope, label)
         log.info("Gate 1: granted for %s (%s)", scope, label)
         response = _as_reply_list(self.place_order(account_id, order, authorization=authorization))
         while response and "id" in response[0]:
@@ -3670,9 +3704,10 @@ class IBKRClient:
         `reply_log` collects one record per resolved reply (see _resolve_one_reply); the
         return value stays the terminal response.
         """
-        scope = _order_write_scope("modify", account_id, order, order_id=order_id)
-        label = f"{_order_label(order)} (order {order_id})"
-        authorization = _authorize_order_write(f"modify IBKR order {order_id}", scope, label)
+        with _audited_before_the_gated_write("modify_order", account_id, order_id, order):
+            scope = _order_write_scope("modify", account_id, order, order_id=order_id)
+            label = f"{_order_label(order)} (order {order_id})"
+            authorization = _authorize_order_write(f"modify IBKR order {order_id}", scope, label)
         log.info("Gate 1: granted for %s (%s)", scope, label)
         response = _as_reply_dict(self.modify_order(account_id, order_id, order, authorization=authorization))
         while "id" in response:

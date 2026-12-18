@@ -13,6 +13,7 @@ tool handler would have been lint-clean, fully typed and gate-free
 from __future__ import annotations
 
 import ast
+import json
 import pathlib
 import re
 import subprocess
@@ -588,6 +589,63 @@ def test_a_denied_gate_1_sends_no_order_write_however_fresh_the_session(client, 
         assert len(reads) == expected, f"{name}: fresh={fresh} expected {expected} GET, got {reads}"
         if fresh:
             assert reads[0].endswith("/iserver/accounts")
+
+
+# `GATED_OWNERS` is the methods that build an order-write URL, and until 2026-12-17 the one
+# check that every order write leaves a record was read from it. Two public methods ask for
+# Touch ID and are not in it: `place_order_and_confirm` and `modify_order_and_confirm` ask once
+# for the whole chain, BEFORE they enter the gated method that carries the record, so a Touch ID
+# refused there left no line (review of 2026-12-17, segment S1, finding 1). The list below is
+# therefore checked against the public methods of `client.py` that call `require_touch_id` or
+# `_authorize_order_write` themselves, not against `GATED_OWNERS`.
+# Each case names the action its record carries: the gated method the write belongs to.
+_REFUSED_TOUCH_ID_CASES = [
+    *((name, name, call) for name, call in _DENIED_GATE_CASES),
+    (
+        "place_order_and_confirm",
+        "place_order",
+        lambda c: c.place_order_and_confirm("U1234567", {"conid": 265598, "side": "BUY", "quantity": 1}),
+    ),
+    (
+        "modify_order_and_confirm",
+        "modify_order",
+        lambda c: c.modify_order_and_confirm("U1234567", "123", {"conid": 265598, "quantity": 1}),
+    ),
+]
+
+
+def test_the_refused_touch_id_case_list_covers_every_public_method_that_asks_for_it():
+    """Read from the source, so a ninth public method of `client.py` that calls `require_touch_id`
+    or `_authorize_order_write` itself fails here until it has a case below. Its limit, stated:
+    it reads direct calls by name, in `client.py`. A method that asks through another helper or
+    an alias, or from another module, is not seen (the independent review of 2026-12-17)."""
+    asking = functions_calling(CLIENT, "require_touch_id") | functions_calling(CLIENT, "_authorize_order_write")
+    public = {name for name in asking if not name.startswith("_")}
+    covered = {name for name, _action, _call in _REFUSED_TOUCH_ID_CASES}
+    assert covered == public, f"never driven against a refused Touch ID: {sorted(public ^ covered)}"
+
+
+@pytest.mark.parametrize(("name", "action", "call"), _REFUSED_TOUCH_ID_CASES)
+def test_a_refused_touch_id_leaves_one_denied_record_on_every_public_way_in(client, tmp_path, name, action, call):
+    """`SECURITY.md` § Audit Record: an order write denied at Gate 1 leaves one record, `denied`.
+    Driven, not read: `test_every_gated_write_records_an_audit_entry` reads a decorator, and a
+    Touch ID asked for outside the decorated method is a refusal it cannot see."""
+    from unittest.mock import patch
+
+    from ibkr_core_mcp import audit
+    from ibkr_core_mcp.exceptions import HumanAuthError
+
+    path = tmp_path / "audit.jsonl"
+    audit.configure(path)
+    with (
+        patch("ibkr_core_mcp.client.require_touch_id", side_effect=HumanAuthError("denied")),
+        pytest.raises(HumanAuthError),
+    ):
+        call(client)
+    lines = path.read_text().splitlines() if path.exists() else []
+    writes = [record for record in map(json.loads, lines) if record["kind"] == "order_write"]
+    recorded = [(record["action"], record["decision"], record["outcome"]) for record in writes]
+    assert recorded == [(action, "denied", "HumanAuthError")], f"{name}: {recorded}"
 
 
 # ---------------------------------------------------------------------------

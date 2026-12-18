@@ -231,6 +231,130 @@ def test_a_denied_gate_1_records_denied_and_nothing_was_sent(client, tmp_path):
     assert rec["action"] == "cancel_order" and rec["decision"] == "denied" and rec["outcome"] == "HumanAuthError"
 
 
+@pytest.mark.parametrize(
+    ("gated", "chain"),
+    [
+        (
+            lambda c: c.place_order("U1234567", _ORDER),
+            lambda c: c.place_order_and_confirm("U1234567", _ORDER),
+        ),
+        (
+            lambda c: c.modify_order("U1234567", "123", _ORDER),
+            lambda c: c.modify_order_and_confirm("U1234567", "123", _ORDER),
+        ),
+    ],
+    ids=["place", "modify"],
+)
+def test_a_touch_id_refused_on_a_chain_entry_point_is_recorded_as_on_its_gated_method(client, tmp_path, gated, chain):
+    """Review of 2026-12-17, segment S1, finding 1. `place_order_and_confirm` and
+    `modify_order_and_confirm` ask for Touch ID themselves, once for the whole chain, before they
+    enter the gated method that carries the record. Refused there, the write ended with no line.
+    The record is the one the gated method writes for the same refusal: its own name, the order's
+    fields, the account masked, `denied`. Compared with that record, not with a copy typed here."""
+    records = []
+    for label, call in (("gated", gated), ("chain", chain)):
+        path = tmp_path / f"{label}.jsonl"
+        audit.configure(path)
+        with (
+            patch("ibkr_core_mcp.client.require_touch_id", side_effect=HumanAuthError("denied")),
+            patch.object(client, "_session") as session,
+            pytest.raises(HumanAuthError),
+        ):
+            call(client)
+        assert session.mock_calls == []  # nothing reached IBKR
+        written = _order_records(path) if path.exists() else []
+        assert len(written) == 1, f"{label}: {len(written)} order records for one refused Touch ID"
+        records.append({key: written[0][key] for key in ("actor", "action", "decision", "outcome", "params")})
+    on_the_gated_method, on_the_chain = records
+    assert on_the_gated_method["decision"] == "denied"
+    assert "U******" in json.dumps(on_the_gated_method) and "AAPL" in json.dumps(on_the_gated_method)
+    assert on_the_chain == on_the_gated_method
+
+
+@pytest.mark.parametrize(
+    ("action", "chain"),
+    [
+        ("place_order", lambda c, body: c.place_order_and_confirm("U1234567", body)),
+        ("modify_order", lambda c, body: c.modify_order_and_confirm("U1234567", "123", body)),
+    ],
+    ids=["place", "modify"],
+)
+def test_a_body_a_chain_entry_point_cannot_read_is_recorded_before_any_gate(client, tmp_path, action, chain):
+    """A chain entry point reads the body for the Touch ID scope before it asks for Touch ID. A
+    body that is not a mapping ends the write on that line: no gate was asked and nothing was
+    sent. The record says `error` under the gated method's name. Called directly, that method
+    files the same body under the same name and word; only the exception's type differs
+    (`TypeError` there, raised on its own first read of the body)."""
+    path = tmp_path / "audit.jsonl"
+    audit.configure(path)
+    with (
+        patch("ibkr_core_mcp.client.require_touch_id") as touch_id,
+        patch.object(client, "_session") as session,
+        pytest.raises(AttributeError),
+    ):
+        chain(client, None)
+    touch_id.assert_not_called()
+    assert session.mock_calls == []  # nothing reached IBKR
+    written = _order_records(path) if path.exists() else []
+    assert [(r["action"], r["decision"], r["outcome"]) for r in written] == [(action, "error", "AttributeError")]
+
+
+@pytest.mark.parametrize(
+    ("action", "chain"),
+    [
+        ("place_order", lambda c: c.place_order_and_confirm("U1234567", _ORDER)),
+        ("modify_order", lambda c: c.modify_order_and_confirm("U1234567", "123", _ORDER)),
+    ],
+    ids=["place", "modify"],
+)
+def test_a_write_sent_through_a_chain_entry_point_is_recorded_once(client, tmp_path, action, chain):
+    """A chain entry point records only what ends before its gated method is entered. A write
+    that goes on is recorded by that method, once. With `_audited_write` on the entry point as
+    well, every order sent through it would be counted twice (measured 2026-12-17)."""
+    path = tmp_path / "audit.jsonl"
+    audit.configure(path)
+    with (
+        patch("ibkr_core_mcp.client.require_touch_id"),
+        patch("ibkr_core_mcp.client.confirm_order_dialog"),
+        patch("ibkr_core_mcp.client.confirm_modify_dialog"),
+        patch.object(client, "get_order_status", return_value={"order_status": "Submitted"}),
+        patch.object(client, "_post", return_value=[{"order_id": "1", "order_status": "Submitted"}]) as post,
+    ):
+        chain(client)
+    post.assert_called_once()
+    assert [(r["action"], r["decision"]) for r in _order_records(path)] == [(action, "sent")]
+
+
+@pytest.mark.parametrize(
+    ("action", "chain"),
+    [
+        ("place_order", lambda c: c.place_order_and_confirm("U1234567", _ORDER)),
+        ("modify_order", lambda c: c.modify_order_and_confirm("U1234567", "123", _ORDER)),
+    ],
+    ids=["place", "modify"],
+)
+def test_a_write_declined_at_gate_2_through_a_chain_entry_point_is_recorded_once(client, tmp_path, action, chain):
+    """The block on a chain entry point closes before its gated method is entered. Gate 2 is
+    declined inside that method, which records it, once. With the gated call moved into the
+    block the same refusal was written twice, and every other test stayed green (the independent
+    review of 2026-12-17, F1): "recorded once" was held for a write that is sent, and for no
+    other ending."""
+    path = tmp_path / "audit.jsonl"
+    audit.configure(path)
+    declined = ConfirmationDeclinedError("Not sent — nothing reached IBKR.")
+    with (
+        patch("ibkr_core_mcp.client.require_touch_id"),
+        patch("ibkr_core_mcp.client.confirm_order_dialog", side_effect=declined),
+        patch("ibkr_core_mcp.client.confirm_modify_dialog", side_effect=declined),
+        patch.object(client, "get_order_status", return_value={"order_status": "Submitted"}),
+        patch.object(client, "_post") as post,
+        pytest.raises(ConfirmationDeclinedError),
+    ):
+        chain(client)
+    post.assert_not_called()
+    assert [(r["action"], r["decision"]) for r in _order_records(path)] == [(action, "declined")]
+
+
 def test_a_reply_whose_touch_id_is_not_passed_records_declined(client, tmp_path):
     """Feedback A3. Once a chain's authorization has run out, IBKR's question asks for Touch ID
     again; not passed, the question is answered no. The write had been posted when IBKR asked,
