@@ -87,6 +87,7 @@ from ibkr_core_mcp.exceptions import (
     ConfirmationTimeoutError,
     HumanAuthError,
     IBKRAPIError,
+    IBKRCoreError,
     OrderValidationError,
     ReplyNotConfirmedError,
 )
@@ -1004,6 +1005,46 @@ def _parent_from_status(order_id: str, status: Mapping[str, Any], *, multiplier:
     elif asset_class in MULTIPLIER_ASSET_CLASSES:  # a status read carries no multiplier
         parent["_multiplier_unknown"] = True
     return parent
+
+
+# How a refusal names a fact of an attach's parent, by the key `_parent_from_status` gives it.
+_PARENT_FACT_WORDS = {
+    "conid": "contract",
+    "side": "side",
+    "quantity": "size",
+    "orderType": "order type",
+    "price": "price",
+    "auxPrice": "stop price",
+    "tif": "time in force",
+    "ticker": "symbol",
+    "_working_at_ibkr": "at IBKR",
+    "_current_description": "IBKR's description",
+    "_companyName": "company name",
+    "_currency": "currency",
+    "_multiplier": "multiplier",
+    "_multiplier_unknown": "multiplier unknown",
+    "manualIndicator": "manual order indicator",
+}
+# The last sentence of every refusal an attach makes after its gates: both were passed, so the
+# human is owed the one fact a refusal before them never had to state.
+_ATTACH_NOT_SENT = "The attached order was not sent."
+
+
+def _parent_changes(shown: Mapping[str, Any], now: Mapping[str, Any]) -> list[str]:
+    """What differs between the parent an attach's dialog showed and the parent read after it.
+
+    Both are `_parent_from_status` of the same order, so the comparison covers every fact the
+    child is derived from (contract, side, size, time in force) and every fact the dialog's
+    Parent section states (type, prices, state, the children already attached, IBKR's own
+    sentence on a future). One entry per fact that differs, as "size: 2, now 1"; a fact one read
+    has and the other lacks reads "absent". Empty when the two agree. Pure, no network.
+    """
+    changes = []
+    for key in dict.fromkeys([*shown, *now]):  # the shown parent's order, then anything new
+        was, is_now = shown.get(key, "absent"), now.get(key, "absent")
+        if was != is_now:
+            changes.append(f"{_PARENT_FACT_WORDS.get(key, key.lstrip('_'))}: {was}, now {is_now}")
+    return changes
 
 
 def _stated_multiplier(child: Any, conid: Any) -> Any:
@@ -3563,8 +3604,37 @@ class IBKRClient:
         parent's contract and size, the opposite side, the parent's TIF unless the child
         states one); the bracket rules run unchanged (`_bracket_tickets`: link, opposite side,
         same contract, child ≤ parent, child TIF ≤ the parent's); one Touch ID with scope kind `attach`, bound to the
-        ticket AND the parent's id; the bracket dialog with the parent's "At IBKR" row; one
-        ticket posted, carrying `parentId` = IBKR's own order id.
+        ticket AND the parent's id; the bracket dialog with the parent's "At IBKR" row; the
+        parent read a second time; one ticket posted, carrying `parentId` = IBKR's own order id.
+
+        **The parent is read again after the dialog, and the child is sent only if that read
+        gives the parent the dialog showed** (review of 2026-12-17, segment S1, finding 4; the
+        operator's decision of 2026-12-18). Touch ID and the dialog can take about two minutes
+        between them. Until this read existed, a parent cancelled, filled in full or cut from 5
+        to 1 in that time still had its child sent, after a dialog that had said "Submitted".
+        The second read goes through `_parent_from_status` as the first did, and the two results
+        must be equal (`_parent_changes`): the contract, side, size and time in force the child
+        is derived from, and everything else the dialog's Parent section states, among them the
+        type, the prices, the state and the count of attached children. A parent no longer
+        working, a parent that differs in any of them, or a read that gives no order record
+        (IBKR refuses it, nothing answers, or the answer is not one) raises
+        `OrderValidationError`, whose message names what changed and ends "The attached order
+        was not sent." A move between two working states (`PreSubmitted` to `Submitted`) is
+        refused too: the dialog stated the state (kept by the operator, 2026-12-18).
+
+        Three limits, stated and not closed:
+
+        - Between the second read and the request there is still a moment, as short as the code
+          can make it (a bodyless 503 or a 429 on that read is retried like any read, which can
+          add seconds). What IBKR does with a child whose parent ended in it is IBKR's answer.
+        - A fill of part of the parent between the two reads is not a difference: neither read
+          looks at the filled quantity, and a parent partly filled at the first read is taken.
+        - The check is made once. After the request is sent IBKR may still ask its questions,
+          and IBKR's page says an order is submitted only once they are answered; the parent is
+          not read again while they are, nor later. IBKR warns that other requests made while a
+          reply is pending can cancel the order, and whether a status read counts is not
+          measured. A parent that changes once its child is placed is the trader's to manage
+          (the operator, 2026-12-18).
 
         On a FUTURES parent the dialog also names the contract (2026-12-06, claudia_ui's
         feedback A2): a `Currently at IBKR` row with IBKR's own sentence for the order, which
@@ -3600,12 +3670,21 @@ class IBKRClient:
             ValueError: The parent is not working, cannot yield a child (no side, size or
                 conid in IBKR's record), or the pair fails a bracket rule — all before any gate.
             HumanAuthError: Touch ID failed, or the human declined the dialog or any reply.
+            OrderValidationError: After both gates, the parent read again is not working, no
+                longer reads as the dialog showed, or could not be read (that read's own
+                error, an `IBKRCoreError` or a `requests` one, kept as `__cause__`). Nothing
+                was sent. It is a `ValueError` too, so one `except ValueError` covers the
+                refusals on both sides of the gates. So after both gates an
+                `IBKRRateLimitError` or a `requests` error out of this method is the write's
+                own request or a reply's; before them it can be the first read's.
             IBKRAPIError: IBKR re-sent a reply id that was already answered.
 
         Source: https://www.interactivebrokers.com/docs/web-api/v1/endpoints/orders/bracket-orders-oca-groups
                 https://www.interactivebrokers.com/docs/web-api/v1/endpoints/order-monitoring/order-status
-        Endpoint: GET /iserver/account/order/status/{orderId}, then
-                  POST /iserver/account/{accountId}/orders, then POST /iserver/reply/{replyId}*
+                https://www.interactivebrokers.com/docs/web-api/v1/endpoints/orders/place-order-reply-confirmation
+        Endpoint: GET /iserver/account/order/status/{orderId}, then the same GET again after
+                  the gates, then POST /iserver/account/{accountId}/orders, then
+                  POST /iserver/reply/{replyId}*
         """
         _validate_account_id(account_id)
         _validate_order_id(parent_order_id)
@@ -3635,6 +3714,32 @@ class IBKRClient:
         log.info("Gate 1: granted for %s (%s)", scope, label)
         # Gate 2: the bracket dialog, the parent shown as IBKR's.
         confirm_bracket_dialog(parent, [kid], account_id)
+        # The parent AGAIN, after both gates (review of 2026-12-17, S1, finding 4). Touch ID and
+        # the dialog can take about two minutes between them, and until this read the parent
+        # was the one of the first read: an order cancelled, filled in full or cut meanwhile
+        # still had its child sent. The child goes out only when IBKR reports the parent the
+        # dialog showed; any other answer, or none, sends nothing.
+        try:
+            again = self.get_order_status(parent_order_id)
+            now = _parent_from_status(parent_order_id, again, multiplier=_stated_multiplier(child, again.get("conid")))
+        except (IBKRCoreError, requests.RequestException, TypeError, AttributeError) as exc:
+            # IBKR's refusal of the read, no answer at all (a `requests` error: left as itself
+            # it reads to a host as a write that may have reached IBKR), or an answer that is
+            # not an order record.
+            raise OrderValidationError(
+                f"Order {parent_order_id} could not be read again after the confirmation "
+                f"({type(exc).__name__}: {exc}). {_ATTACH_NOT_SENT}"
+            ) from exc
+        except ValueError as exc:
+            raise OrderValidationError(
+                f"Order {parent_order_id} was read again after the confirmation: {exc}. {_ATTACH_NOT_SENT}"
+            ) from exc
+        changes = _parent_changes(parent, now)
+        if changes:
+            raise OrderValidationError(
+                f"Order {parent_order_id} was read again after the confirmation and no longer reads as "
+                f"the dialog showed ({'; '.join(changes)}). {_ATTACH_NOT_SENT}"
+            )
         response = _as_reply_list(
             self._post(f"/iserver/account/{account_id}/orders", {"orders": [ticket]}, max_retries=0)
         )

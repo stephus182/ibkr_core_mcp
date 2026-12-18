@@ -194,7 +194,8 @@ IBKR previews the first ticket and discards the rest. **A mismatched bracket pre
 ```python
 # Attach ONE child to an order already working — IBKR's sequential bracket form (2026-10-17).
 # The parent is read from IBKR and refused unless working, BEFORE Touch ID; the child takes
-# the parent's contract, size and opposite side from that record, never from here.
+# the parent's contract, size and opposite side from that record, never from here. The parent
+# is read again AFTER the dialog, and the child is sent only if it is still the same order.
 from ibkr_core_mcp import attached_entry
 
 try:
@@ -204,7 +205,9 @@ try:
         {"orderType": "STP", "price": 172.00, "tif": "GTC"},  # a protective stop
     )
 except ValueError as e:
-    # Refused BEFORE Touch ID: the parent is not working, or the pair fails a bracket rule.
+    # Refused. Before Touch ID: the parent is not working, or the pair fails a bracket rule.
+    # After the dialog (an OrderValidationError, which is a ValueError too): the parent, read
+    # again, stopped working, changed, or could not be read. Nothing was sent either way.
     print(f"Nothing attached, nothing sent: {e}")
 except HumanAuthError as e:
     print(f"Not sent: {e}")

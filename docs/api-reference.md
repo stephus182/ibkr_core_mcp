@@ -1201,6 +1201,24 @@ parent already exists, and the method is exactly that:
   Without `_multiplier`, or when the child names a `conid` other than the parent's, the
   parent reads `multiplier unknown`. The value is the caller's statement, a number, and is
   not checked. Display only; a stock or an option parent is unchanged. Not yet seen live.
+- **The parent is read a second time, after the dialog, and the child is sent only if that
+  read gives the parent the dialog showed** (2026-12-18; the 2.2.0 review of the order path,
+  finding 4). Touch ID and the dialog can take about two minutes between them; a parent
+  cancelled, filled in full or cut in that time used to have its child sent all the same. The
+  two reads must agree on everything the child is derived from and everything the Parent
+  section states: contract, side, size, order type, prices, time in force, state, the count of
+  children already attached, and IBKR's sentence on a future. Otherwise `OrderValidationError`
+  (a `ValueError` and an `IBKRCoreError`), after both gates and with nothing sent: the parent
+  is no longer working, it differs (the message names each fact, `size: 2, now 1`), or it
+  could not be read again (IBKR refuses the read, nothing answers, or the answer is no order
+  record; that read's error is `__cause__`). Each message ends "The attached order was not
+  sent." A move between two working states is refused too, since the dialog stated the state.
+  Three limits stay. The moment between that read and the request. A fill of part of the
+  parent between the two reads, which neither read looks at. And the time after the request:
+  IBKR may still ask its questions before it submits the child, and the parent is not read
+  during them or later (IBKR warns that other requests can cancel an order whose reply is
+  pending). A parent that changes after its child is placed is the trader's to manage (the
+  account holder's decision, 2026-12-18).
 - One ticket is posted, as a one-element array, to the endpoint the bracket uses; its reply
   chain is resolved by the walker the bracket write uses. `place_order_and_confirm` is not
   reused and not modified.
@@ -1210,7 +1228,7 @@ parent already exists, and the method is exactly that:
   entry whose `parent_order_id` is the parent is logged at ERROR and returned intact, never
   raised over (the order is placed by then) and never reported as success.
 
-**Endpoint:** `GET /iserver/account/order/status/{orderId}`, then `POST /iserver/account/{accountId}/orders`, then `POST /iserver/reply/{replyId}` per pending reply
+**Endpoint:** `GET /iserver/account/order/status/{orderId}` (before the gates, and again after the dialog), then `POST /iserver/account/{accountId}/orders`, then `POST /iserver/reply/{replyId}` per pending reply
 Source: https://www.interactivebrokers.com/docs/web-api/v1/endpoints/orders/bracket-orders-oca-groups
 
 ### `attached_entry(parent_order_id, entries) -> dict | None` — module-level, pure

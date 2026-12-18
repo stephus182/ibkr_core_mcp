@@ -15,6 +15,7 @@ from ibkr_core_mcp.exceptions import (
     ConfirmationTimeoutError,
     HumanAuthError,
     IBKRAPIError,
+    IBKRAuthError,
     IBKRRateLimitError,
     OrderValidationError,
     ReplyNotConfirmedError,
@@ -5480,10 +5481,11 @@ class _Gateway:
     """Answers each (method, path) from its own queue, in order, and records every request.
 
     A request nothing was queued for fails the test at once, so a write sent a third time
-    cannot pass by meeting a default answer.
+    cannot pass by meeting a default answer. An exception in a queue is raised in the
+    response's place: a request that got no answer at all.
     """
 
-    def __init__(self, base: str, answers: dict[tuple[str, str], list[requests.Response]]) -> None:
+    def __init__(self, base: str, answers: dict[tuple[str, str], list[Any]]) -> None:
         self.base = base
         self.answers = answers
         self.sent: list[tuple[str, str, Any]] = []
@@ -5495,7 +5497,10 @@ class _Gateway:
             queue = self.answers.get((method, path))
             if not queue:
                 raise AssertionError(f"nothing queued for {method} {path}")
-            return queue.pop(0)
+            answer: requests.Response | BaseException = queue.pop(0)
+            if isinstance(answer, BaseException):
+                raise answer
+            return answer
 
         return send
 
@@ -5558,7 +5563,8 @@ _SENT_ONCE: dict[str, tuple[tuple[str, str], Any, dict[tuple[str, str], list[Any
     "attach": (
         ("POST", _A8_PLACE),
         [{"order_id": "124", "parent_order_id": "123"}],
-        {("GET", "/iserver/account/order/status/123"): [_working_parent_status()]},
+        # Two reads of the parent: before the gates, and again after the dialog (S1, finding 4).
+        {("GET", "/iserver/account/order/status/123"): [_working_parent_status(), _working_parent_status()]},
         lambda c: c.attach_order_and_confirm(_A8_ACCOUNT, "123", {"orderType": "STP", "price": 140.0}),
     ),
 }
@@ -5641,3 +5647,174 @@ def test_the_no_after_a_touch_id_not_passed_answered_an_empty_503_is_still_sent_
         client._resolve_one_reply(dict(_A8_ASKED[0]), authorization=run_out, scope="place:x")
     declines = [body for method, path, body in gateway.sent if (method, path) == ("POST", _A8_REPLY)]
     assert declines == [{"confirmed": False}, {"confirmed": False}]
+
+
+# ---------------------------------------------------------------------------
+# Attach: the parent is read AGAIN after the dialog (review of 2026-12-17, segment S1, finding 4)
+# ---------------------------------------------------------------------------
+#
+# The parent was read once, before Touch ID, and never again. Touch ID and the dialog can take
+# about two minutes between them: a parent cancelled, filled or cut from 5 to 1 in that time
+# still had its child sent, after a dialog that had said "Submitted". The parent is now read a
+# second time after the dialog, and the child goes out only when that read gives the parent the
+# dialog showed. The operator's rule (2026-12-18): this is checked while the order is being
+# placed; once the child is placed, a parent that changes is the trader's to manage.
+
+_PARENT_STATUS = "/iserver/account/order/status/123"
+_STOP_CHILD = {"orderType": "STP", "price": 140.0}
+
+
+@contextmanager
+def _attach_gateway(client: Any, first: dict[str, Any], second: Any):
+    """The wire stand-in for ONE attach: `first` answers the read before the gates, `second`
+    the read after the dialog (a dict is a 200 carrying it, an exception a read that got no
+    answer). Touch ID and the dialog pass and are marked among the requests, so
+    `_attach_order` gives one order of events."""
+    again: Any = second if isinstance(second, requests.Response | BaseException) else _wire(200, second)
+    answers = {
+        ("GET", _PARENT_STATUS): [_wire(200, first), again],
+        ("POST", _A8_PLACE): [_wire(200, [{"order_id": "124", "parent_order_id": "123"}])],
+    }
+    with _a8_gateway(client, answers) as gateway:
+
+        def mark(gate: str) -> Any:
+            def _passed(*_a: Any, **_k: Any) -> None:
+                gateway.sent.append(("GATE", gate, None))
+
+            return _passed
+
+        with (
+            _patch("ibkr_core_mcp.client.require_touch_id", side_effect=mark("touch id")),
+            _patch("ibkr_core_mcp.client.confirm_bracket_dialog", side_effect=mark("dialog")),
+        ):
+            yield gateway
+
+
+def _attach_order(gateway: Any) -> list[str]:
+    """Every request and gate of the attach, in order, each as a few words."""
+    words = {("GET", _PARENT_STATUS): "read the parent", ("POST", _A8_PLACE): "POST the child"}
+    return [path if method == "GATE" else words[(method, path)] for method, path, _ in gateway.sent]
+
+
+_BOTH_GATES_THEN_THE_SECOND_READ = ["read the parent", "touch id", "dialog", "read the parent"]
+
+
+def test_attach_reads_the_parent_again_after_the_dialog_and_before_the_post(client):
+    """An unchanged parent: read, Touch ID, dialog, read again, and only then the child."""
+    with _attach_gateway(client, _working_parent_status(), _working_parent_status()) as gateway:
+        client.attach_order_and_confirm(_A8_ACCOUNT, "123", dict(_STOP_CHILD))
+    assert _attach_order(gateway) == [*_BOTH_GATES_THEN_THE_SECOND_READ, "POST the child"]
+    (ticket,) = gateway.sent[-1][2]["orders"]
+    assert (ticket["side"], ticket["quantity"], ticket["parentId"]) == ("SELL", 2, "123")
+
+
+@pytest.mark.parametrize("state", ["Cancelled", "Filled", "Inactive", "PendingCancel"])
+def test_attach_sends_nothing_when_the_parent_stopped_working_during_the_dialog(client, state):
+    """The review's case: the first read says Submitted, the read after the dialog does not.
+    Both gates were passed, so the refusal says the child was not sent, and names the state.
+    `PendingCancel` is what a cancel made seconds earlier is most likely to read."""
+    with (
+        _attach_gateway(client, _working_parent_status(), _working_parent_status(order_status=state)) as gateway,
+        pytest.raises(OrderValidationError, match=f"Order 123 is {state}, not working") as refused,
+    ):
+        client.attach_order_and_confirm(_A8_ACCOUNT, "123", dict(_STOP_CHILD))
+    assert _attach_order(gateway) == _BOTH_GATES_THEN_THE_SECOND_READ, "the child reached IBKR"
+    assert "read again after the confirmation" in str(refused.value)
+    assert str(refused.value).endswith("The attached order was not sent.")
+
+
+_STOP_LIMIT_PARENT = {"order_type": "STOP_LIMIT", "limit_price": "150.0", "stop_price": "149.0"}
+_AT_IBKR = "at IBKR: order 123 · Submitted · 0 attached, now order 123 · "
+
+
+@pytest.mark.parametrize(
+    ("first", "change", "said"),
+    [
+        (_working_parent_status(), {"total_size": "1"}, "size: 2, now 1"),
+        (_working_parent_status(), {"side": "S"}, "side: BUY, now SELL"),
+        (_working_parent_status(), {"conid": 756733}, "contract: 265598, now 756733"),
+        (_working_parent_status(), {"limit_price": "135.0"}, "price: 150.0, now 135.0"),
+        (_working_parent_status(**_STOP_LIMIT_PARENT), {"stop_price": "148.0"}, "stop price: 149.0, now 148.0"),
+        (_working_parent_status(), {"order_type": "STOP", "stop_price": "150.0"}, "order type: LMT, now STP"),
+        (_working_parent_status(), {"order_type": "MARKET", "limit_price": ""}, "price: 150.0, now absent"),
+        (_working_parent_status(), {"tif": "DAY"}, "time in force: GTC, now DAY"),
+        (_working_parent_status(), {"children_order_ids": "130"}, _AT_IBKR + "Submitted · 1 attached"),
+        (_working_parent_status(), {"order_status": "PreSubmitted"}, _AT_IBKR + "PreSubmitted · 0 attached"),
+        (
+            _mes_parent_status(),
+            {"order_description_with_contract": "Buy 1 MES Mar19'27 Limit 7070.00, Day"},
+            f"IBKR's description: {_MES_SENTENCE} (Submitted), now Buy 1 MES Mar19'27 Limit 7070.00, Day (Submitted)",
+        ),
+        (_working_parent_status(), {"company_name": "APPLE INC"}, "company name: absent, now APPLE INC"),
+    ],
+    ids=[
+        "cut",
+        "side",
+        "contract",
+        "price",
+        "stop-price",
+        "type",
+        "price-gone",
+        "tif",
+        "another-child",
+        "state-still-working",
+        "futures-sentence",
+        "a-fact-only-the-second-read-has",
+    ],
+)
+def test_attach_sends_nothing_when_the_parent_changed_during_the_dialog(client, first, change, said):
+    """The parent is still working and no longer reads as the dialog showed: its size cut (the
+    review's "from 5 to 1"), its side, contract, a price, its type or time in force changed,
+    another child attached meanwhile, its state moved, or IBKR's own sentence for a future
+    changed. Each is named in the dialog's words, with both values."""
+    with (
+        _attach_gateway(client, first, {**first, **change}) as gateway,
+        pytest.raises(OrderValidationError, match="no longer reads as the dialog showed") as refused,
+    ):
+        client.attach_order_and_confirm(_A8_ACCOUNT, "123", dict(_STOP_CHILD))
+    assert _attach_order(gateway) == _BOTH_GATES_THEN_THE_SECOND_READ, "the child reached IBKR"
+    assert said in str(refused.value)
+    assert str(refused.value).endswith("The attached order was not sent.")
+
+
+# A second read that fails, each way seen or possible: what it is answered, the cause the
+# refusal keeps, and words of that cause the refusal repeats. Built when used, never shared.
+_SECOND_READS_THAT_FAIL: dict[str, tuple[Any, type[BaseException], str]] = {
+    "ibkrs-sentence": (
+        lambda: _wire(503, {"error": "Order 123 is not found", "statusCode": 503}),
+        IBKRRateLimitError,
+        "Order 123 is not found",
+    ),
+    "not-signed-in": (lambda: _wire(401), IBKRAuthError, "401"),
+    "no-answer": (
+        lambda: requests.exceptions.ConnectionError("Connection refused"),
+        requests.exceptions.ConnectionError,
+        "Connection refused",
+    ),
+    "not-an-order-record": (lambda: _wire(200, []), AttributeError, "AttributeError"),
+    "a-size-that-is-no-number": (
+        lambda: _wire(200, _working_parent_status(total_size=[2])),
+        TypeError,
+        "TypeError",
+    ),
+}
+
+
+@pytest.mark.parametrize("failure", sorted(_SECOND_READS_THAT_FAIL))
+def test_attach_sends_nothing_when_the_parent_cannot_be_read_again(client, failure):
+    """The read after the dialog fails: IBKR's own sentence for an order it no longer holds, a
+    session no longer signed in, no answer at all (the gateway down or slow), or an answer that
+    is not an order record. What cannot be read cannot be compared: nothing is sent, and the
+    refusal is the package's own, with the read's error as its cause. So a host is never left to
+    read a transport error out of an attach as "the order may have reached IBKR" when it is the
+    read that failed (the review of this fix, its first finding)."""
+    second, cause, said = _SECOND_READS_THAT_FAIL[failure]
+    with (
+        _attach_gateway(client, _working_parent_status(), second()) as gateway,
+        pytest.raises(OrderValidationError, match="could not be read again after the confirmation") as refused,
+    ):
+        client.attach_order_and_confirm(_A8_ACCOUNT, "123", dict(_STOP_CHILD))
+    assert _attach_order(gateway) == _BOTH_GATES_THEN_THE_SECOND_READ, "the child reached IBKR"
+    assert type(refused.value.__cause__) is cause
+    assert said in str(refused.value)
+    assert str(refused.value).endswith("The attached order was not sent.")

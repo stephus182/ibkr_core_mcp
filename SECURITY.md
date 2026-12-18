@@ -254,6 +254,17 @@ per write, one Touch
 ID per write. The post-send check (`attached_entry`) logs a response that does not report
 the link at ERROR and never reports it as success.
 
+The parent is read **a second time, after Gate 2**, and the child is sent only when that read
+gives the order the dialog showed (2026-12-18; the 2.2.0 review of the order path, finding 4).
+Touch ID and the dialog can take about two minutes between them, and until then a parent
+cancelled, filled in full or cut in that time still had its child sent. A parent no longer
+working, one that differs in anything the child is derived from or the dialog stated, or one
+that cannot be read again (IBKR refuses the read, nothing answers, or the answer is no order
+record) ends the write with `OrderValidationError`, recorded `refused`, and nothing sent. The
+check is made once, at placement. What stays: the moment between that read and the request; a
+fill of part of the parent between the two reads, which neither looks at; and the time of
+IBKR's own questions after the request, during which the parent is not read.
+
 ### Gated vs. Ungated Endpoints
 
 **Gated (Touch ID → confirmation dialog required before any order-write request):**
@@ -1820,7 +1831,7 @@ log would carry model-supplied URLs and paths into a channel the redaction did n
 | `client`, `agent` | Set by the host through `audit.context(client=…, agent=…)`; the MCP server fills `client` from the initialize handshake's `clientInfo`; the gateway's command line (`python -m ibkr_core_mcp.gateway`) names itself `ibkr_core_mcp.gateway` with `agent` `none`; `unknown` otherwise |
 | `tool` / `action` | The tool's name; a write's gated method (`place_order`, `modify_order`, `cancel_order`, `reply_order`, `place_bracket_and_confirm`, `attach_order_and_confirm`, `_resolve_one_reply`) |
 | `params` | A tool's inputs, or a write's arguments summarised (an order's recognisable fields and the names of its other keys; a list as its length) — **every string redacted** |
-| `decision` | For a tool call `executed`, `rate_limited` (2.2.0: § Rate Limiting and Retry Safety), `unknown_tool`, `not_offered` (2.2.0: `tools=`), `invalid_input` (2.2.0: the schema), `refused_invalid_actor`, `review_no_approver`, `review_denied`, `review_error` (2.2.0: § Capability declarations) or `error`, and an approved call also carries `review: approved`; for a write the gates' own outcome: `sent`, `denied` (Gate 1), `declined` (Gate 2, and any question IBKR was answered no to, its own Touch ID not passed included, since 2026-12-07), `timed_out` (Gate 2), `refused` (before any gate), `error` (anything else, `ConfirmationFailedError` included — Gate 2's own refusals and failures, filed `denied` until 2026-12-07, feedback A6) |
+| `decision` | For a tool call `executed`, `rate_limited` (2.2.0: § Rate Limiting and Retry Safety), `unknown_tool`, `not_offered` (2.2.0: `tools=`), `invalid_input` (2.2.0: the schema), `refused_invalid_actor`, `review_no_approver`, `review_denied`, `review_error` (2.2.0: § Capability declarations) or `error`, and an approved call also carries `review: approved`; for a write the gates' own outcome: `sent`, `denied` (Gate 1), `declined` (Gate 2, and any question IBKR was answered no to, its own Touch ID not passed included, since 2026-12-07), `timed_out` (Gate 2), `refused` (the package's own refusal: before any gate; after Touch ID on a modify the child-size rule stops; after both gates on an attach whose parent, read again, is not the working order the dialog showed), `error` (anything else, `ConfirmationFailedError` included — Gate 2's own refusals and failures, filed `denied` until 2026-12-07, feedback A6) |
 | `outcome`, `summary`, `duration_ms` | `ok` or the exception's type name — never its text; a result's **length**, never its text; the time taken |
 
 **`actor` is the caller's own label, and the package does not verify it (2.2.0).** A host that calls

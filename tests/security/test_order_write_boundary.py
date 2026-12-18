@@ -128,7 +128,7 @@ def test_order_write_authorizations_are_minted_in_exactly_one_place():
 def test_every_gated_write_records_an_audit_entry():
     """MCP security checklist 8.1 (2026-11-09): each gated write carries `@_audited_write("<its own
     name>")`, so every order write — sent, denied at Gate 1, declined or timed out at Gate 2,
-    refused before the gates, rejected by IBKR — leaves one redacted record. The decorator is on
+    refused by the package itself, rejected by IBKR — leaves one redacted record. The decorator is on
     the gated method itself, beside the gates, for the same reason the gates are: a wrapper one
     level up can be bypassed by calling what it wraps."""
     for name in GATED_OWNERS:

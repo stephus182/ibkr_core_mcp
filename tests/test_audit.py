@@ -444,3 +444,37 @@ def test_a_refused_order_records_refused(client, tmp_path):
     post.assert_not_called()
     (rec,) = _order_records(path)
     assert rec["decision"] == "refused" and rec["outcome"] == "ConfigError"
+
+
+def test_an_attach_refused_after_both_gates_records_refused(client, tmp_path):
+    """Review of 2026-12-17, segment S1, finding 4. The parent is read again after the dialog;
+    a parent cancelled meanwhile ends the write with nothing sent. The record says `refused`,
+    the library's own word, and never `sent`, `denied` or `declined`: both gates were passed."""
+    from ibkr_core_mcp.exceptions import OrderValidationError
+
+    working = {
+        "order_status": "Submitted",
+        "side": "B",
+        "total_size": "1",
+        "conid": 265598,
+        "order_type": "LIMIT",
+        "limit_price": "150.0",
+        "tif": "DAY",
+        "symbol": "AAPL",
+    }
+    path = tmp_path / "audit.jsonl"
+    audit.configure(path)
+    with (
+        patch.object(client, "get_order_status", side_effect=[working, {**working, "order_status": "Cancelled"}]),
+        patch("ibkr_core_mcp.client.require_touch_id") as touch_id,
+        patch("ibkr_core_mcp.client.confirm_bracket_dialog") as dialog,
+        patch.object(client, "_post") as post,
+        pytest.raises(OrderValidationError),
+    ):
+        client.attach_order_and_confirm("U1234567", "123", {"orderType": "STP", "price": 140.0})
+    touch_id.assert_called_once()
+    dialog.assert_called_once()
+    post.assert_not_called()
+    (rec,) = _order_records(path)
+    assert rec["action"] == "attach_order_and_confirm"
+    assert (rec["decision"], rec["outcome"]) == ("refused", "OrderValidationError")

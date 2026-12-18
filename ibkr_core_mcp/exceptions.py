@@ -184,8 +184,11 @@ class OrderValidationError(IBKRCoreError, ValueError):
     """Raised when this package refuses an order write because it would break a safety rule.
 
     Not a broker rejection and not a human declining: the library itself is refusing to send
-    the request. Today that means H1 — a bracket child may never be larger than the position
-    its parent actually created (`IBKRClient.modify_order`).
+    the request. That means H1 — a bracket child may never be larger than the position
+    its parent actually created (`IBKRClient.modify_order`) — a `manual_indicator` that is
+    not a boolean (`IBKRClient.cancel_order`), and, since 2.2.0, an attach whose parent is not
+    the same working order after the gates as before them
+    (`IBKRClient.attach_order_and_confirm`, which reads the parent again after its dialog).
 
     **It inherits from both `IBKRCoreError` and `ValueError` on purpose**, and each parent is
     load-bearing:

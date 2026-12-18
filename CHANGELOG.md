@@ -1181,6 +1181,37 @@ below. The consumer's half — importing the owner, deleting its own copies — 
   The three keep working until 3.0, which removes them.
 
 ### Fixed
+- **An attach reads its parent again after the dialog, and sends nothing if it no longer reads
+  as the dialog showed (2026-12-18; the review of the order path, finding 4; never
+  released).** `attach_order_and_confirm` read the parent once, before Touch ID, and never
+  again. Touch ID and the dialog can take about two minutes between them: a parent cancelled,
+  filled in full or cut from 5 to 1 in that time still had its child sent, after a dialog that
+  had said "Submitted". The parent is now read a second time, after the dialog, and the child
+  is sent only when the two reads agree on everything the child is derived from and everything
+  the dialog stated about the parent: contract, side, size, order type, prices, time in force,
+  state, the number of children already attached, and IBKR's own sentence on a future.
+  Otherwise the method raises `OrderValidationError` (a `ValueError` and an `IBKRCoreError`;
+  the audit record says `refused`) and nothing is sent. Three cases: the parent is no longer
+  working; it differs, and the message names each fact with both values ("size: 2, now 1"); or
+  it could not be read again (IBKR refuses the read, nothing answers, or the answer is no
+  order record), that read's own error kept as `__cause__`. Every such message ends "The
+  attached order was not sent." A move between two working states, `PreSubmitted` to
+  `Submitted`, is refused as well, because the dialog stated the state. One more
+  `GET /iserver/account/order/status/{orderId}` per attach, retried like any read. Decided by
+  the account holder on 2026-12-18, with its scope: the check belongs to the placement; once
+  the child is placed, a parent that changes is the trader's to manage, and nothing watches it.
+  Three limits stay, and the docstring names them: the moment between the second read and the
+  request; a fill of part of the parent between the two reads, which neither read looks at;
+  and the time IBKR's own questions take once the request is sent, during which the parent is
+  not read (IBKR warns that other requests can cancel an order whose reply is pending). The
+  method is new in 2.2.0, so no caller of 2.1.0 is affected. Twenty-three tests, twenty-two in
+  `tests/test_client.py` against the wire stand-in and one in `tests/test_audit.py`: fourteen
+  seen failing before the change, one added when a deliberate break of the fix survived, and
+  eight from the change's own review, three of them seen failing first (a read that nothing
+  answers left as a `requests` error, which a host reads as a write that may have reached
+  IBKR; an answer that is no order record left as a `TypeError` or an `AttributeError`). The
+  stand-in of the "sent once" attach case now answers two reads, and `SECURITY.md` says what
+  the audit word `refused` covers after a gate.
 - **The type check passes again, now under mypy 2.5.0, and the two Drive folder lookups and the
   manifest download have their first unit tests (2026-12-17; CI run 50193546620; one package
   file, `cache.py`, and what it stores and returns is unchanged).** CI installs its tools fresh
